@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {X,Save,LoaderCircle,Truck} from 'lucide-react';
+import {X,LoaderCircle,Truck} from 'lucide-react';
 import InternationalPhoneInput from './InternationalPhoneInput';
 import {supplierErrors,phoneCountry,MAX_NOTES} from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
@@ -67,7 +67,7 @@ export default function SupplierEditorModal({form,setForm,editing,saving,onClose
         <div className="allocation-receipt-notes"><h4>Address</h4><p>{form.address || 'No address entered'}</p></div>
         <div className="allocation-receipt-notes"><h4>Remarks</h4><p>{form.remarks || '—'}</p></div>
       </aside></div>
-      <footer className="allocation-workspace-actions"><span>{isDraft?'Complete the details, then activate from View.':'Supplier code is generated automatically.'}</span><div><button type="button" className="allocation-secondary" disabled={saving} onClick={onClose}>Cancel</button>{!editing && <button type="button" className="allocation-secondary" disabled={saving || !canDraft} onClick={event=>submit(event,true)}>Save draft</button>}<button type="submit" className="allocation-primary" disabled={saving || isDraft && !canDraft}>{saving?<LoaderCircle size={15} className="supplier-editor-spinner"/>:<Save size={15}/>} {saving?'Saving...':isDraft?'Save draft':'Save Supplier'}</button></div></footer>
+      <footer className="allocation-workspace-actions"><span>{isDraft?'Complete the details, then activate from View.':'Supplier code is generated automatically.'}</span><div><button type="button" className="allocation-secondary" disabled={saving} onClick={onClose}>Cancel</button>{!editing && <button type="button" className="allocation-secondary" disabled={saving || !canDraft} onClick={event=>submit(event,true)}>Save draft</button>}<button type="submit" className="allocation-primary" disabled={saving || isDraft && !canDraft}>{saving && <LoaderCircle size={15} className="supplier-editor-spinner"/>} {saving?'Saving...':isDraft?'Save draft':'Save Supplier'}</button></div></footer>
     </form>
   </div></div>;
 }

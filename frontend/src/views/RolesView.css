@@ -1,0 +1,88 @@
+.role-directory-page {
+  gap: 14px;
+}
+.role-directory-table {
+  flex: 1;
+  min-height: 0;
+}
+.role-directory-description {
+  min-width: 220px;
+  max-width: 480px;
+  overflow-wrap: anywhere;
+}
+.role-directory-view {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--erp-accent);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.role-directory-view:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.role-directory-view:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.role-directory-reset {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+}
+
+/* Inline Workspace View (replaces modals/popups, matching Delivery Routes) */
+.role-view-dialog {
+  background-color: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.role-workspace-body {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) 1fr;
+  gap: 20px;
+  padding: 18px 22px;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 860px) {
+  .role-workspace-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-rows: max-content;
+    align-content: start;
+    overflow-y: auto !important;
+  }
+  .role-workspace-body > div {
+    height: auto !important;
+    min-width: 0;
+    overflow: visible !important;
+  }
+}
+
+.role-staff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: var(--erp-text-caption);
+  background-color: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

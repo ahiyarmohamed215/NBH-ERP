@@ -1,0 +1,8 @@
+.delivery-search-field{position:relative;width:100%;min-width:0}
+.delivery-search-field .purchase-search-input{width:100%;min-width:0}
+.delivery-search-field .erp-field{width:100%;min-width:0;padding-right:34px;box-sizing:border-box}
+.delivery-search-results{max-height:300px;overflow-y:auto}
+.delivery-search-results>button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:10px 12px;cursor:pointer;font:inherit}
+.delivery-search-results>button:hover,.delivery-search-results>button[data-active="true"]{background:var(--erp-accent-soft,#eff6ff)}
+.delivery-search-results>button:focus-visible{outline:2px solid var(--erp-accent,#0284c7);outline-offset:-2px}
+.delivery-search-results>p{padding:12px;margin:0;color:var(--erp-muted,#64748b);font-size:12px}

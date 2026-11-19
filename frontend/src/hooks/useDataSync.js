@@ -6,10 +6,10 @@ export function useDataSync(callback, events = ['erp:data_changed'], deps = [], 
   const active = useWorkspaceActive();
   const callbackRef = useRef(callback);
   const scheduleRef = useRef(null);
-  const pending = useRef(false), running = useRef(false), lastFocus = useRef(Date.now());
+  const pending = useRef(false), running = useRef(false);
   callbackRef.current = callback;
   const eventKey = JSON.stringify(Array.isArray(events) ? events : [events]);
-  const topicGroups = {purchasing:['orders','suppliers','grn','gtn','prn'], inventory:['inventory','grn','gtn','prn','sales','returns'], sales:['sales','quotations','payments','returns'], customers:['customers','targets'], targets:['targets','sales'], users:['users'], roles:['roles'], delivery:['delivery','sales']};
+  const topicGroups = {purchasing:['orders','suppliers','grn','gtn','prn'], inventory:['inventory','grn','gtn','prn','sales','returns'], sales:['sales','quotations','payments','returns'], customers:['customers','targets','sales','payments','returns'], targets:['targets','sales'], users:['users'], roles:['roles'], delivery:['delivery','sales']};
   const inferred = JSON.parse(eventKey).flatMap(event => topicGroups[event.replace(/^erp:/,'').replace(/_updated$/,'')] || []);
   const topicKey = JSON.stringify(topics || (inferred.length ? [...new Set(inferred)] : null));
   useEffect(() => {
@@ -39,9 +39,7 @@ export function useDataSync(callback, events = ['erp:data_changed'], deps = [], 
     };
     const focus = () => {
       if (!visible()) return;
-      if (pending.current || Date.now() - lastFocus.current >= 30000) {
-        lastFocus.current = Date.now(); schedule({type:'focus'});
-      }
+      if (pending.current) schedule({type:'focus'});
     };
     const names = new Set([...JSON.parse(eventKey), 'erp:realtime_sync']);
     names.forEach(name => window.addEventListener(name, handle));

@@ -54,17 +54,21 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
   return (
     <div
       className="modal-backdrop"
-      style={{ padding: '12px', zIndex: 1200, overflowY: 'auto' }}
+      style={{ padding: '16px', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      onClick={onClose}
     >
       <div
         className="glass-modal"
         style={{
           width: '100%',
-          maxWidth: '900px',
-          padding: '32px 36px',
-          maxHeight: '90vh',
-          overflowY: 'auto',
+          maxWidth: '860px',
+          maxHeight: 'min(90vh, 720px)',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: '24px 28px',
+          overflow: 'hidden',
           borderRadius: '14px',
+          boxSizing: 'border-box',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -74,9 +78,10 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: '20px',
+            marginBottom: '16px',
             borderBottom: '1px solid #e2e8f0',
-            paddingBottom: '16px',
+            paddingBottom: '14px',
+            flexShrink: 0,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -90,6 +95,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
               <Keyboard size={20} />
@@ -112,17 +118,17 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Shortcuts Grid */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        {/* Shortcuts Grid List */}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', paddingRight: '6px' }}>
           {shortcutGroups.map((group, idx) => {
             const GroupIcon = group.icon;
             return (
-              <div key={idx} style={{ background: '#f8fafc', borderRadius: '10px', padding: '16px 18px', border: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', color: '#1e293b', fontWeight: 700, fontSize: 'var(--erp-text-button)' }}>
+              <div key={idx} style={{ background: '#f8fafc', borderRadius: '10px', padding: '14px 16px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', color: '#1e293b', fontWeight: 700, fontSize: 'var(--erp-text-button)' }}>
                   <GroupIcon size={16} color="#2563eb" />
                   {group.title}
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '8px 16px' }}>
                   {group.shortcuts.map((sc, sIdx) => (
                     <div
                       key={sIdx}
@@ -132,10 +138,12 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
                         alignItems: 'center',
                         fontSize: 'var(--erp-text-field)',
                         padding: '4px 0',
+                        gap: '8px',
+                        minWidth: 0,
                       }}
                     >
-                      <span style={{ color: '#475569' }}>{sc.description}</span>
-                      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                      <span style={{ color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sc.description}</span>
+                      <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0 }}>
                         {sc.keys.map((k, kIdx) =>
                           k === 'or' ? (
                             <span key={kIdx} style={{ fontSize: 'var(--erp-text-caption)', color: '#94a3b8', margin: '0 2px' }}>
@@ -159,12 +167,15 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
         {/* Footer */}
         <div
           style={{
-            marginTop: '24px',
-            paddingTop: '16px',
+            marginTop: '16px',
+            paddingTop: '14px',
             borderTop: '1px solid #e2e8f0',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            flexShrink: 0,
+            flexWrap: 'wrap',
+            gap: '10px',
           }}
         >
           <span style={{ fontSize: 'var(--erp-text-small)', color: '#64748b' }}>

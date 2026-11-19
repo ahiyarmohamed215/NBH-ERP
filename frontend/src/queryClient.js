@@ -5,9 +5,8 @@ import { useWorkspaceActive } from './components/RetainedWorkspaces';
 /**
  * Central TanStack Query Client for NBH ERP.
  * Configured with secure conservative defaults:
- * - Master data staleTime: 5 minutes (300,000 ms)
- * - Product listing staleTime: 60 seconds (60,000 ms)
- * - Inventory balance staleTime: 30 seconds (30,000 ms)
+ * - Cached data stays fresh until a mutation or realtime invalidation.
+ * - Returning to a workspace does not trigger an age-based refresh.
  * - gcTime: 10 minutes (600,000 ms)
  * - Conservative retry: 1 retry max; never retry 401 Unauthorized or 403 Forbidden
  * - refetchOnWindowFocus: false (avoids refetch storms and unwanted requests during user activity)
@@ -16,7 +15,7 @@ import { useWorkspaceActive } from './components/RetainedWorkspaces';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 60 * 1000,
+      staleTime: Infinity,
       gcTime: 10 * 60 * 1000,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
@@ -56,8 +55,10 @@ export const queryKeys = {
     warehousesActive: () => ['masters', 'warehouses', 'active'],
     categories: () => ['masters', 'categories'],
     categoriesActive: () => ['masters', 'categories', 'active'],
+    categoriesAll: () => ['masters', 'categories', 'all'],
     brands: () => ['masters', 'brands'],
     brandsActive: () => ['masters', 'brands', 'active'],
+    brandsAll: () => ['masters', 'brands', 'all'],
     suppliers: () => ['masters', 'suppliers'],
     customers: () => ['masters', 'customers'],
   },
@@ -107,7 +108,7 @@ export function useProductsQuery(params = {}, options = {}) {
       const allRes = await productApi.getProducts(queryParams, { skipCache: true });
       return allRes.data?.data || allRes.data;
     },
-    staleTime: 60 * 1000, // 60 seconds
+    staleTime: Infinity, // Fresh until a local mutation or realtime invalidation.
     placeholderData: keepPreviousData,
     enabled: enabled && isWorkspaceActive !== false,
     ...options,
@@ -142,7 +143,7 @@ export function useInventoryBalancesQuery(params = {}, options = {}) {
       const res = await inventoryApi.getBalances(queryParams, { force: true, skipCache: true });
       return res.data?.data || res.data;
     },
-    staleTime: 30 * 1000, // 30 seconds
+    staleTime: Infinity, // Fresh until a local mutation or realtime invalidation.
     placeholderData: keepPreviousData,
     enabled: enabled && isWorkspaceActive !== false,
     ...options,
@@ -168,7 +169,7 @@ export const invalidateMasterQueries = (type = null) => {
 };
 
 /**
- * Hook for master data (warehouses, categories, brands, suppliers, customers) with 5-minute staleTime.
+ * Hook for master data kept fresh through explicit realtime invalidation.
  */
 export function useMastersQuery(type, options = {}) {
   const isWorkspaceActive = useWorkspaceActive();
@@ -191,7 +192,7 @@ export function useMastersQuery(type, options = {}) {
       const res = await fn();
       return res.data?.data || (Array.isArray(res.data) ? res.data : res.data?.content || []);
     },
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: Infinity, // 5 minutes
     enabled: isWorkspaceActive !== false,
     ...options,
   });
@@ -202,6 +203,9 @@ if (typeof window !== 'undefined') {
   window.addEventListener('erp:data_changed', (event) => {
     if (event.detail?.remote) return;
     const url = event.detail?.url || '';
+    if (['/invoices','/payments','/sales-returns','/credit-notes'].some(path=>url.includes(path))) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.masters.customers() });
+    }
     if (url.includes('/products')) {
       queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });

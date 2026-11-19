@@ -429,3 +429,15 @@
 
 .purchase-inspection .purchase-inspection-detail-actions .purchase-inspection-warning{color:#92400e;border-color:#fcd34d;background:#fffbeb}
 .purchase-inspection .purchase-inspection-detail-actions .purchase-inspection-warning:hover{color:#78350f;border-color:#f59e0b;background:#fef3c7}
+
+.purchase-inspection-table table.sales-table-is-empty {
+  height: 100%;
+  min-height: 200px;
+}
+
+.purchase-inspection-table .sales-table-empty-cell {
+  height: 180px;
+  padding: 28px 20px !important;
+  vertical-align: middle !important;
+  text-align: center !important;
+}

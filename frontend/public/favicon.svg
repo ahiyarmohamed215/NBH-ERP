@@ -1,43 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none">
-  <defs>
-    <linearGradient id="nbhFavBlue" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0ea5e9" />
-      <stop offset="45%" stop-color="#0284c7" />
-      <stop offset="100%" stop-color="#1e40af" />
-    </linearGradient>
-  </defs>
-
-  <!-- Clean White Background with subtle rounded squircle corners -->
-  <rect width="48" height="48" rx="10" fill="#ffffff" />
-  <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="9.25" stroke="#e2e8f0" stroke-width="1.5" />
-
-  <!-- Luxury NBH Lettermark in Blue -->
-  <text
-    x="21.5"
-    y="29.5"
-    font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif"
-    font-size="14.5"
-    font-weight="800"
-    fill="url(#nbhFavBlue)"
-    text-anchor="middle"
-    letter-spacing="1.5"
-  >
-    NBH
-  </text>
-
-  <!-- Registered Trademark Emblem (®) -->
-  <g transform="translate(39.5, 17)">
-    <circle cx="0" cy="0" r="2.8" stroke="url(#nbhFavBlue)" stroke-width="0.8" fill="none" />
-    <text
-      x="0"
-      y="1.1"
-      font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif"
-      font-size="3.2"
-      font-weight="700"
-      fill="url(#nbhFavBlue)"
-      text-anchor="middle"
-    >
-      R
-    </text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="NBH">
+  <title>NBH</title>
+  <rect width="48" height="48" rx="8" fill="#0284c7"/>
+  <g fill="#ffffff" transform="translate(0 4.8) scale(1 .8)">
+    <path d="M16.37 34H13.24L7.58 21.43Q7.08 20.33 6.89 19.77H6.85Q6.92 20.83 6.92 23.01V34H4V14H7.34L12.79 26.18Q13.17 27 13.48 27.81H13.52Q13.44 27.11 13.44 25.06V14H16.37Z"/>
+    <path d="M19.51 34V14H24.52Q26.82 14 28.06 15.23Q29.29 16.45 29.29 18.69Q29.29 20.3 28.54 21.52Q27.79 22.73 26.62 23.21V23.26Q28.08 23.53 28.96 24.84Q29.84 26.15 29.84 28.03Q29.84 30.78 28.49 32.39Q27.14 34 24.8 34ZM22.61 17.32V22.06H23.97Q24.93 22.06 25.48 21.38Q26.03 20.71 26.03 19.52Q26.03 17.32 23.77 17.32ZM22.61 25.41V30.68H24.29Q25.36 30.68 25.97 29.96Q26.58 29.23 26.58 27.97Q26.58 26.78 25.98 26.09Q25.38 25.41 24.31 25.41Z"/>
+    <path d="M44 34H40.89V25.85H35.2V34H32.1V14H35.2V21.98H40.89V14H44Z"/>
   </g>
 </svg>

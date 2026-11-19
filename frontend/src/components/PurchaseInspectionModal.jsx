@@ -1,10 +1,11 @@
 import React,{useState} from 'react';
-import { Search, Printer, X, FileCheck, ArrowLeftRight, RotateCcw, ClipboardList, UserRound, Calendar, MessageSquare, Warehouse, Boxes, Truck, Navigation, ShieldCheck, SlidersHorizontal, FileText } from 'lucide-react';
+import { Search, Printer, X, FileCheck, ArrowLeftRight, RotateCcw, ClipboardList, UserRound, Calendar, MessageSquare, Warehouse, Boxes, Truck, Navigation, ShieldCheck, SlidersHorizontal, FileText, Shield } from 'lucide-react';
 import { printA4Report } from '../utils/printReport';
 import './PurchaseInspectionModal.css';
 import StatusBadge from './StatusBadge';
+import SalesTableEmptyState from './SalesTableEmptyState';
 
-export default function PurchaseInspectionModal({ type, number, status, rows = [], columns, actions = [], headerActions = [], detailActions = [], onPrint, onClose, actionsPosition = 'bottom', details = [], detailsPosition = 'header', showHeaderClose = true, closeLabel = 'Close', tableToolbar = false, tableSearchPlaceholder,tableSearchLabel,emptyMessage, content, headerPrint = false, footer, ariaLabel, closeAriaLabel, tablePrint = true, className = '', style, tablePrintAriaLabel }) {
+export default function PurchaseInspectionModal({ type, number, status, rows = [], columns, actions = [], headerActions = [], detailActions = [], onPrint, onClose, actionsPosition = 'bottom', details = [], detailsPosition = 'header', showHeaderClose = true, closeLabel = 'Close', tableToolbar = false, tableSearchPlaceholder,tableSearchLabel,emptyMessage, emptyState, content, headerPrint = false, footer, ariaLabel, closeAriaLabel, tablePrint = true, className = '', style, tablePrintAriaLabel, onRowClick }) {
   const [tableQuery,setTableQuery]=useState('');
   const query=tableQuery.trim().toLowerCase();
   const visibleRows=tableToolbar && query ? rows.filter(row=>columns.some(column=>String(column.value(row) ?? '').toLowerCase().includes(query))) : rows;
@@ -12,8 +13,8 @@ export default function PurchaseInspectionModal({ type, number, status, rows = [
   const cardActions=unifiedDetails ? [...detailActions,...headerActions,...actions] : detailActions;
   const managementActions=unifiedDetails ? [] : headerActions;
   const footerActions=unifiedDetails ? [] : actions;
-  const DocumentIcon = { GRN: FileCheck, GTN: ArrowLeftRight, PRN: RotateCcw, PO: ClipboardList, Inventory: Boxes, Allocation: ShieldCheck, Adjustment: SlidersHorizontal, Delivery: Truck, Fleet: Truck, Route: Navigation, QUOTATION: FileText, Quotation: FileText }[type] || FileCheck;
-  const documentTitle = { GRN: 'Goods received note', GTN: 'Goods transfer note', PRN: 'Purchase return note', PO: 'Purchase order', Inventory: 'Inventory stock', Allocation: 'Inventory allocation', Adjustment: 'Stock adjustment', Delivery: 'Delivery trip', Fleet: 'Fleet vehicle', Route: 'Delivery route', QUOTATION: 'Customer quotation', Quotation: 'Customer quotation' }[type] || type;
+  const DocumentIcon = { GRN: FileCheck, GTN: ArrowLeftRight, PRN: RotateCcw, PO: ClipboardList, Inventory: Boxes, Allocation: ShieldCheck, Adjustment: SlidersHorizontal, Delivery: Truck, Fleet: Truck, Route: Navigation, QUOTATION: FileText, Quotation: FileText, Role: Shield, ROLE: Shield }[type] || FileCheck;
+  const documentTitle = { GRN: 'Goods received note', GTN: 'Goods transfer note', PRN: 'Purchase return note', PO: 'Purchase order', Inventory: 'Inventory stock', Allocation: 'Inventory allocation', Adjustment: 'Stock adjustment', Delivery: 'Delivery trip', Fleet: 'Fleet vehicle', Route: 'Delivery route', QUOTATION: 'Customer quotation', Quotation: 'Customer quotation', Role: 'Employee role', ROLE: 'Employee role' }[type] || type;
   const printDocument = () => {
     if (onPrint) { onPrint(); return; }
     const escapeText = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -27,9 +28,9 @@ export default function PurchaseInspectionModal({ type, number, status, rows = [
     });
   };
   const detailsList = details.length > 0 && <dl className="purchase-inspection-details" aria-label={`${type} details`} style={{'--purchase-detail-columns':Math.max(1,Math.ceil(details.length/2))}}>
-    {details.map(({ label, value, wide, icon }) => {
+    {details.map(({ label, value, wide, icon, singleLine, className: detailClassName }) => {
       const Icon = icon || (/supplier|staff/i.test(label) ? UserRound : /date/i.test(label) ? Calendar : /remarks/i.test(label) ? MessageSquare : Warehouse);
-      return <div key={label} className={wide ? 'purchase-inspection-detail-wide' : undefined}><dt><Icon size={13} strokeWidth={1.7} />{label}</dt><dd>{value || '—'}</dd></div>;
+      return <div key={label} className={[wide && 'purchase-inspection-detail-wide', singleLine && 'purchase-inspection-detail-single-line', detailClassName].filter(Boolean).join(' ') || undefined}><dt><Icon size={13} strokeWidth={1.7} />{label}</dt><dd title={singleLine && typeof value === 'string' ? value : undefined}>{value || '—'}</dd></div>;
     })}
   </dl>;
   const detailsSection = unifiedDetails || cardActions.length > 0 ? <div className="purchase-inspection-details-card">
@@ -64,10 +65,25 @@ export default function PurchaseInspectionModal({ type, number, status, rows = [
               {tablePrint !== false && <button type="button" className="purchase-inspection-table-print" title={tablePrintAriaLabel || `Print ${type}`} aria-label={tablePrintAriaLabel || (type === 'Route' ? 'Print Delivery Route' : `Print ${type}`)} onClick={printDocument}><Printer size={15}/> Print</button>}
             </div>}
 
-            {content || <div className="purchase-inspection-table erp-table-scroll erp-table-frame"><table className="glass-table erp-table">
+            {content || <div className="purchase-inspection-table erp-table-scroll erp-table-frame"><table className={`glass-table erp-table ${!visibleRows.length ? 'sales-table-is-empty' : ''}`}>
               <thead><tr>{columns.map((column) => <th key={column.label} className={(column.numeric ? 'purchase-inspection-number' : '') + ' erp-table-heading'}>{column.label}</th>)}</tr></thead>
-              <tbody>{visibleRows.map((row, index) => <tr key={row.id ?? index}>{columns.map((column) => <td key={column.label} className={(column.numeric ? 'purchase-inspection-number' : '') + ' erp-table-cell'}>{column.render ? column.render(row) : (column.value(row) ?? '—')}</td>)}</tr>)}
-                {!visibleRows.length && <tr><td colSpan={columns.length} className="purchase-inspection-empty erp-table-cell">{emptyMessage || (query ? 'No matching products found.' : 'No products found.')}</td></tr>}
+              <tbody>{visibleRows.map((row, index) => <tr key={row.id ?? index} tabIndex={onRowClick?0:undefined} onClick={onRowClick?()=>onRowClick(row):undefined} onKeyDown={onRowClick?event=>{if(event.target===event.currentTarget && ['Enter',' '].includes(event.key)){event.preventDefault();onRowClick(row);}}:undefined} style={onRowClick?{cursor:'pointer'}:undefined}>{columns.map((column) => <td key={column.label} className={(column.numeric ? 'purchase-inspection-number' : '') + ' erp-table-cell'}>{column.render ? column.render(row) : (column.value(row) ?? '—')}</td>)}</tr>)}
+                {!visibleRows.length && (
+                  emptyState ? (
+                    typeof emptyState === 'function' ? (
+                      emptyState({ query, colSpan: columns.length })
+                    ) : (
+                      emptyState
+                    )
+                  ) : (
+                    <SalesTableEmptyState
+                      colSpan={columns.length}
+                      className="purchase-inspection-empty"
+                      title={query ? 'No matching products found.' : (emptyMessage || 'No products found.')}
+                      description={query ? 'Try a different search query to find records in this table.' : 'This document currently has no items listed.'}
+                    />
+                  )
+                )}
               </tbody>
             </table></div>}
           </section>

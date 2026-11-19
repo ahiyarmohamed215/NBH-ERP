@@ -71,6 +71,9 @@ const MastersView = React.forwardRef(function MastersView({
   hideHeader = false,
   printDirectory = false,
   onFormModeChange,
+  routeParams = {},
+  setDocumentLabel,
+  onNavigate,
 }, ref) {
   const directoryRef=React.useRef(null);
   const [activeTab, setActiveTab] = useState(() => activeSubTab || 'products');
@@ -133,6 +136,34 @@ const MastersView = React.forwardRef(function MastersView({
 
   // View Details Modal State
   const [viewingItem, setViewingItem] = useState(null);
+
+  const handleCloseMasterModal = () => {
+    setViewingItem(null);
+    if (routeParams?.publicId && onNavigate && activeTab === 'products') {
+      onNavigate('inventory', 'products');
+    }
+  };
+
+  // Deep-link resolution for :publicId
+  useEffect(() => {
+    if (routeParams?.publicId && activeTab === 'products') {
+      productApi.getById(routeParams.publicId)
+        .then((res) => {
+          const p = res.data?.data || res.data;
+          if (p) setViewingItem({ ...p, type: 'products' });
+        })
+        .catch((err) => {
+          console.warn('Failed to load product by public identifier:', err);
+        });
+    }
+  }, [routeParams?.publicId, activeTab]);
+
+  // Update document label for Breadcrumbs and dynamic title
+  useEffect(() => {
+    if (viewingItem?.name && viewingItem?.type === 'products') {
+      setDocumentLabel?.(`${viewingItem.sku || ''} - ${viewingItem.name}`.trim());
+    }
+  }, [viewingItem, setDocumentLabel]);
 
   const { user } = useAuth();
   const { addToast } = useToast();
@@ -197,6 +228,8 @@ const MastersView = React.forwardRef(function MastersView({
       if (bRes.status === 'fulfilled' && bRes.value?.data) setBrands(bRes.value.data || []);
     } catch (e) {
       // silent fallback
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -204,9 +237,9 @@ const MastersView = React.forwardRef(function MastersView({
     loadAllCounts();
   }, []);
 
-  useEffect(() => {
-    loadTabData();
-  }, [activeTab]);
+  // loadAllCounts populates the shared directories once; the products query
+  // loads its own key. Tab navigation reuses those results.
+
 
   useDataSync((event) => {
     if (event?.detail?.remote && activeTab === 'products') {
@@ -302,11 +335,11 @@ const MastersView = React.forwardRef(function MastersView({
   };
 
   const supplierStatus=item=>item?.status || (isItemActive(item)?'ACTIVE':'INACTIVE');
-  const handleDeleteSupplier = async () => {
+  const handleDeleteSupplier = async (reason) => {
     if (!deletingSupplier || deletingBusy || !canEditCurrentTab) return;
     setDeletingBusy(true);
     try {
-      await recycleBinApi.delete('SUPPLIER',deletingSupplier.id);
+      await recycleBinApi.delete('SUPPLIER',deletingSupplier.id,reason);
       setDeletingSupplier(null); setViewingItem(null);
       await loadTabData(); addToast('Supplier moved to recycle bin', 'success');
     } catch (error) { addToast(error.response?.data?.message || error.message || 'Unable to delete supplier', 'error'); }
@@ -1128,7 +1161,7 @@ const MastersView = React.forwardRef(function MastersView({
             </div>
           )}
 
-          {!loading && ['products','brands','warehouses','categories'].includes(activeTab) && <MasterDirectoryTable type={activeTab} rows={activeTab==='products'?filteredProducts:activeTab==='brands'?filteredBrands:activeTab==='warehouses'?filteredWarehouses:filteredCategories} warehouses={warehouses} getBrand={getBrandForProduct} canEdit={canEditCurrentTab} isActive={isItemActive} onView={item=>setViewingItem({...item,type:activeTab})} onEdit={handleOpenEdit} onDelete={masterDeletion.requestDeletion}/>}
+          {!loading && ['products','brands','warehouses','categories'].includes(activeTab) && <MasterDirectoryTable type={activeTab} rows={activeTab==='products'?filteredProducts:activeTab==='brands'?filteredBrands:activeTab==='warehouses'?filteredWarehouses:filteredCategories} warehouses={warehouses} getBrand={getBrandForProduct} canEdit={canEditCurrentTab} isActive={isItemActive} onView={item => { setViewingItem({ ...item, type: activeTab }); if (activeTab === 'products' && onNavigate) { onNavigate('inventory', 'products', '', { publicId: item.publicId || item.id }); } }} onEdit={handleOpenEdit} onDelete={masterDeletion.requestDeletion}/>}
 
           {!loading && activeTab === 'customers' && (
             <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
@@ -1380,7 +1413,7 @@ const MastersView = React.forwardRef(function MastersView({
       {viewingItem && masterTypes.includes(viewingItem.type) && <MasterDetailsModal record={viewingItem} type={viewingItem.type} canManage={canEditCurrentTab}
         brandName={viewingItem.brandName || brands.find(brand=>String(brand.id)===String(viewingItem.brandId))?.name}
         warehouseName={viewingItem.warehouseName || viewingItem.defaultWarehouseName || warehouses.find(warehouse=>String(warehouse.id)===String(viewingItem.warehouseId || viewingItem.defaultWarehouseId))?.name}
-        onClose={()=>setViewingItem(null)} onEdit={()=>{const item=viewingItem;setViewingItem(null);handleOpenEdit(item);}}
+        onClose={handleCloseMasterModal} onEdit={()=>{const item=viewingItem;setViewingItem(null);handleOpenEdit(item);}}
         onStatusChange={target=>handleMasterStatus(viewingItem,target)} onDelete={()=>masterDeletion.requestDeletion(viewingItem)}/>}
       {viewingItem && viewingItem.type === 'customers' && (
         <div

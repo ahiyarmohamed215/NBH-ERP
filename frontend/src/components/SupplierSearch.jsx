@@ -13,6 +13,11 @@ export default function SupplierSearch({
   placeholder = 'Search supplier...',
   className = '',
   required = false,
+  entityLabel = 'Supplier',
+  showAddress = false,
+  addressPosition = 'below',
+  codeAppearance = 'code',
+  selectOnFocus = false,
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -21,7 +26,7 @@ export default function SupplierSearch({
 
   const selected = suppliers.find(s => String(s.id) === String(value));
   const results = suppliers.filter(s => {
-    const searchStr = `${s.name || ''} ${s.code || s.supplierCode || ''} ${s.contactPerson || ''} ${s.phone || ''} ${s.email || ''}`.toLowerCase();
+    const searchStr = `${s.name || ''} ${s.code || s.supplierCode || ''} ${s.contactPerson || ''} ${s.phone || ''} ${s.email || ''} ${showAddress?s.address || '':''}`.toLowerCase();
     const q = (selected && !query ? '' : query).trim().toLowerCase();
     return !q || searchStr.includes(q);
   });
@@ -40,7 +45,9 @@ export default function SupplierSearch({
     setActive(0);
   };
 
-  const displayValue = selected ? (query ? query : selected.name) : query;
+  const selectedLabel = selected && showAddress && addressPosition === 'right'
+    ? [selected.name, selected.address].filter(Boolean).join(' - ') : selected?.name;
+  const displayValue = selected ? (query ? query : selectedLabel) : query;
 
   return (
     <div
@@ -65,10 +72,12 @@ export default function SupplierSearch({
           placeholder={placeholder}
           disabled={disabled}
           value={displayValue}
-          onFocus={() => {
+          onFocus={event => {
+            if(selectOnFocus) event.target.select();
             setOpen(true);
             setActive(0);
           }}
+          onClick={event=>{if(selectOnFocus && selected)event.currentTarget.select();}}
           onChange={event => {
             setQuery(event.target.value);
             if (value) onChange('');
@@ -95,7 +104,7 @@ export default function SupplierSearch({
         {(value || query) && !disabled && (
           <button
             type="button"
-            aria-label="Clear supplier search"
+            aria-label={`Clear ${entityLabel.toLowerCase()} search`}
             onClick={handleClear}
           >
             <X size={15} />
@@ -122,7 +131,7 @@ export default function SupplierSearch({
         required={required}
         disabled={disabled}
       >
-        <option value="">Select supplier</option>
+        <option value="">Select {entityLabel.toLowerCase()}</option>
         {suppliers.map(s => (
           <option key={s.id} value={s.id}>
             {s.name}
@@ -130,7 +139,7 @@ export default function SupplierSearch({
         ))}
       </select>
       {open && (
-        <div className="purchase-product-results" role="listbox" id={resultsId} aria-label="Supplier search results">
+        <div className="purchase-product-results" role="listbox" id={resultsId} aria-label={`${entityLabel} search results`}>
           {results.map((supplier, index) => (
             <button
               type="button"
@@ -145,6 +154,7 @@ export default function SupplierSearch({
             >
               <span className="purchase-result-product">
                 <span className="purchase-result-name" style={{ fontWeight: 600 }}>{supplier.name}</span>
+                {showAddress && addressPosition !== 'right' && supplier.address && <small className="purchase-result-details">{supplier.address}</small>}
                 {(supplier.contactPerson || supplier.phone) && (
                   <small style={{ display: 'flex', gap: '8px', color: '#64748b', fontSize: 'var(--erp-text-caption)' }}>
                     {supplier.contactPerson && <span>{supplier.contactPerson}</span>}
@@ -156,14 +166,17 @@ export default function SupplierSearch({
                   </small>
                 )}
               </span>
+              {showAddress && addressPosition === 'right' && supplier.address && (
+                <span className="purchase-result-address" title={supplier.address}>{supplier.address}</span>
+              )}
               {(supplier.code || supplier.supplierCode) && (
-                <span className="purchase-result-stock" style={{ color: 'var(--erp-accent)', fontWeight: 600 }}>
+                <span className={codeAppearance === 'secondary' ? 'purchase-result-address' : 'purchase-result-stock'} style={codeAppearance === 'secondary' ? undefined : { color: 'var(--erp-accent)', fontWeight: 600 }}>
                   {supplier.code || supplier.supplierCode}
                 </span>
               )}
             </button>
           ))}
-          {!results.length && <p>No matching suppliers found.</p>}
+          {!results.length && <p>No matching {entityLabel==='Staff'?'staff':`${entityLabel.toLowerCase()}s`} found.</p>}
         </div>
       )}
     </div>

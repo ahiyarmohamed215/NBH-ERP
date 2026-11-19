@@ -1,0 +1,13 @@
+.customer-range-calculation .master-details-body{overflow-y:auto;min-height:0}
+.customer-range-calculation .master-details-grid{background:#f5f9ff!important;border-bottom:1px solid #dbeafe!important}
+.range-calculation-message,.range-calculation-source{padding:16px 24px}
+.range-calculation-source h3{margin:16px 0 8px;color:#0f172a;font-size:var(--erp-text-body)}
+.range-calculation-source p{margin:0 0 12px;font-size:var(--erp-text-small);line-height:1.6;color:#475569}
+.range-calculation-source .range-calculation-formula{padding:12px;border:1px solid #dbeafe;border-radius:6px;background:#f5f9ff;color:#0369a1}
+.range-calculation-source .erp-table-scroll{max-height:240px}
+.range-calculation-source th:last-child,.range-calculation-source td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.range-calculation-link{border:0;background:transparent;padding:0;color:#0284c7;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.range-calculation-link:focus-visible{outline:2px solid #0284c7;outline-offset:4px}
+
+.range-calculation-source table{min-width:1040px}
+.range-calculation-source :is(th,td):nth-child(n+4){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}

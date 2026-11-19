@@ -1,20 +1,22 @@
 import React from 'react';
 import {Ban, CheckCircle, Edit2, History} from 'lucide-react';
+import {customerAccountPosition} from '../utils/customerAccountPosition';
 import RecordDetailsModal from './RecordDetailsModal';
 import './RecordActions.css';
 
 const money = value => `LKR ${Number(value || 0).toLocaleString('en-LK', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
 
 export default function CustomerDetailsModal({customer, status, groups, canManage, onClose, onEdit, onStatusChange, onHistory, onPrint}) {
-  const balance = Number(customer.currentBalance || 0);
+  const position=customerAccountPosition(customer);
+  const balance=position.outstanding;
   const staff = [...new Set(groups.map(group => group.assignedStaffName || group.salesmanName).filter(Boolean))];
   return <RecordDetailsModal label="Customer details" title={customer.name} subtitle={`Customer · ${customer.code || customer.customerCode || '—'}`}
     status={status} onClose={onClose} onPrint={onPrint} printTitle="Print Customer Statement (A4)" allowDraftPrint
     className="customer-details-modal master-details-uniform"
     details={[
       ['Contact person', customer.contactPerson], ['Phone', customer.phone], ['Email', customer.email],
-      ['Credit Limit', money(customer.creditLimit)], ['Current balance', money(balance)],
-      ['Credit status', balance > Number(customer.creditLimit || 0) ? 'Exceeded limit' : 'Within limit'],
+      ['Credit Limit', money(customer.creditLimit)], [position.label,money(position.amount)],
+      ['Credit status', Number(customer.creditLimit || 0)<=0?'No limit':balance>Number(customer.creditLimit)?'Exceeded limit':'Within limit'],
       ['Customer groups', groups.map(group => group.name || group.groupName).join(', ') || 'Unassigned'],
       ['Assigned staff', staff.join(', ') || 'None assigned'], ['Customer ID', customer.id],
       ['Address', customer.address, true],

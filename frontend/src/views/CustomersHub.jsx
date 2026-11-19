@@ -1,3 +1,4 @@
+import {customerAccountPosition} from '../utils/customerAccountPosition';
 import CustomerOutstandingTable from '../components/CustomerOutstandingTable';
 import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
 import {customerOutstandingInvoices,outstandingPaymentStatus} from '../utils/customerOutstanding';
@@ -14,7 +15,7 @@ import SearchBar from '../components/SearchBar';
 import './CustomersHub.css';
 import '../components/PurchaseProductSearch.css';
 import '../components/PurchaseInspectionModal.css';
-import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
+import './GrnView.css';
 import useRecordDeletion from '../hooks/useRecordDeletion';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -80,7 +81,7 @@ import {
 import CustomerMonthlyRangeHub from './CustomerMonthlyRangeHub';
 import { historyDocumentReference, historyDetailRows } from '../utils/customerHistoryDetails';
 
-export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, deliveryMode = false }) {
+export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, deliveryMode = false, onWorkspaceChange, routeParams = {}, onNavigate, setDocumentLabel }) {
   const { user } = useAuth();
   const canEditCustomer = canEditModule(user, deliveryMode ? 'DELIVERY' : 'CUSTOMER');
   const customerDeletion=useRecordDeletion('CUSTOMER','Customer',()=>loadInitialData());
@@ -124,6 +125,34 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   });
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [viewingCustomer, setViewingCustomer] = useState(null);
+
+  const handleCloseCustomerModal = () => {
+    setViewingCustomer(null);
+    if (routeParams?.publicId && onNavigate) {
+      onNavigate('customers', 'list');
+    }
+  };
+
+  // Deep-link resolution for :publicId
+  useEffect(() => {
+    if (routeParams?.publicId) {
+      customerApi.getById(routeParams.publicId)
+        .then((res) => {
+          const c = res.data?.data || res.data;
+          if (c) setViewingCustomer(c);
+        })
+        .catch((err) => {
+          console.warn('Failed to load customer by public identifier:', err);
+        });
+    }
+  }, [routeParams?.publicId]);
+
+  // Update document label for Breadcrumbs and dynamic title
+  useEffect(() => {
+    if (viewingCustomer?.name) {
+      setDocumentLabel?.(`${viewingCustomer.customerCode || viewingCustomer.code || ''} - ${viewingCustomer.name}`.trim());
+    }
+  }, [viewingCustomer, setDocumentLabel]);
 
   // Customer History State
   const [selectedHistoryCustomerId, setSelectedHistoryCustomerId] = useState('');
@@ -186,10 +215,12 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
   // Routes / Groups State
   const [routes, setRoutes] = useState([]);
+  const groupDialogRef = useRef(null);
 
   // Inline Route View state (replaces all popups for Groups & Routes)
   const [selectedRoute, setSelectedRoute] = useState(null);
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
+  const [routeNameRequired, setRouteNameRequired] = useState(false);
   const [routeModalMode, setRouteModalMode] = useState('view'); // 'view' or 'edit'
   const [groupStatusFilter, setGroupStatusFilter] = useState('all'); // 'all', 'active', 'inactive'
   const [routeEditForm, setRouteEditForm] = useState({
@@ -228,6 +259,21 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     }
   }, [activeSubTab]);
 
+  // Notify parent container (e.g. DeliveryHub) when route workspace is open/closed
+  useEffect(() => {
+    if (deliveryMode && onWorkspaceChange) {
+      onWorkspaceChange(Boolean(isCreatingRoute || routeModalMode === 'edit'));
+    }
+  }, [deliveryMode, isCreatingRoute, routeModalMode, onWorkspaceChange]);
+
+  useEffect(() => {
+    return () => {
+      if (deliveryMode && onWorkspaceChange) {
+        onWorkspaceChange(false);
+      }
+    };
+  }, [deliveryMode, onWorkspaceChange]);
+
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -246,13 +292,16 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const loadInitialData = async () => {
+  const loadInitialData = async (options = {}) => {
+    const manualRouteRefresh = deliveryMode && options.manual === true;
+    const refreshConfig = manualRouteRefresh ? {force:true,skipCache:true,skipDedupe:true} : {};
     setLoading(true);
     try {
       const [cRes, sRes, rRes] = await Promise.allSettled([
-        customerApi.getAll({params: {includeInactive: true}}),
+        customerApi.getAll({params: {includeInactive: true}, ...refreshConfig}),
         deliveryMode ? Promise.resolve({data: []}) : salesmanApi.getPosStaff(),
-        groupApi.getAll(true),
+        deliveryMode ? deliveryRouteApi.getAll(refreshConfig) : groupApi.getAll(true),
+        manualRouteRefresh ? new Promise(resolve => setTimeout(resolve, 300)) : Promise.resolve(),
       ]);
 
       let loadedCustomers = [];
@@ -318,6 +367,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
           return Number(b.id || 0) - Number(a.id || 0);
         });
         setRoutes(sortedGroups);
+      } else if (deliveryMode) {
+        addToast(rRes.reason?.response?.data?.message || 'Unable to refresh delivery routes. Please try again.', 'error');
       }
     } catch (err) {
       addToast('Error loading data: ' + err.message, 'error');
@@ -326,16 +377,17 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     }
   };
 
-  // Initial load & automatic tab switch synchronization
+  // Shared directory data loads once; realtime invalidations keep every tab current.
   useEffect(() => {
     loadInitialData();
-  }, [activeTab]);
+  }, []);
 
   useDataSync(loadInitialData, [
     'erp:data_changed',
     'erp:customers_updated',
     'erp:roles_updated',
     'erp:users_updated',
+    ...(deliveryMode?['erp:delivery_updated']:[]),
   ]);
 
   const handleTabChange = (tabId) => {
@@ -604,13 +656,15 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     const directReceipts = rawCustomerPayments.reduce((sum, pmt) => sum + Number(pmt.amount || 0), 0);
     const totalPaid = Math.max(totalPaidOnInvoices, directReceipts);
     const outstandingBalance = rawCustomerOutstanding.reduce((sum, inv) => sum + Number(inv.balanceAmount || 0), 0);
-    const totalAdvances = rawCustomerAdvances.reduce((sum, adv) => sum + Number(adv.amount || 0), 0);
+    const totalAdvances = Number(selectedHistoryCustomer.advanceBalance ?? rawCustomerAdvances.filter(adv=>!['CANCELLED','VOIDED','REFUNDED'].includes(adv.status)).reduce((sum, adv) => sum + Number(adv.availableAmount ?? adv.balance ?? 0), 0));
+    const accountPosition=customerAccountPosition({outstandingBalance:selectedHistoryCustomer.currentBalance ?? outstandingBalance,advanceBalance:totalAdvances});
 
     const creditLimit = Number(selectedHistoryCustomer.creditLimit || 0);
     const creditAvailable = Math.max(0, creditLimit - outstandingBalance);
     const creditUtilization = creditLimit > 0 ? Math.min(100, Math.round((outstandingBalance / creditLimit) * 100)) : 0;
 
     return {
+      accountPosition,
       totalInvoiced,
       totalPaid,
       outstandingBalance,
@@ -638,7 +692,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     let filename = '';
 
     if (tabType === 'invoices') {
-      headers = ['Invoice #', 'Date', 'Payment Type', 'Payment Method', 'Total Amount', 'Paid Amount', 'Balance', 'Status'];
+      headers = ['Invoice #', 'Date', 'Payment Type', 'Payment Method', 'Total Amount', 'Paid Toward Invoice', 'Balance', 'Status'];
       rows = filteredCustomerInvoices.map((inv) => [
         `"${inv.invoiceNumber || inv.id}"`,
         `"${inv.displayDate || inv.invoiceDate || ''}"`,
@@ -684,7 +738,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       ]);
       filename = `Cheques_${safeName}`;
     } else if (tabType === 'outstanding') {
-      headers = ['Invoice #', 'Date', 'Payment Type', 'Total Amount', 'Paid Amount', 'Outstanding Balance', 'Status'];
+      headers = ['Invoice #', 'Date', 'Payment Type', 'Total Amount', 'Paid Toward Invoice', 'Outstanding Balance', 'Status'];
       rows = filteredCustomerOutstanding.map((inv) => [
         `"${inv.invoiceNumber || inv.id}"`,
         `"${inv.displayDate || inv.invoiceDate || ''}"`,
@@ -883,6 +937,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   // Route / Group Management Actions (Inline View - No Popups)
   // -------------------------------------------------------------
   const handleOpenRouteView = (route) => {
+    setRouteNameRequired(false);
     setSelectedRoute(route);
     setIsCreatingRoute(false);
     setRouteModalMode('view'); // Show read-only view mode first, not edit mode
@@ -906,6 +961,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   };
 
   const handleOpenCreateRouteView = () => {
+    setRouteNameRequired(false);
     setSelectedRoute(null);
     setIsCreatingRoute(true);
     setRouteModalMode('edit');
@@ -927,6 +983,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   };
 
   const handleCloseRouteView = () => {
+    setRouteNameRequired(false);
     setSelectedRoute(null);
     setIsCreatingRoute(false);
     setRouteModalMode('view');
@@ -937,8 +994,27 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     setIsInlineCustomerSearchOpen(false);
   };
 
+  useEffect(() => {
+    if (!deliveryMode || !selectedRoute || routeModalMode !== 'view') return;
+    const previous = document.activeElement;
+    groupDialogRef.current?.querySelector('[aria-label="Close delivery route details"]')?.focus();
+    const keydown = event => {
+      if (event.defaultPrevented || document.querySelector('.supplier-status-dialog')) return;
+      if (event.key === 'Escape') { event.preventDefault(); handleCloseRouteView(); }
+      if (event.key === 'Tab') {
+        const controls = [...groupDialogRef.current.querySelectorAll('button:not(:disabled),input:not(:disabled)')];
+        const first = controls[0], last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    };
+    window.addEventListener('keydown', keydown);
+    return () => { window.removeEventListener('keydown', keydown); previous?.focus?.(); };
+  }, [deliveryMode, selectedRoute?.id, routeModalMode]);
+
   const handleToggleRouteActive = async (route, e) => {
     if (e) e.stopPropagation();
+    if (deliveryMode && (route.status === 'DRAFT' || route.isDraft)) return;
     if (!canEditCustomer) {
       addToast(groupText('Permission denied: Only authorized staff can edit customer groups.'), 'error');
       return;
@@ -948,8 +1024,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         const response=await deliveryRouteApi.changeStatus(route.id,route.isActive===false?'ACTIVE':'INACTIVE',reason);
         const dto=response.data?.data || response.data;
         const isActive=dto.isActive;
-        setRoutes(previous=>previous.map(row=>row.id===route.id?{...row,isActive}:row));
-        setSelectedRoute(previous=>previous?.id===route.id?{...previous,isActive}:previous);
+        const status=dto.status || (isActive ? 'ACTIVE' : 'INACTIVE');
+        const statusReason=dto.statusReason || reason;
+        setRoutes(previous=>previous.map(row=>row.id===route.id?{...row,isActive,status,statusReason}:row));
+        setSelectedRoute(previous=>previous?.id===route.id?{...previous,isActive,status,statusReason}:previous);
         setRouteEditForm(previous=>({...previous,isActive}));
       }});return;
     }
@@ -983,6 +1061,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       return;
     }
     const isDraft = Boolean(options?.isDraft);
+    setRouteNameRequired(deliveryMode && !isDraft && !routeEditForm.name.trim());
     if (isDraft) {
       const hasAny = Boolean(
         routeEditForm.name.trim() ||
@@ -1065,9 +1144,20 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
           createdAt: created.createdAt || new Date().toISOString(),
         };
         setRoutes((prev) => [normalized, ...prev.filter((r) => r.id !== normalized.id)]);
-        setSelectedRoute(normalized);
-        setIsCreatingRoute(false);
-        setRouteModalMode('view');
+        if (deliveryMode) {
+          setSelectedRoute(null);
+          setIsCreatingRoute(false);
+          setRouteModalMode('view');
+          setCustomerSearchInRoute('');
+          setStaffSearchQuery('');
+          setIsStaffSearchOpen(false);
+          setInlineCustomerSearch('');
+          setIsInlineCustomerSearchOpen(false);
+        } else {
+          setSelectedRoute(normalized);
+          setIsCreatingRoute(false);
+          setRouteModalMode('view');
+        }
         addToast(groupText(isDraft ? `Delivery route draft "${normalized.name}" saved successfully!` : `Customer group "${normalized.name}" created successfully!`), 'success');
       } else if (selectedRoute) {
         const res = await groupApi.update(selectedRoute.id, payload);
@@ -1333,7 +1423,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         '--erp-page-padding': deliveryMode ? '0px' : undefined,
         padding: deliveryMode ? 0 : showCustomerModal ? '12px' : '24px 32px',
         flex: 1,
-        height: deliveryMode ? 'auto' : '100%',
+        height: deliveryMode && !(isCreatingRoute || routeModalMode === 'edit') ? 'auto' : '100%',
         maxHeight: '100%',
         minHeight: 0,
         width: '100%',
@@ -1538,7 +1628,12 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       return (
                         <tr
                           key={c.id}
-                          onClick={() => setViewingCustomer(c)}
+                          onClick={() => {
+                            setViewingCustomer(c);
+                            if (onNavigate) {
+                              onNavigate('customers', 'list', '', { publicId: c.publicId || c.id });
+                            }
+                          }}
                           style={{
                             borderBottom: '1px solid #f1f5f9',
                             cursor: 'pointer',
@@ -1716,7 +1811,710 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       {/* TAB 2: Customer Groups & Routes View */}
       {/* ------------------------------------------------------------- */}
       {activeTab === 'groups' && (
-        <div
+        (deliveryMode && (isCreatingRoute || routeModalMode === 'edit')) ? (
+          /* FULL PAGE WORKSPACE: Create / Edit Delivery Route (GRN Layout & Spacing) */
+          <div
+            className="delivery-route-workspace-page grn-page"
+            ref={groupDialogRef}
+            role="dialog"
+            aria-modal="false"
+            aria-label={groupText(isCreatingRoute ? 'Create Customer Group' : 'Customer Group Details')}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+              height: '100%',
+              backgroundColor: '#ffffff',
+              borderRadius: '10px',
+              border: '1px solid #e2e8f0',
+              overflow: 'hidden',
+              boxShadow: 'none',
+            }}
+          >
+            <div className="grn-page-content" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              {/* Form heading */}
+              <div className="delivery-workspace-header"
+                style={{
+                  padding: '12px 20px',
+                  borderBottom: '1px solid #e2e8f0',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  backgroundColor: '#ffffff',
+                  flexShrink: 0,
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      backgroundColor: '#e0f2fe',
+                      color: '#0284c7',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Navigation size={20} />
+                  </div>
+                  <div>
+                    <h2 className="erp-dialog-title" style={{ margin: 0, color: '#0f172a' }}>
+                      {isCreatingRoute ? 'New Delivery Route' : (routeEditForm.name ? `Edit Delivery Route: ${routeEditForm.name}` : 'Edit Delivery Route')}
+                    </h2>
+                    <p style={{ margin: '1px 0 0 0', fontSize: 'var(--erp-text-small)', color: '#64748b' }}>
+                      Configure route settings, territory / area, description, and assign customer delivery stops.
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {!isCreatingRoute && selectedRoute && (
+                    <button
+                      type="button"
+                      onClick={() => setRouteModalMode('view')}
+                      className="erp-button"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        height: '32px',
+                        padding: '0 12px',
+                        fontSize: 'var(--erp-text-caption, 12px)',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        color: '#475569',
+                        borderRadius: '6px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <ArrowLeft size={14} /> Back to View
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCloseRouteView}
+                    aria-label="Close delivery route editor"
+                    title="Close editor and return to routes directory"
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#64748b',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Workspace Body: GRN 2-Column Layout & Tight Gap */}
+              <div className="grn-form-body" style={{ padding: '12px', flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div className="grn-form-content" style={{ gap: '12px', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                  <div
+                    className="grn-workspace delivery-workspace-grid"
+                    style={{
+                      display: 'grid',
+                      gap: '12px',
+                      flex: 1,
+                      minHeight: 0,
+                    }}
+                  >
+                    {/* Left Column: Route Information (grn-entry style) */}
+                    <div
+                      className="grn-entry"
+                      style={{
+                        backgroundColor: '#f5f9ff',
+                        border: '1px solid #dbeafe',
+                        borderRadius: '10px',
+                        padding: '12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        overflowY: 'auto',
+                        minHeight: 0,
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontWeight: 700,
+                          fontSize: 'var(--erp-text-subtitle, 14px)',
+                          color: '#1e3a8a',
+                          paddingBottom: '8px',
+                          borderBottom: '1px solid #dbeafe',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <FileText size={15} color="#0284c7" />
+                        <span>Route Information</span>
+                      </div>
+
+                      {/* Route Name Input */}
+                      <div>
+                        <label
+                          style={{
+                            display: 'block',
+                            fontSize: 'var(--erp-text-caption, 11px)',
+                            fontWeight: 600,
+                            color: '#475569',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          Route Name <span style={{ color: '#e11d48' }}>*</span>
+                        </label>
+                        <input
+                          className="erp-field input-glass"
+                          type="text"
+                          aria-label="Route name"
+                          aria-required="true"
+                          aria-invalid={routeNameRequired && !routeEditForm.name.trim()}
+                          aria-describedby={routeNameRequired && !routeEditForm.name.trim() ? "route-name-required" : undefined}
+                          value={routeEditForm.name}
+                          onChange={(e) => setRouteEditForm({ ...routeEditForm, name: e.target.value })}
+                          style={{
+                            width: '100%',
+                            height: '36px',
+                            padding: '0 10px',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            backgroundColor: '#ffffff',
+                            boxSizing: 'border-box',
+                            fontSize: 'var(--erp-text-field)',
+                          }}
+                        />
+                        {routeNameRequired && !routeEditForm.name.trim() && <small id="route-name-required" role="alert" style={{display:'block',marginTop:'4px',color:'#e11d48',fontSize:'var(--erp-text-caption)'}}>Required</small>}
+                      </div>
+
+                      {/* Route Code Input */}
+                      <div>
+                        <label
+                          style={{
+                            display: 'block',
+                            fontSize: 'var(--erp-text-caption, 11px)',
+                            fontWeight: 600,
+                            color: '#475569',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          Route Code <span style={{ color: '#94a3b8', textTransform: 'none', fontWeight: 400 }}>(Optional)</span>
+                        </label>
+                        <input
+                          className="erp-field input-glass"
+                          type="text"
+                          aria-label="Route code"
+                          value={routeEditForm.routeCode}
+                          onChange={(e) => setRouteEditForm({ ...routeEditForm, routeCode: e.target.value })}
+                          style={{
+                            width: '100%',
+                            height: '36px',
+                            padding: '0 10px',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            backgroundColor: '#ffffff',
+                            fontFamily: 'monospace',
+                            boxSizing: 'border-box',
+                            fontSize: 'var(--erp-text-field)',
+                          }}
+                        />
+                      </div>
+
+                      {/* Area / Territory */}
+                      <div>
+                        <label
+                          style={{
+                            display: 'block',
+                            fontSize: 'var(--erp-text-caption, 11px)',
+                            fontWeight: 600,
+                            color: '#475569',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          Territory / Area
+                        </label>
+                        <input
+                          className="erp-field input-glass"
+                          aria-label="Route area"
+                          type="text"
+                          value={routeEditForm.area || ''}
+                          onChange={(e) => setRouteEditForm({ ...routeEditForm, area: e.target.value })}
+                          style={{
+                            width: '100%',
+                            height: '36px',
+                            padding: '0 10px',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            backgroundColor: '#ffffff',
+                            boxSizing: 'border-box',
+                            fontSize: 'var(--erp-text-field)',
+                          }}
+                        />
+                      </div>
+
+                      {/* Description / Notes */}
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <label
+                          style={{
+                            display: 'block',
+                            fontSize: 'var(--erp-text-caption, 11px)',
+                            fontWeight: 600,
+                            color: '#475569',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          Route Description / Notes
+                        </label>
+                        <textarea
+                          className="erp-field input-glass"
+                          rows="4"
+                          aria-label="Route notes"
+                          value={routeEditForm.description}
+                          onChange={(e) => setRouteEditForm({ ...routeEditForm, description: e.target.value })}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            backgroundColor: '#ffffff',
+                            boxSizing: 'border-box',
+                            fontSize: 'var(--erp-text-field)',
+                            resize: 'vertical',
+                            height: 'calc(76px + .5in)',
+                            minHeight: 'calc(76px + .5in)',
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Right Column: Customer Assignment (grn-items style) */}
+                    <div
+                      className="grn-items"
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: 'none',
+                        borderRadius: 0,
+                        padding: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        minHeight: 0,
+                        minWidth: 0,
+                        flex: 1,
+                        overflow: 'hidden',
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          paddingBottom: '8px',
+                          borderBottom: '1px solid #f1f5f9',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Users size={15} color="#0284c7" />
+                          <span style={{ fontSize: 'var(--erp-text-subtitle, 14px)', fontWeight: 700, color: '#0f172a' }}>
+                            Assigned Customers
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 'var(--erp-text-caption)',
+                              fontWeight: 600,
+                              backgroundColor: '#f0f9ff',
+                              color: '#0284c7',
+                              border: '1px solid #bae6fd',
+                              padding: '1px 7px',
+                              borderRadius: '9999px',
+                            }}
+                          >
+                            {assignedCustomerList.length} Selected
+                          </span>
+                        </div>
+                        <span style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
+                          Search below to add customers to this route
+                        </span>
+                      </div>
+
+                      {/* Customer Search & Add Input */}
+                      <div
+                        ref={inlineCustomerSearchRef}
+                        className="purchase-product-search"
+                        style={{ position: 'relative', width: '100%', flexShrink: 0 }}
+                      >
+                        <div className="purchase-search-input" style={{ width: '100%' }}>
+                          <Search size={15} />
+                          <input
+                            className="erp-field"
+                            type="text"
+                            aria-label="Search customers to add to route"
+                            placeholder="Search customers"
+                            value={inlineCustomerSearch}
+                            onChange={(e) => {
+                              setInlineCustomerSearch(e.target.value);
+                              setIsInlineCustomerSearchOpen(true);
+                            }}
+                            onFocus={() => setIsInlineCustomerSearchOpen(true)}
+                            style={{ height: '36px', fontSize: 'var(--erp-text-field)' }}
+                          />
+                          {inlineCustomerSearch && (
+                            <button
+                              type="button"
+                              aria-label="Clear customer search"
+                              onClick={() => {
+                                setInlineCustomerSearch('');
+                                setIsInlineCustomerSearchOpen(false);
+                              }}
+                            >
+                              <X size={14} />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Dropdown with matching customers to add */}
+                        {isInlineCustomerSearchOpen && (
+                          <div
+                            className="purchase-product-results"
+                            role="listbox"
+                            aria-label="Customer search results"
+                            style={{
+                              position: 'absolute',
+                              top: '100%',
+                              left: 0,
+                              right: 0,
+                              marginTop: '4px',
+                              maxHeight: '260px',
+                              overflowY: 'auto',
+                              zIndex: 100,
+                            }}
+                          >
+                            {inlineCustomerSearchResults.length === 0 ? (
+                              <p style={{ padding: '12px', margin: 0, textAlign: 'center', color: '#64748b' }}>
+                                {inlineCustomerSearch ? `No active customers found matching "${inlineCustomerSearch}"` : 'Type customer name, code, phone or address to search'}
+                              </p>
+                            ) : (
+                              inlineCustomerSearchResults.map((c) => {
+                                const isAlreadyAssigned = (routeEditForm.selectedCustomerIds || []).some(
+                                  (id) => String(id) === String(c.id)
+                                );
+                                return (
+                                  <div
+                                    role="option"
+                                    key={c.id}
+                                    tabIndex={isAlreadyAssigned ? -1 : 0}
+                                    onClick={() => {
+                                      if (isAlreadyAssigned) return;
+                                      setRouteEditForm((prev) => ({
+                                        ...prev,
+                                        selectedCustomerIds: [...prev.selectedCustomerIds, String(c.id)],
+                                      }));
+                                      addToast(groupText(`Added "${c.name}" to route`), 'success');
+                                      setInlineCustomerSearch('');
+                                      setIsInlineCustomerSearchOpen(false);
+                                    }}
+                                    style={{
+                                      cursor: isAlreadyAssigned ? 'default' : 'pointer',
+                                      backgroundColor: isAlreadyAssigned ? '#f8fafc' : undefined,
+                                      opacity: isAlreadyAssigned ? 0.75 : 1,
+                                      width: '100%',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      gap: '12px',
+                                      padding: '8px 12px',
+                                      textAlign: 'left',
+                                      border: 'none',
+                                      borderBottom: '1px solid #f1f5f9',
+                                      boxSizing: 'border-box',
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      if (!isAlreadyAssigned) e.currentTarget.style.backgroundColor = '#eff6ff';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      if (!isAlreadyAssigned) e.currentTarget.style.backgroundColor = isAlreadyAssigned ? '#f8fafc' : '#ffffff';
+                                    }}
+                                  >
+                                    <span className="purchase-result-product" style={{ minWidth: 0, flex: 1 }}>
+                                      <span className="purchase-result-title" style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                                        {(c.code || c.customerCode) && (
+                                          <span className="purchase-result-code" style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--erp-accent)' }}>
+                                            {c.code || c.customerCode}
+                                          </span>
+                                        )}
+                                        <div className="purchase-result-name" style={{ fontWeight: 600, color: '#0f172a', display: 'inline' }}>
+                                          {c.name}
+                                        </div>
+                                      </span>
+                                    </span>
+
+                                    <span
+                                      className="purchase-result-stock"
+                                      style={{
+                                        color: '#64748b',
+                                        fontWeight: 500,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                        maxWidth: '240px',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                        flexShrink: 0,
+                                        marginLeft: 'auto',
+                                        textAlign: 'right',
+                                      }}
+                                    >
+                                      {c.address ? (
+                                        <span title={c.address} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                          {c.address}
+                                        </span>
+                                      ) : (
+                                        <span style={{ color: '#94a3b8' }}>—</span>
+                                      )}
+                                      {isAlreadyAssigned && (
+                                        <span style={{ color: '#059669', fontWeight: 600, fontSize: 'var(--erp-text-caption)' }}>
+                                          Assigned
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <SearchBar value={customerSearchInRoute} onChange={event=>setCustomerSearchInRoute(event.target.value)} onClear={()=>setCustomerSearchInRoute('')} placeholder="Filter customers" ariaLabel="Search route customers" className="route-assigned-filter" style={{flex:'0 0 auto',minWidth:0,width:'100%'}} />
+
+                      {/* Table of assigned customers */}
+                      <div
+                        className="grn-table-scroll erp-table-scroll erp-table-frame"
+                        style={{
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          overflow: 'auto',
+                          backgroundColor: '#ffffff',
+                          flex: 1,
+                          minHeight: 0,
+                        }}
+                      >
+                        <table className="glass-table erp-table" style={{ width: '100%', margin: 0, borderCollapse: 'collapse', fontSize: 'var(--erp-text-body)' }}>
+                          <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc' }}>
+                            <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#475569', textAlign: 'left' }}>
+                              <th className="erp-table-heading" style={{ padding: '8px 12px' }}>Customer</th>
+                              <th className="erp-table-heading" style={{ padding: '8px 12px' }}>Contact / Phone</th>
+                              <th className="erp-table-heading" style={{ padding: '8px 12px' }}>Address</th>
+                              <th className="erp-table-heading" style={{ padding: '8px 12px' }}>Status</th>
+                              <th className="erp-table-heading erp-table-actions" style={{ padding: '8px 12px', textAlign: 'right' }}>Remove</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {assignedCustomerList.length === 0 ? (
+                              <tr>
+                                <td className="erp-table-cell grn-empty" colSpan="5" style={{ textAlign: 'center', padding: '28px 12px', color: '#94a3b8' }}>
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+                                    <Users size={28} color="#cbd5e1" />
+                                    <div style={{ fontWeight: 600, color: '#475569', fontSize: 'var(--erp-text-body)' }}>
+                                      {customerSearchInRoute ? 'No matching assigned customers found' : 'No customers assigned to this route yet'}
+                                    </div>
+                                    <div style={{ fontSize: 'var(--erp-text-caption)', color: '#94a3b8' }}>
+                                      {customerSearchInRoute
+                                        ? 'Try adjusting your search query above.'
+                                        : 'Search and select customers in the box above to add delivery stops to this route.'}
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : (
+                              assignedCustomerList.map((c) => (
+                                <tr
+                                  key={c.id}
+                                  style={{ borderBottom: '1px solid #f1f5f9' }}
+                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
+                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                >
+                                  <td className="erp-table-cell" style={{ padding: '8px 12px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                      <div
+                                        style={{
+                                          width: '24px',
+                                          height: '24px',
+                                          borderRadius: '50%',
+                                          backgroundColor: '#e0f2fe',
+                                          color: '#0284c7',
+                                          border: '1px solid #bae6fd',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          fontWeight: 600,
+                                          fontSize: 'var(--erp-text-caption)',
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        {(c.name || 'C').slice(0, 1).toUpperCase()}
+                                      </div>
+                                      <div>
+                                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.name}</div>
+                                        <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', fontFamily: 'monospace' }}>
+                                          {c.code || c.customerCode}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="erp-table-cell" style={{ padding: '8px 12px', color: '#334155' }}>
+                                    <div>{c.contactPerson || '—'}</div>
+                                    {c.phone && <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>{c.phone}</div>}
+                                  </td>
+                                  <td className="erp-table-cell" style={{ padding: '8px 12px', color: '#475569', fontSize: 'var(--erp-text-caption)' }}>
+                                    {c.address || '—'}
+                                  </td>
+                                  <td className="erp-table-cell" style={{ padding: '8px 12px' }}>
+                                    <StatusBadge status={isCustomerActive(c) ? 'Active' : 'Inactive'} />
+                                  </td>
+                                  <td className="erp-table-cell erp-table-actions" style={{ padding: '8px 12px', textAlign: 'right' }}>
+                                    <button
+                                      type="button"
+                                      data-tone="danger"
+                                      aria-label={groupText('Remove customer from group')}
+                                      title={groupText('Remove customer from group')}
+                                      className="erp-button erp-table-icon-action"
+                                      onClick={() => {
+                                        setRouteEditForm({
+                                          ...routeEditForm,
+                                          selectedCustomerIds: routeEditForm.selectedCustomerIds.filter((id) => id !== String(c.id)),
+                                        });
+                                      }}
+                                      style={{
+                                        border: '1px solid #cbd5e1',
+                                        backgroundColor: '#ffffff',
+                                        color: '#dc2626',
+                                        cursor: 'pointer',
+                                        width: '28px',
+                                        height: '28px',
+                                        borderRadius: '6px',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+              {/* Pinned actions footer (Matching GRN style) */}
+              <div
+                className="grn-form-actions"
+                style={{
+                  padding: '10px 16px',
+                  borderTop: '1px solid #e2e8f0',
+                  backgroundColor: '#ffffff',
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                }}
+              >
+                <span style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
+                  {routeEditForm.selectedCustomerIds.length} customers selected
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <button
+                    type="button"
+                    className="erp-button"
+                    onClick={() => {
+                      if (!isCreatingRoute && selectedRoute) {
+                        setRouteModalMode('view');
+                      } else {
+                        handleCloseRouteView();
+                      }
+                    }}
+                    style={{
+                      height: '34px',
+                      padding: '0 16px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#ffffff',
+                      color: '#475569',
+                      borderRadius: '6px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  {isCreatingRoute && (
+                    <button
+                      type="button"
+                      className="erp-button"
+                      onClick={(e) => handleSaveRouteView(e, { isDraft: true })}
+                      style={{
+                        height: '34px',
+                        padding: '0 16px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#f8fafc',
+                        color: '#334155',
+                        borderRadius: '6px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Save as Draft
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="erp-button erp-button-primary"
+                    onClick={handleSaveRouteView}
+                    disabled={!isCreatingRoute && !canEditCustomer}
+                    style={{
+                      height: '34px',
+                      padding: '0 18px',
+                      backgroundColor: '#0284c7',
+                      color: '#ffffff',
+                      borderRadius: '6px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <Check size={15} /> {isCreatingRoute ? 'Save New Delivery Route' : 'Save Changes'}
+                  </button>
+                </div>
+              </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -1730,6 +2528,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             overflow: 'hidden',
           }}
         >
+          {!deliveryMode && <>
           {/* Header row with Title, subtitle and Create Group button (Fixed / Sticky to Desktop Screen) */}
           <div
             style={{
@@ -1755,6 +2554,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
               disabled={!canEditCustomer}
               type="button"
               onClick={handleOpenCreateRouteView}
+              aria-label={deliveryMode ? 'New Delivery Route' : groupText('Create Customer Group')}
+              title={deliveryMode ? 'New Delivery Route' : groupText('Create Customer Group')}
               style={{
                 padding: '9px 18px',
                 display: 'inline-flex',
@@ -1766,17 +2567,18 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
             >
-              <Plus size={16} /> {groupText('Create Customer Group')}
+              <Plus size={16} /> {deliveryMode ? 'New Delivery Route' : groupText('Create Customer Group')}
             </button>
           </div>
 
+          </>}
           {/* Routes Toolbar: Search Input + Action Icons (White Card Look - Matching Employees Page Theme) */}
           <div
             style={{
               backgroundColor: '#ffffff',
               borderRadius: '8px',
               border: '1px solid #e2e8f0',
-              padding: '10px 16px',
+              padding: deliveryMode ? 'calc(10px - 0.15cm) 16px' : '10px 16px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -1803,7 +2605,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
               />
               <input className="erp-field"
                 type="text"
-                placeholder={deliveryMode ? "Search delivery routes by name, code, description..." : "Search customer groups by name, assigned staff, description..."}
+                placeholder={deliveryMode ? "Search routes" : "Search customer groups by name, assigned staff, description..."}
                 value={routeSearchTerm}
                 onChange={(e) => setRouteSearchTerm(e.target.value)}
                 style={{
@@ -1847,6 +2649,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                 </button>
               )}
             </div>
+            {deliveryMode && <button type="button" className="erp-button erp-button-primary" disabled={!canEditCustomer} onClick={handleOpenCreateRouteView} aria-label="New Delivery Route"><Plus size={16}/>New Delivery Route</button>}
+
 
             {/* Right Controls: Group Status Filter & Icon Buttons (Export CSV, Print, Download PDF, Refresh) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
@@ -1907,7 +2711,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
               {/* Refresh Groups (Icon Only) */}
               <button
                 type="button"
-                onClick={loadInitialData}
+                className="customers-icon-button"
+                onClick={() => loadInitialData({manual:true})}
                 style={{
                   height: '38px',
                   width: '38px',
@@ -1951,6 +2756,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
           {/* Routes Cards Grid Scroll Container (Only cards scroll) */}
           <div
+            aria-busy={deliveryMode ? loading : undefined}
+            aria-label={deliveryMode ? 'Delivery routes' : undefined}
             style={{
               flex: 1,
               minHeight: 0,
@@ -1966,7 +2773,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                 paddingBottom: '16px',
               }}
             >
-              {filteredRoutes.length === 0 ? (
+              {deliveryMode && loading ? (
+                <div className="route-directory-loading" role="status">Loading delivery routes...</div>
+              ) : filteredRoutes.length === 0 ? (
                 <div
                   style={{
                     gridColumn: '1 / -1',
@@ -1991,6 +2800,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                   return (
                     <div
                       key={route.id}
+                      className="customer-group-card"
                       onClick={() => handleOpenRouteView(route)}
                       style={{
                         backgroundColor: '#ffffff',
@@ -2038,7 +2848,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                             {/* Status Badge */}
-                            {(route.status === 'DRAFT' || route.isDraft) ? (
+                            {deliveryMode ? (
+                              <StatusBadge status={route.status === 'DRAFT' || route.isDraft ? 'DRAFT' : isGroupActive ? 'ACTIVE' : 'INACTIVE'} label={route.status === 'DRAFT' || route.isDraft ? 'Draft' : undefined} title={`Status: ${route.status === 'DRAFT' || route.isDraft ? 'Draft' : isGroupActive ? 'Active' : 'Inactive'}`} />
+                            ) : (route.status === 'DRAFT' || route.isDraft) ? (
                               <span
                                 style={{
                                   display: 'inline-flex',
@@ -2065,34 +2877,6 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                                   }}
                                 />
                                 Draft
-                              </span>
-                            ) : deliveryMode ? (
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '3px 10px',
-                                  borderRadius: '9999px',
-                                  fontSize: 'var(--erp-text-caption)',
-                                  fontWeight: 700,
-                                  backgroundColor: isGroupActive ? '#dcfce7' : '#fee2e2',
-                                  color: isGroupActive ? '#15803d' : '#b91c1c',
-                                  border: `1px solid ${isGroupActive ? '#86efac' : '#fca5a5'}`,
-                                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-                                }}
-                                title={`Status: ${isGroupActive ? 'Active' : 'Inactive'}`}
-                              >
-                                <span
-                                  style={{
-                                    width: '6px',
-                                    height: '6px',
-                                    borderRadius: '50%',
-                                    backgroundColor: isGroupActive ? '#16a34a' : '#dc2626',
-                                    display: 'inline-block',
-                                  }}
-                                />
-                                {isGroupActive ? 'Active' : 'Inactive'}
                               </span>
                             ) : (
                               <button
@@ -2190,7 +2974,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                         }}
                       >
                         <span style={{ fontSize: 'var(--erp-text-body)', color: '#0284c7', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Eye size={13} /> {groupText('View Group Details →')}
+                          {!deliveryMode && <Eye size={13} />}
+                          {groupText('View Group Details →')}
                         </span>
 
                         <div className={deliveryMode ? 'erp-row-actions grn-style-actions' : undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -2240,107 +3025,22 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             </div>
           </div>
         </div>
-      )}
+      
+        ))}
 
       {/* ------------------------------------------------------------- */}
       {/* MODAL: Customer Group & Route View Popup (Split 2 Columns)   */}
       {/* ------------------------------------------------------------- */}
       {routeDeletion.deletionDialog}
       {routeStatusDialog}
-      {deliveryMode && routeModalMode === 'view' && selectedRoute && !isCreatingRoute ? (
-        <PurchaseInspectionModal
-          type="Route"
-          number={selectedRoute.routeName || selectedRoute.name || selectedRoute.routeCode}
-          status={selectedRoute.isDraft ? 'DRAFT' : (selectedRoute.isActive !== false ? 'ACTIVE' : 'INACTIVE')}
-          rows={assignedCustomerList}
-          columns={[
-            { label: 'Customer code', value: row => row.customerCode || row.code || '—' },
-            { label: 'Customer', value: row => row.name || row.customerName || '—' },
-            { label: 'Phone', value: row => row.phone || row.mobile || row.contactPerson || '—' },
-            { label: 'Address', value: row => row.address || row.deliveryAddress || '—' },
-            {
-              label: 'Status',
-              value: row => isCustomerActive(row) ? 'Active' : 'Inactive',
-              render: row => <StatusBadge status={isCustomerActive(row) ? 'ACTIVE' : 'INACTIVE'} />,
-            },
-          ]}
-          tableToolbar
-          tableSearchPlaceholder="Search customer code or name..."
-          tableSearchLabel="Search route customers"
-          tablePrintAriaLabel="Print Delivery Route"
-          emptyMessage="No matching customers found."
-          onPrint={() => handlePrintCustomerGroup(selectedRoute)}
-          onClose={handleCloseRouteView}
-          ariaLabel="Delivery Route Details"
-          className="customer-group-dialog"
-          style={{ maxWidth: '1040px' }}
-          detailsPosition="header"
-          details={[
-            { label: 'Area', value: selectedRoute.area || '—', icon: MapPin },
-            { label: 'Delivery days', value: selectedRoute.deliveryDays || '—', icon: Calendar },
-            { label: 'Assigned customers', value: `${assignedCustomerList.length} Customer${assignedCustomerList.length === 1 ? '' : 's'}`, icon: Users },
-            { label: 'Remarks', value: selectedRoute.description || 'No route remarks specified.', wide: true, icon: MessageSquare },
-          ]}
-          detailActions={[
-            ...(canEditCustomer ? [
-              {
-                label: 'Edit Delivery Route',
-                icon: Edit2,
-                onClick: () => {
-                  const staffId = routeEditForm.salesmanId || selectedRoute?.assignedStaffId || selectedRoute?.salesmanId || '';
-                  const st = salesmen.find((s) => String(s.id) === String(staffId));
-                  setStaffSearchQuery(st ? st.name : '');
-                  setIsStaffSearchOpen(false);
-                  setInlineCustomerSearch('');
-                  setIsInlineCustomerSearchOpen(false);
-                  setRouteModalMode('edit');
-                },
-              },
-              {
-                label: selectedRoute.isActive !== false ? 'Deactivate Route' : 'Reactivate Route',
-                ariaLabel: selectedRoute.isActive !== false ? 'Deactivate Delivery Route' : 'Reactivate Delivery Route',
-                icon: selectedRoute.isActive !== false ? Ban : CheckCircle,
-                tone: selectedRoute.isActive !== false ? 'warning' : 'success',
-                onClick: () => handleToggleRouteActive(selectedRoute),
-              },
-              {
-                label: 'Delete Route',
-                ariaLabel: 'Delete Delivery Route',
-                icon: Trash2,
-                tone: 'danger',
-                onClick: () => routeDeletion.requestDeletion(selectedRoute),
-              },
-            ] : []),
-          ]}
-          footer={
-            <div className="purchase-inspection-footer-bar" style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 24px', borderTop: '1px solid #edf0f4', background: '#fff' }}>
-              <button
-                type="button"
-                className="btn btn-glass erp-button"
-                onClick={handleCloseRouteView}
-                style={{
-                  padding: '8px 18px',
-                  border: '1px solid #e2e8f0',
-                  background: '#fff',
-                  color: '#475569',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontWeight: 500,
-                  fontSize: 'var(--erp-text-body, 13px)',
-                }}
-              >
-                Close
-              </button>
-            </div>
-          }
-        />
-      ) : (selectedRoute || isCreatingRoute) && (
+      {((selectedRoute && routeModalMode === 'view') || (!deliveryMode && (selectedRoute || isCreatingRoute))) && (
         <div
           className="modal-backdrop"
           style={{ padding: '12px', zIndex: 1100, overflowY: 'auto' }}
         >
           <div
             className="glass-modal customer-group-dialog"
+            ref={groupDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={groupText(isCreatingRoute ? 'Create Customer Group' : 'Customer Group Details')}
@@ -2396,7 +3096,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                     )}
 
                     {/* Status Badge in View Popup Header */}
-                    {selectedRoute?.isDraft ? (
+                    {deliveryMode ? (
+                      <StatusBadge status={selectedRoute?.status === 'DRAFT' || selectedRoute?.isDraft ? 'DRAFT' : selectedRoute?.isActive === false ? 'INACTIVE' : 'ACTIVE'} />
+                    ) : selectedRoute?.isDraft ? (
                       <span
                         style={{
                           fontSize: 'var(--erp-text-caption)',
@@ -2423,34 +3125,6 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                           }}
                         />
                         Draft
-                      </span>
-                    ) : deliveryMode ? (
-                      <span
-                        style={{
-                          fontSize: 'var(--erp-text-caption)',
-                          fontWeight: 700,
-                          padding: '3px 11px',
-                          borderRadius: '9999px',
-                          backgroundColor: selectedRoute?.isActive !== false ? '#dcfce7' : '#fee2e2',
-                          color: selectedRoute?.isActive !== false ? '#15803d' : '#b91c1c',
-                          border: `1px solid ${selectedRoute?.isActive !== false ? '#86efac' : '#fca5a5'}`,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-                        }}
-                        title={`Status: ${selectedRoute?.isActive !== false ? 'Active' : 'Inactive'}`}
-                      >
-                        <span
-                          style={{
-                            width: '6px',
-                            height: '6px',
-                            borderRadius: '50%',
-                            backgroundColor: selectedRoute?.isActive !== false ? '#16a34a' : '#dc2626',
-                            display: 'inline-block',
-                          }}
-                        />
-                        {selectedRoute?.isActive !== false ? 'Active' : 'Inactive'}
                       </span>
                     ) : (
                       <button
@@ -2552,6 +3226,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                         justifyContent: 'center',
                       }}
                       title="Close"
+                      aria-label={deliveryMode ? 'Close delivery route details' : 'Close customer group details'}
                     >
                       <X size={20} />
                     </button>
@@ -2562,7 +3237,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                 <div className="customer-group-dialog-body"
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'minmax(280px, 340px) 1fr',
+                    gridTemplateColumns: deliveryMode ? 'minmax(0, 1fr) 5in' : 'minmax(280px, 340px) 1fr',
                     gap: '20px',
                     padding: '18px 22px',
                     overflow: 'hidden',
@@ -2571,28 +3246,45 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                   }}
                 >
                   {/* Left Column: Read-Only Info Card */}
-                  <div
+                  <div aria-label={deliveryMode ? "Route details" : "Customer group details"}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '14px',
+                      gap: '12px',
                       overflowY: 'auto',
+                      scrollbarWidth: 'none',
                     }}
                   >
-                    <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '18px' }}>
+                    <div style={{ backgroundColor: deliveryMode ? '#f5f9ff' : '#f8fafc', border: deliveryMode ? '1px solid #dbeafe' : '1px solid #e2e8f0', borderRadius: '10px', padding: '14px 16px' }}>
+                      {deliveryMode ? <>
+                        <h3 className="route-view-heading">Route Details</h3>
+                        <dl className="route-view-notes">
+                          {[
+                            ['Remarks / notes', selectedRoute?.description],
+                            ['Status change reason', selectedRoute?.statusReason]
+                          ].map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value || '—'}</dd></div>)}
+                        </dl>
+                        <dl className="route-view-fields">
+                          {[
+                            ['Route name', selectedRoute?.name],
+                            ['Route code', selectedRoute?.groupCode || selectedRoute?.routeCode || 'Auto-generated'],
+                            ['Territory / Area', selectedRoute?.area]
+                          ].map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value || '—'}</dd></div>)}
+                        </dl>
+                      </> : <>
                       <div style={{
                         fontWeight: 700,
                         fontSize: 'var(--erp-text-subtitle, 15px)',
-                        color: '#0f172a',
-                        paddingBottom: '12px',
-                        marginBottom: '14px',
+                        color: deliveryMode ? '#1e3a8a' : '#0f172a',
+                        paddingBottom: '10px',
+                        marginBottom: '12px',
                         borderBottom: '1px solid #e2e8f0',
                       }}>
                         {groupText('Customer Group Details')}
                       </div>
 
                       {/* Route / Group Name */}
-                      <div style={{ marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid #f1f5f9' }}>
+                      <div style={{ marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid #f1f5f9' }}>
                         <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                           {groupText('Group Name')}
                         </div>
@@ -2601,174 +3293,186 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                         </div>
                       </div>
 
-                      {/* Code & Status Row */}
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                        gap: '12px',
-                        marginBottom: '14px',
-                        paddingBottom: '12px',
-                        borderBottom: '1px solid #f1f5f9',
-                      }}>
-                        <div>
-                          <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                            {groupText('Group Code')}
+                      {deliveryMode ? (
+                        /* Delivery Mode: 2-column Route Code & Area (No duplicate status; delivery days removed) */
+                        <div style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                          gap: '12px',
+                          marginBottom: '12px',
+                          paddingBottom: '10px',
+                          borderBottom: '1px solid #f1f5f9',
+                        }}>
+                          <div>
+                            <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              Route Code
+                            </div>
+                            <div style={{
+                              fontSize: 'var(--erp-text-field)',
+                              color: '#334155',
+                              fontFamily: 'monospace',
+                              fontWeight: 600,
+                              marginTop: '4px',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid #e2e8f0',
+                              borderRadius: '4px',
+                              padding: '2px 8px',
+                              display: 'inline-block',
+                            }}>
+                              {selectedRoute?.groupCode || selectedRoute?.routeCode || 'Auto-generated'}
+                            </div>
                           </div>
+
+                          <div>
+                            <div style={{
+                              fontSize: 'var(--erp-text-caption)',
+                              fontWeight: 600,
+                              color: '#64748b',
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.05em',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}>
+                              <MapPin size={12} color="#0284c7" />
+                              <span>Area / Region</span>
+                            </div>
+                            <div style={{
+                              fontSize: 'var(--erp-text-field)',
+                              fontWeight: 600,
+                              color: '#0369a1',
+                              backgroundColor: '#f0f9ff',
+                              border: '1px solid #bae6fd',
+                              borderRadius: '4px',
+                              padding: '2px 8px',
+                              display: 'inline-block',
+                              marginTop: '4px',
+                              wordBreak: 'break-word',
+                            }}>
+                              {selectedRoute?.area || '—'}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {/* Code & Status Row (Customer Groups mode) */}
                           <div style={{
-                            fontSize: 'var(--erp-text-field)',
-                            color: '#334155',
-                            fontFamily: 'monospace',
-                            fontWeight: 600,
-                            marginTop: '4px',
-                            backgroundColor: '#ffffff',
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '4px',
-                            padding: '2px 8px',
-                            display: 'inline-block',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                            gap: '12px',
+                            marginBottom: '14px',
+                            paddingBottom: '12px',
+                            borderBottom: '1px solid #f1f5f9',
                           }}>
-                            {selectedRoute?.groupCode || selectedRoute?.routeCode || 'Auto-generated'}
-                          </div>
-                        </div>
+                            <div>
+                              <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                {groupText('Group Code')}
+                              </div>
+                              <div style={{
+                                fontSize: 'var(--erp-text-field)',
+                                color: '#334155',
+                                fontFamily: 'monospace',
+                                fontWeight: 600,
+                                marginTop: '4px',
+                                backgroundColor: '#ffffff',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '4px',
+                                padding: '2px 8px',
+                                display: 'inline-block',
+                              }}>
+                                {selectedRoute?.groupCode || selectedRoute?.routeCode || 'Auto-generated'}
+                              </div>
+                            </div>
 
-                        <div>
-                          <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                            Status
+                            <div>
+                              <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                Status
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', marginTop: '4px' }}>
+                                {(selectedRoute?.status === 'DRAFT' || selectedRoute?.isDraft) ? (
+                                  <span
+                                    style={{
+                                      fontSize: 'var(--erp-text-caption)',
+                                      fontWeight: 700,
+                                      padding: '3px 10px',
+                                      borderRadius: '9999px',
+                                      backgroundColor: '#f1f5f9',
+                                      color: '#475569',
+                                      border: '1px solid #cbd5e1',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                    }}
+                                    title="Status: Draft"
+                                  >
+                                    <span
+                                      style={{
+                                        width: '6px',
+                                        height: '6px',
+                                        borderRadius: '50%',
+                                        backgroundColor: '#64748b',
+                                        display: 'inline-block',
+                                      }}
+                                    />
+                                    Draft
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleToggleRouteActive(selectedRoute, e)}
+                                    style={{
+                                      fontSize: 'var(--erp-text-caption)',
+                                      fontWeight: 700,
+                                      padding: '3px 10px',
+                                      borderRadius: '9999px',
+                                      backgroundColor: selectedRoute?.isActive !== false ? '#dcfce7' : '#fee2e2',
+                                      color: selectedRoute?.isActive !== false ? '#15803d' : '#b91c1c',
+                                      border: `1px solid ${selectedRoute?.isActive !== false ? '#86efac' : '#fca5a5'}`,
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.15s ease',
+                                    }}
+                                    title={`Status: ${selectedRoute?.isActive !== false ? 'Active' : 'Inactive'} (Click to toggle)`}
+                                  >
+                                    <span
+                                      style={{
+                                        width: '6px',
+                                        height: '6px',
+                                        borderRadius: '50%',
+                                        backgroundColor: selectedRoute?.isActive !== false ? '#16a34a' : '#dc2626',
+                                        display: 'inline-block',
+                                      }}
+                                    />
+                                    {selectedRoute?.isActive !== false ? 'Active' : 'Inactive'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', marginTop: '4px' }}>
-                            {(selectedRoute?.status === 'DRAFT' || selectedRoute?.isDraft) ? (
-                              <span
-                                style={{
-                                  fontSize: 'var(--erp-text-caption)',
-                                  fontWeight: 700,
-                                  padding: '3px 10px',
-                                  borderRadius: '9999px',
-                                  backgroundColor: '#f1f5f9',
-                                  color: '#475569',
-                                  border: '1px solid #cbd5e1',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                }}
-                                title="Status: Draft"
-                              >
-                                <span
-                                  style={{
-                                    width: '6px',
-                                    height: '6px',
-                                    borderRadius: '50%',
-                                    backgroundColor: '#64748b',
-                                    display: 'inline-block',
-                                  }}
-                                />
-                                Draft
-                              </span>
-                            ) : deliveryMode ? (
-                              <span
-                                style={{
-                                  fontSize: 'var(--erp-text-caption)',
-                                  fontWeight: 700,
-                                  padding: '3px 10px',
-                                  borderRadius: '9999px',
-                                  backgroundColor: selectedRoute?.isActive !== false ? '#dcfce7' : '#fee2e2',
-                                  color: selectedRoute?.isActive !== false ? '#15803d' : '#b91c1c',
-                                  border: `1px solid ${selectedRoute?.isActive !== false ? '#86efac' : '#fca5a5'}`,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                }}
-                                title={`Status: ${selectedRoute?.isActive !== false ? 'Active' : 'Inactive'}`}
-                              >
-                                <span
-                                  style={{
-                                    width: '6px',
-                                    height: '6px',
-                                    borderRadius: '50%',
-                                    backgroundColor: selectedRoute?.isActive !== false ? '#16a34a' : '#dc2626',
-                                    display: 'inline-block',
-                                  }}
-                                />
-                                {selectedRoute?.isActive !== false ? 'Active' : 'Inactive'}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => handleToggleRouteActive(selectedRoute, e)}
-                                style={{
-                                  fontSize: 'var(--erp-text-caption)',
-                                  fontWeight: 700,
-                                  padding: '3px 10px',
-                                  borderRadius: '9999px',
-                                  backgroundColor: selectedRoute?.isActive !== false ? '#dcfce7' : '#fee2e2',
-                                  color: selectedRoute?.isActive !== false ? '#15803d' : '#b91c1c',
-                                  border: `1px solid ${selectedRoute?.isActive !== false ? '#86efac' : '#fca5a5'}`,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  cursor: 'pointer',
-                                  transition: 'all 0.15s ease',
-                                }}
-                                title={`Status: ${selectedRoute?.isActive !== false ? 'Active' : 'Inactive'} (Click to toggle)`}
-                              >
-                                <span
-                                  style={{
-                                    width: '6px',
-                                    height: '6px',
-                                    borderRadius: '50%',
-                                    backgroundColor: selectedRoute?.isActive !== false ? '#16a34a' : '#dc2626',
-                                    display: 'inline-block',
-                                  }}
-                                />
-                                {selectedRoute?.isActive !== false ? 'Active' : 'Inactive'}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
 
-                      {/* Staff Member (Customer Group mode only) */}
-                      {!deliveryMode && (
-                        <div style={{ marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid #f1f5f9' }}>
-                          <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                            Assigned Staff Member
+                          {/* Staff Member (Customer Group mode only) */}
+                          <div style={{ marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid #f1f5f9' }}>
+                            <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              Assigned Staff Member
+                            </div>
+                            <div style={{ fontSize: 'var(--erp-text-field)', color: '#0369a1', fontWeight: 600, marginTop: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <UserCheck size={14} />
+                              {selectedRoute?.assignedStaffName || selectedRoute?.salesmanName || 'No staff assigned'}
+                            </div>
                           </div>
-                          <div style={{ fontSize: 'var(--erp-text-field)', color: '#0369a1', fontWeight: 600, marginTop: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <UserCheck size={14} />
-                            {selectedRoute?.assignedStaffName || selectedRoute?.salesmanName || 'No staff assigned'}
-                          </div>
-                        </div>
+                        </>
                       )}
 
-                      {/* Area / Region (Delivery Route mode) - Highlighted and easy to read */}
-                      {deliveryMode && (
-                        <div style={{ marginBottom: '14px', paddingBottom: '12px', borderBottom: '1px solid #f1f5f9' }}>
-                          <div style={{
-                            fontSize: 'var(--erp-text-caption)',
-                            fontWeight: 600,
-                            color: '#64748b',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.05em',
-                            marginBottom: '4px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}>
-                            <MapPin size={12} color="#0284c7" />
-                            <span>Area / Region</span>
+                      {/* Status Change Reason (Delivery Route mode when reason exists) */}
+                      {deliveryMode && selectedRoute?.statusReason && (
+                        <div style={{ marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid #f1f5f9' }}>
+                          <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '2px' }}>
+                            Status change reason
                           </div>
-                          <div style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            fontSize: 'var(--erp-text-field)',
-                            fontWeight: 600,
-                            color: '#0369a1',
-                            backgroundColor: '#f0f9ff',
-                            border: '1px solid #bae6fd',
-                            borderRadius: '6px',
-                            padding: '4px 10px',
-                            marginTop: '2px',
-                          }}>
-                            <span>{selectedRoute?.area || '—'}</span>
+                          <div style={{ fontSize: 'var(--erp-text-body, 13px)', color: '#334155', wordBreak: 'break-word', lineHeight: 1.45 }}>
+                            {selectedRoute.statusReason}
                           </div>
                         </div>
                       )}
@@ -2794,25 +3498,119 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                             backgroundColor: '#ffffff',
                             border: '1px solid #e2e8f0',
                             borderRadius: '8px',
-                            padding: '12px 14px',
+                            padding: '10px 12px',
                             color: selectedRoute?.description ? '#0f172a' : '#94a3b8',
                             fontSize: 'var(--erp-text-body, 13px)',
-                            lineHeight: 1.55,
+                            lineHeight: 1.5,
                             whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
                             fontStyle: selectedRoute?.description ? 'normal' : 'italic',
-                            minHeight: '64px',
+                            minHeight: '44px',
                             boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
                           }}
                         >
                           {selectedRoute?.description || (deliveryMode ? 'No remarks or notes recorded for this route.' : 'No description added.')}
                         </div>
                       </div>
+                      </>}
+                      {deliveryMode && canEditCustomer && <div className="route-details-actions">
+<button
+                        type="button"
+                        className="btn btn-glass erp-button purchase-inspection-danger"
+                        data-tone="danger"
+                        aria-label="Delete Delivery Route"
+                        title="Delete delivery route"
+                        onClick={() => routeDeletion.requestDeletion(selectedRoute)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          color: '#e11d48',
+                          backgroundColor: '#fff1f2',
+                          borderColor: '#fecdd3',
+                          padding: '8px 16px',
+                          borderRadius: '6px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={14} /> Delete Route
+                      </button>
+<button className="erp-button erp-button-primary"
+                      type="button"
+                      aria-label={deliveryMode ? 'Edit Route' : undefined}
+                      onClick={() => {
+                        const staffId = routeEditForm.salesmanId || selectedRoute?.assignedStaffId || selectedRoute?.salesmanId || '';
+                        const st = salesmen.find((s) => String(s.id) === String(staffId));
+                        setStaffSearchQuery(st ? st.name : '');
+                        setIsStaffSearchOpen(false);
+                        setInlineCustomerSearch('');
+                        setIsInlineCustomerSearchOpen(false);
+                        setRouteModalMode('edit');
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 20px',
+                        cursor: 'pointer',
+                        transition: 'background-color 0.15s ease',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
+                    >
+                      <Edit2 size={14} /> {deliveryMode ? 'Edit Route' : 'Update Customer Group'}
+                    </button>
+{!(selectedRoute.status === 'DRAFT' || selectedRoute.isDraft) && (selectedRoute.isActive === false ? (
+                        <button
+                          type="button"
+                          className="btn btn-glass erp-button purchase-inspection-success"
+                          data-tone="success"
+                          aria-label="Reactivate Delivery Route"
+                          title="Reactivate delivery route"
+                          onClick={() => handleToggleRouteActive(selectedRoute)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            color: '#15803d',
+                            backgroundColor: '#dcfce7',
+                            borderColor: '#86efac',
+                            padding: '8px 16px',
+                            borderRadius: '6px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <CheckCircle size={14} /> Reactivate Route
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-glass erp-button purchase-inspection-warning"
+                          data-tone="warning"
+                          aria-label="Deactivate Delivery Route"
+                          title="Deactivate delivery route"
+                          onClick={() => handleToggleRouteActive(selectedRoute)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 16px',
+                            borderRadius: '6px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Ban size={14} /> Deactivate Route
+                        </button>
+                      ))}
+                      </div>}
                     </div>
                   </div>
 
                   {/* Right Column: Assigned Customers List */}
-                  <div
+                  <div aria-label="Assigned customers"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -2827,52 +3625,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       </span>
                     </div>
 
-                    {/* Search in Assigned Customers */}
-                    <div style={{ position: 'relative', width: '100%' }}>
-                      <Search
-                        size={13}
-                        style={{
-                          position: 'absolute',
-                          left: '10px',
-                          top: '10px',
-                          color: '#94a3b8',
-                          pointerEvents: 'none',
-                        }}
-                      />
-                      <input className="erp-field"
-                        type="text"
-                        placeholder="Search assigned customers..."
-                        aria-label={deliveryMode ? 'Search route customers' : 'Search assigned customers'}
-                        value={customerSearchInRoute}
-                        onChange={(e) => setCustomerSearchInRoute(e.target.value)}
-                        style={{
-                          width: '100%',
-                          height: '34px',
-                          padding: '0 28px 0 30px',
-                          border: '1px solid #e2e8f0',
-                          backgroundColor: '#ffffff',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                      {customerSearchInRoute && (
-                        <button
-                          type="button"
-                          onClick={() => setCustomerSearchInRoute('')}
-                          style={{
-                            position: 'absolute',
-                            right: '8px',
-                            top: '8px',
-                            background: 'transparent',
-                            border: 'none',
-                            cursor: 'pointer',
-                            color: '#94a3b8',
-                            padding: 0,
-                          }}
-                        >
-                          <X size={13} />
-                        </button>
-                      )}
-                    </div>
+                    <SearchBar value={customerSearchInRoute} onChange={event=>setCustomerSearchInRoute(event.target.value)} onClear={()=>setCustomerSearchInRoute('')} placeholder="Filter customers" ariaLabel={deliveryMode ? 'Search route customers' : 'Search assigned customers'} className="route-assigned-filter" style={{flex:'0 0 auto',minWidth:0,width:'100%'}} />
 
                     {/* Table of Assigned Customers */}
                     <div className="erp-table-frame"
@@ -2899,7 +3652,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                           <tbody>
                             {assignedCustomerList.length === 0 ? (
                               <tr>
-                                <td className="erp-table-cell" colSpan="3" style={{ textAlign: 'center', color: '#94a3b8' }}>
+                                <td className="erp-table-cell route-customers-empty" colSpan="3" style={{ textAlign: 'center', color: '#94a3b8' }}>
                                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
                                     <Users size={28} color="#cbd5e1" />
                                     <div style={{ fontWeight: 600, color: '#475569', fontSize: 'var(--erp-text-field)' }}>
@@ -3008,77 +3761,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       </button>
                     )}
 
-                    {deliveryMode && canEditCustomer && <>
-                      <button
-                        type="button"
-                        className="btn btn-glass erp-button purchase-inspection-danger"
-                        data-tone="danger"
-                        aria-label="Delete Delivery Route"
-                        title="Delete delivery route"
-                        onClick={() => routeDeletion.requestDeletion(selectedRoute)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          color: '#e11d48',
-                          backgroundColor: '#fff1f2',
-                          borderColor: '#fecdd3',
-                          padding: '8px 16px',
-                          borderRadius: '6px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Trash2 size={14} /> Delete Route
-                      </button>
-                      {selectedRoute.isActive === false ? (
-                        <button
-                          type="button"
-                          className="btn btn-glass erp-button purchase-inspection-success"
-                          data-tone="success"
-                          aria-label="Activate Delivery Route"
-                          title="Reactivate delivery route"
-                          onClick={() => handleToggleRouteActive(selectedRoute)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            color: '#15803d',
-                            backgroundColor: '#dcfce7',
-                            borderColor: '#86efac',
-                            padding: '8px 16px',
-                            borderRadius: '6px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <CheckCircle size={14} /> Reactivate Route
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-glass erp-button purchase-inspection-danger"
-                          data-tone="danger"
-                          aria-label="Deactivate Delivery Route"
-                          title="Deactivate delivery route"
-                          onClick={() => handleToggleRouteActive(selectedRoute)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            color: '#b91c1c',
-                            backgroundColor: '#fee2e2',
-                            borderColor: '#fca5a5',
-                            padding: '8px 16px',
-                            borderRadius: '6px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Ban size={14} /> Deactivate Route
-                        </button>
-                      )}
-                    </>}
+                    
                     <button className="erp-button"
                       type="button"
                       onClick={handleCloseRouteView}
@@ -3093,10 +3776,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       Close
                     </button>
                   {/* Update Group Action in Footer */}
-                  {canEditCustomer && (
+                  {!deliveryMode && canEditCustomer && (
                     <button className="erp-button erp-button-primary"
                       type="button"
-                      aria-label={deliveryMode ? 'Edit Delivery Route' : undefined}
+                      aria-label={deliveryMode ? 'Edit Route' : undefined}
                       onClick={() => {
                         const staffId = routeEditForm.salesmanId || selectedRoute?.assignedStaffId || selectedRoute?.salesmanId || '';
                         const st = salesmen.find((s) => String(s.id) === String(staffId));
@@ -3117,7 +3800,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
                     >
-                      <Edit2 size={14} /> {deliveryMode ? 'Edit Delivery Route' : 'Update Customer Group'}
+                      <Edit2 size={14} /> {deliveryMode ? 'Edit Route' : 'Update Customer Group'}
                     </button>
                   )}
                   </div>
@@ -4284,10 +4967,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       }}
                     >
                       <span style={{ fontSize: 'var(--erp-text-badge)', fontWeight: 600, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '2px' }}>
-                        Outstanding
+                        {customerHistoryMetrics.accountPosition?.label || 'Outstanding Balance'}
                       </span>
                       <span style={{ fontSize: 'var(--erp-text-nav)', fontWeight: 700, color: '#dc2626', fontFamily: 'monospace' }}>
-                        LKR {customerHistoryMetrics.outstandingBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        LKR {(customerHistoryMetrics.accountPosition?.amount ?? customerHistoryMetrics.outstandingBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
 
@@ -5000,7 +5683,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       {/* MODAL: Customer Profile View Popup (When clicking any row)   */}
       {/* ------------------------------------------------------------- */}
       {viewingCustomer && <CustomerDetailsModal customer={viewingCustomer} status={customerStatus(viewingCustomer)} groups={getCustomerRoutes(viewingCustomer.id)} canManage={canEditCustomer}
-        onClose={() => setViewingCustomer(null)}
+        onClose={handleCloseCustomerModal}
         onEdit={() => {const customer = viewingCustomer; setViewingCustomer(null); handleOpenEditCustomer(customer);}}
         onStatusChange={() => {setConfirmStatusModal({isOpen:true,customer:viewingCustomer});setViewingCustomer(null);}}
         onHistory={() => {const customer = viewingCustomer; setViewingCustomer(null); handleViewCustomerHistory(customer);}}

@@ -4,7 +4,7 @@ import {useToast} from '../context/ToastContext';
 import RecordDeleteDialog from '../components/RecordDeleteDialog';
 
 export default function useRecordDeletion(type,label,onChanged,options={}) {
-  const requireReason = options.requireReason ?? (type === 'VEHICLE');
+  const requireReason = options.requireReason ?? true;
   const [record,setRecord]=useState(null);
   const [reason,setReason]=useState('');
   const [busy,setBusy]=useState(false);

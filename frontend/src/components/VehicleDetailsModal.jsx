@@ -3,6 +3,7 @@ import RecordDetailsModal from './RecordDetailsModal';
 import { Edit2, RotateCw, Trash2 } from 'lucide-react';
 import { printA4Report } from '../utils/printReport';
 import './SupplierDetailsModal.css';
+import './VehicleDetailsModal.css';
 
 const escapeText = value => String(value ?? '—').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -11,13 +12,13 @@ const escapeText = value => String(value ?? '—').replace(/[&<>"']/g, character
 export default function VehicleDetailsModal({ vehicle = {}, onClose, onEdit, onChangeStatus, onDelete, canManage = true }) {
   const status = vehicle.status || 'AVAILABLE';
   const details = [
+    ['Remarks / notes', vehicle.notes, true],
+    ['Status change reason', vehicle.statusReason, true],
     ['Plate number', vehicle.vehicleNumber],
     ['Vehicle model', vehicle.model],
     ['Vehicle type', vehicle.vehicleType],
     ['Capacity (kg)', vehicle.capacityKg != null ? `${vehicle.capacityKg} kg` : '—'],
-    ['Responsible staff', [vehicle.assignedStaffName, vehicle.assignedStaffEmployeeCode].filter(Boolean).join(' · ') || 'Unassigned'],
-    ['Status', status.replaceAll('_', ' ')],
-    ['Remarks / notes', vehicle.notes, true]
+    ['Responsible staff', [vehicle.assignedStaffName, vehicle.assignedStaffEmployeeCode].filter(Boolean).join(' · ') || 'Unassigned']
   ];
 
   const handlePrint = () => {
@@ -46,8 +47,8 @@ export default function VehicleDetailsModal({ vehicle = {}, onClose, onEdit, onC
           <Edit2 size={14} /> Edit Vehicle
         </button>
       )}
-      {onChangeStatus && (
-        <button type="button" className="btn btn-glass erp-button purchase-inspection-warning" aria-label="Change vehicle status" onClick={onChangeStatus}>
+      {status !== 'DRAFT' && onChangeStatus && (
+        <button type="button" className="btn btn-glass erp-button purchase-inspection-warning" aria-label="Change vehicle status" disabled={Boolean(vehicle.deliveryAssigned)} title={vehicle.deliveryAssigned?'This vehicle is reserved until its delivery is completed or cancelled':undefined} onClick={onChangeStatus}>
           <RotateCw size={14} /> Change Status
         </button>
       )}
@@ -61,7 +62,12 @@ export default function VehicleDetailsModal({ vehicle = {}, onClose, onEdit, onC
       title={vehicle.vehicleNumber || `Vehicle draft #${vehicle.id}`}
       subtitle={`Vehicle · ${vehicle.model || '—'}`}
       status={status}
-      details={details}
+      beforeDetails={<dl className="vehicle-notes-card" aria-label="Vehicle reason and remarks">
+        {details.filter(([, , wide]) => wide).map(([name, value]) => <div className="vehicle-note-field" key={name}>
+          <dt>{name}</dt><dd><span className="vehicle-details-note" title={value || undefined}>{value || '—'}</span></dd>
+        </div>)}
+      </dl>}
+      details={details.filter(([, , wide]) => !wide)}
       onClose={onClose}
       onPrint={handlePrint}
       printTitle="Print Vehicle Details (A4)"

@@ -1,11 +1,12 @@
 import React, { useId, useState } from 'react';
 import { Search, X, Phone, UserRound } from 'lucide-react';
 
-export default function StaffSearch({ staff = [], value, onChange, disabled = false, label = 'Assign staff *', ariaLabel = 'Responsible staff', showDetails = true, showRoles = showDetails, loading = false, error = '', onRetry }) {
+export default function StaffSearch({ staff = [], value, onChange, disabled = false, label = 'Assign staff *', ariaLabel = 'Responsible staff', showDetails = true, showRoles = showDetails, loading = false, error = '', onRetry, placeholder }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const resultsId = useId();
+  staff=staff.filter(member=>member.isActive!==false && member.active!==false && !member.deleted && !member.isDeleted && !['INACTIVE','DRAFT','DELETED','REJECTED'].includes(member.status) && (!member.approvalStatus || member.approvalStatus==='APPROVED'));
   const selected = staff.find(member => String(member.id) === String(value));
   const name = member => member.fullName || member.name || member.displayName || member.username || `Staff ${member.id}`;
   const code = member => member.employeeCode || member.staffCode || member.code || member.username || '';
@@ -17,7 +18,7 @@ export default function StaffSearch({ staff = [], value, onChange, disabled = fa
     <div className="purchase-search-input"><Search size={16}/>
       <input className="erp-field" aria-label={ariaLabel} role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-expanded={open} aria-controls={resultsId}
         aria-activedescendant={open && results[active] ? `${resultsId}-${active}` : undefined}
-        placeholder={showDetails ? 'Search staff by name, role, phone or code...' : showRoles ? 'Search staff by name, role or employee code...' : 'Search staff by name or employee code...'} disabled={disabled} value={selected ? name(selected) : query}
+        placeholder={placeholder ?? (showDetails ? 'Search staff by name, role, phone or code...' : showRoles ? 'Search staff by name, role or employee code...' : 'Search staff by name or employee code...')} disabled={disabled} value={selected ? name(selected) : query}
         style={selected && showRoles ? { paddingRight: (value || query) ? '120px' : '90px' } : undefined}
         onFocus={()=>{setOpen(true);setActive(0);}}
         onClick={()=>{setOpen(true);setActive(0);}}

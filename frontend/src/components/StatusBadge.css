@@ -14,3 +14,18 @@ button.erp-status-badge:disabled { cursor:default; opacity:.6; }
 .erp-status-badge[data-status="IN_SERVICE"] { background:#dbeafe; color:#1d4ed8; }
 .erp-status-badge[data-status="IN_GARAGE"],
 .erp-status-garage { background:#fff1f2; color:#e11d48; }
+
+.erp-status-badge[data-status="CREATED"]{background:#dcfce7;color:#15803d;}
+.erp-status-badge[data-status="CANCELLED"],.erp-status-badge[data-status="VOIDED"]{background:#fff1f2;color:#be123c;}
+
+/* Onhold workflow stages keep distinct colours in directories and bill details. */
+.erp-status-badge[data-status="YET_TO_PRINT"],
+.erp-status-badge[data-status="SENT_TO_WAREHOUSE"] { background:#fef3c7; color:#854d0e; }
+.erp-status-badge[data-status="STOCK_ADJUSTED"] { background:#dbeafe; color:#1d4ed8; }
+.erp-status-badge[data-status="INVOICE_CREATED"] { background:#dcfce7; color:#15803d; }
+.erp-status-badge[data-status="INVOICE_CANCELLED"] { background:#ffedd5; color:#9a3412; }
+
+/* Sales returns use the same pending, completed and cancelled palette as Delivery. */
+.erp-status-badge[data-status="DAMAGED"] { background:#fef9c3; color:#854d0e; }
+.erp-status-badge[data-status="CREDIT_AVAILABLE"] { background:#dbeafe; color:#1d4ed8; }
+.erp-status-badge[data-status="NOT_ADDED_TO_DELIVERY"] { background:#fef3c7; color:#a16207; }

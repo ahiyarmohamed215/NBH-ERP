@@ -125,7 +125,9 @@ export default function useErpShortcuts({
       // F10 or Ctrl+S: Save / Submit Form
       if (e.key === 'F10' || ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S'))) {
         e.preventDefault();
-        const submitBtn = document.querySelector('.modal-backdrop form button[type="submit"], form button[type="submit"]');
+        const modal = [...document.querySelectorAll('.modal-backdrop')].find(node => !node.closest('[hidden], [inert]'));
+        const scope = modal || document.querySelector('[data-workspace][data-active="true"]') || document;
+        const submitBtn = scope.querySelector('form button[type="submit"], button[type="submit"][form]');
         if (submitBtn) {
           submitBtn.click();
         }

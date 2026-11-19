@@ -8,7 +8,7 @@ import './CustomerOutstandingTable.css';
 const money=value=>`LKR ${Number(value || 0).toFixed(2)}`;
 export default function CustomerOutstandingTable({invoices=[],customerName,onView,onPrint,expandedId,renderExpanded,emptyContent,showActions=true}) {
  return <table className="erp-table customer-outstanding-table">
-  <thead><tr>{['Invoice #','Date','Payment type','Total amount','Paid amount','Outstanding balance','Status',...(showActions?['Actions']:[])].map((label,index)=><th key={label} className={`erp-table-heading${index>=3 && index<=5?' customer-outstanding-number':''}${index>=6?' customer-outstanding-action':''}`}>{label}</th>)}</tr></thead>
+  <thead><tr>{['Invoice #','Date','Payment type','Invoice total','Paid toward invoice','Invoice balance','Status',...(showActions?['Actions']:[])].map((label,index)=><th key={label} className={`erp-table-heading${index>=3 && index<=5?' customer-outstanding-number':''}${index>=6?' customer-outstanding-action':''}`}>{label}</th>)}</tr></thead>
   <tbody>{!invoices.length ? <tr><td className="erp-table-cell customer-outstanding-empty" colSpan={showActions?8:7}>{emptyContent || <><CheckCircle size={30}/>All clear! No outstanding payments pending for {customerName || 'this customer'}.</>}</td></tr>
   : invoices.map(invoice=><React.Fragment key={invoice.id || invoice.invoiceNumber}>
    <tr tabIndex={0} aria-label={`View outstanding invoice ${historyDocumentReference(invoice)}`} aria-expanded={renderExpanded ? expandedId===invoice.id : undefined}

@@ -1,19 +1,28 @@
 import React,{useEffect,useState} from 'react';
 import {Trash2,X} from 'lucide-react';
 import './SupplierStatusDialog.css';
+import DeletionReasonField from './DeletionReasonField';
 
 export default function RecordDeleteDialog({
   record,
   label = 'record',
   permanent = false,
+  description,
   busy,
-  requireReason = false,
-  reason = '',
+  requireReason = true,
+  reason: controlledReason,
   onReasonChange,
   onClose,
   onConfirm
 }) {
-  const [touched, setTouched] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [localReason, setLocalReason] = useState('');
+  const reason = controlledReason ?? localReason;
+  const changeReason = value => {
+    setSubmitted(false);
+    setLocalReason(value);
+    onReasonChange?.(value);
+  };
   useEffect(() => {
     const close = event => {
       if (event.key === 'Escape' && !busy) onClose();
@@ -26,7 +35,7 @@ export default function RecordDeleteDialog({
   const isReasonMissing = requireReason && !String(reason || '').trim();
 
   return (
-    <div className="modal-backdrop purchasing-no-shadows" style={{ padding: 12, zIndex: 1300 }}>
+    <div className="modal-backdrop purchasing-no-shadows purchasing-status-backdrop" style={{ padding: 12, zIndex: 2000 }}>
       <section className="glass-modal supplier-status-dialog supplier-status-deactivate" role="dialog" aria-modal="true" aria-label={title}>
         <header>
           <div className="purchasing-status-symbol"><Trash2 size={19} /></div>
@@ -36,31 +45,11 @@ export default function RecordDeleteDialog({
         <div className="purchasing-status-body">
           <strong>{record.name || record.fullName || record.code || record.supplierCode || record.id}</strong>
           <p className="purchasing-status-description">
-            {permanent
+            {description || (permanent
               ? 'This record will leave the recycle bin and cannot be restored. Historical references remain available.'
-              : 'This record will move to the global recycle bin. You can restore it later. Linked history will remain available.'}
+              : 'This record will move to the global recycle bin. You can restore it later. Linked history will remain available.')}
           </p>
-          {requireReason && (
-            <label className="purchasing-status-reason">
-              <span>Reason for deletion <span className="purchasing-status-required">*</span></span>
-              <textarea
-                className="erp-field"
-                autoFocus
-                aria-label="Deletion reason"
-                aria-invalid={Boolean(touched && isReasonMissing)}
-                maxLength={1000}
-                rows={3}
-                value={reason}
-                disabled={busy}
-                onBlur={() => setTouched(true)}
-                onChange={event => onReasonChange?.(event.target.value)}
-                placeholder={`Explain why this ${label.toLowerCase()} is being deleted...`}
-              />
-              {touched && isReasonMissing && (
-                <small className="purchasing-status-error">Enter a reason for deleting this {label.toLowerCase()}.</small>
-              )}
-            </label>
-          )}
+          {requireReason && <DeletionReasonField reason={reason} onChange={changeReason} showError={submitted && isReasonMissing} busy={busy} label={label} autoFocus />}
         </div>
         <footer>
           <button className="btn btn-glass erp-button" type="button" autoFocus={!requireReason} disabled={busy} onClick={onClose}>
@@ -69,8 +58,12 @@ export default function RecordDeleteDialog({
           <button
             className="supplier-status-confirm"
             type="button"
-            disabled={busy || isReasonMissing}
-            onClick={onConfirm}
+            disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              setSubmitted(true);
+              if (!isReasonMissing) onConfirm(reason.trim());
+            }}
           >
             {busy ? 'Deleting…' : permanent ? 'Delete permanently' : 'Move to recycle bin'}
           </button>

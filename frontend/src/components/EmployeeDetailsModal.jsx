@@ -26,7 +26,7 @@ export default function EmployeeDetailsModal({
   };
 
   const getPrimaryRole = (user) => {
-    if (!user.roles || user.roles.length === 0) return 'Employee';
+    if (!user || !user.roles || user.roles.length === 0) return 'No role assigned';
     const mainRole = user.roles.find((r) => (typeof r === 'string' ? r : r?.name) === 'ROLE_ADMIN') || user.roles[0];
     return formatRoleName(typeof mainRole === 'string' ? mainRole : mainRole?.name);
   };
@@ -58,13 +58,13 @@ export default function EmployeeDetailsModal({
   const details = [
     ['Staff code', staffCode(employee)],
     ['Full name', employee.fullName || '—'],
-    ['Username', `@${employee.username}`],
+    ['Username', employee.username ? `@${employee.username}` : '—'],
     ['Primary role', getPrimaryRole(employee)],
     [
       'Assigned roles',
       (employee.roles || [])
         .map((r) => formatRoleName(typeof r === 'string' ? r : r?.name))
-        .join(', ') || 'Employee',
+        .join(', ') || 'No role assigned',
     ],
     [
       'Phone',
@@ -84,24 +84,25 @@ export default function EmployeeDetailsModal({
     ],
     ['Employment type', employee.employeeType || 'Full-time'],
     ['Joined date', formatJoinedDate(employee.createdAt)],
+    ...(employee.statusReason ? [['Status reason', employee.statusReason, true]] : []),
   ];
 
   return (
     <RecordDetailsModal
       label="Employee details"
-      title={employee.fullName || employee.username || '—'}
-      subtitle={`Employee · @${employee.username} · ${staffCode(employee)}`}
+      title={employee.fullName || employee.username || 'Untitled draft'}
+      subtitle={`Employee${employee.username ? ` · @${employee.username}` : ''} · ${staffCode(employee)}`}
       status={status}
       details={details}
       onClose={onClose}
       onPrint={onPrint}
       printTitle="Print Employee Profile (A4)"
       className="supplier-inspection supplier-floating-card"
-      allowDraftPrint={true}
       actions={
         <RecordActions
           name="Employee"
           status={status}
+          showStatusChange={status !== 'DRAFT'}
           canManage={canManage && !isSuperAdmin}
           compact={true}
           onEdit={onEdit}

@@ -209,11 +209,18 @@ api.interceptors.request.use((config) => {
 
 // Helper to explicitly broadcast data change to all pages/views
 export const broadcastDataChange = (entityType, detail = {}) => {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     const payload = { entityType, ...detail, timestamp: Date.now() };
-    window.dispatchEvent(new CustomEvent('erp:data_changed', { detail: payload }));
-    if (entityType) {
-      window.dispatchEvent(new CustomEvent(`erp:${entityType}_updated`, { detail: payload }));
+    const Evt = (typeof window.CustomEvent === 'function') ? window.CustomEvent : (typeof CustomEvent === 'function' ? CustomEvent : null);
+    if (Evt) {
+      try {
+        window.dispatchEvent(new Evt('erp:data_changed', { detail: payload }));
+        if (entityType) {
+          window.dispatchEvent(new Evt(`erp:${entityType}_updated`, { detail: payload }));
+        }
+      } catch {
+        // Fallback for mock/test environments
+      }
     }
   }
 };
@@ -234,7 +241,7 @@ api.interceptors.response.use(
       if (url.includes('/warehouses')) clearApiCache('/warehouses');
       if (url.includes('/categories')) clearApiCache('/categories');
       if (url.includes('/brands')) {clearApiCache('/brands');clearApiCache('/products');clearApiCache('/inventory');}
-      if (url.includes('/roles')) clearApiCache('/roles');
+      if (url.includes('/roles')) { clearApiCache('/roles'); clearApiCache('/users'); }
       if (url.includes('/products')) {clearApiCache('/products');clearApiCache('/inventory');}
       if (url.includes('/invoices')) {clearApiCache('/products');clearApiCache('/inventory');}
       if (url.includes('/grns') || url.includes('/stock-adjustments')) {clearApiCache('/products');clearApiCache('/inventory');}
@@ -250,7 +257,7 @@ api.interceptors.response.use(
         if (url.includes('/users')) {
           window.dispatchEvent(new CustomEvent('erp:users_updated', { detail: payload }));
         }
-        if (url.includes('/customers') || url.includes('/customer-groups') || url.includes('/routes') || url.includes('/customer-targets')) {
+        if (url.includes('/sales-returns') || url.includes('/customers') || url.includes('/customer-groups') || url.includes('/routes') || url.includes('/customer-targets')) {
           window.dispatchEvent(new CustomEvent('erp:customers_updated', { detail: payload }));
           window.dispatchEvent(new CustomEvent('erp:targets_updated', { detail: payload }));
         }
@@ -559,10 +566,16 @@ export const authApi = {
   logout: () => api.post('/auth/logout'),
   activity: () => api.post('/auth/activity'),
   updateProfile: (data) => api.put('/auth/profile', data),
+  changePassword: (data) => api.post('/auth/change-password', data),
   forgotPassword: (data) => api.post('/auth/forgot-password', data),
 };
 
 export const userApi = {
+  createDraft: data => api.post('/users/drafts', data),
+  saveDraft: (id, data) => api.put(`/users/${id}/draft`, data),
+  completeDraft: (id, data) => api.post(`/users/${id}/complete`, data),
+  getPasswordResetRequests: () => api.get('/users/password-reset-requests'),
+  resetPassword: (id, password) => api.post(`/users/${id}/reset-password`, {password}),
   getStaffLookup: () => api.get('/users/lookup'),
   getAll: (params) => fetchAllPages('/users', params),
   getPending: (params) => fetchAllPages('/users/pending', params),
@@ -571,6 +584,7 @@ export const userApi = {
   create: (data) => api.post('/users', data),
   update: (id, data) => api.put(`/users/${id}`, data),
   toggleActive: (id) => api.patch(`/users/${id}/toggle-active`),
+  changeStatus: (id, status, reason) => api.patch(`/users/${id}/status`, { status, reason }),
   approve: (id, dataOrRoles) => {
     const payload = Array.isArray(dataOrRoles) ? { roles: dataOrRoles } : (dataOrRoles || {});
     return api.post(`/users/${id}/approve`, payload);
@@ -581,10 +595,12 @@ export const userApi = {
 
 export const roleApi = {
   getAll: (params) => api.get('/roles', { params }),
-  search: (query) => api.get('/roles/search', { params: { query } }),
+  getById: (id) => api.get(/roles/),
+  search: (query, params) => api.get('/roles/search', { params: { query, ...params } }),
   getPermissions: () => api.get('/roles/permissions'),
   create: (data) => api.post('/roles', data),
   update: (id, data) => api.put(`/roles/${id}`, data),
+  changeStatus: (id, status, reason) => api.patch(`/roles/${id}/status`, { status, reason }),
   delete: (id) => api.delete(`/roles/${id}`),
 };
 
@@ -761,7 +777,6 @@ export const salesApi = {
   getPosStaffRankings: (params={}) => api.get('/invoices/held/rankings',{params,skipCache:true,skipDedupe:true}),
   getHeldReviewLimits: id => api.get(`/invoices/held/${id}/review-limits`,{skipCache:true,skipDedupe:true}),
   getPosStockLimits: params => api.get('/invoices/pos/stock-limits',{params,skipCache:true,skipDedupe:true}),
-  getHeldOriginals: params => api.get('/invoices/held/originals',{params,skipCache:true,skipDedupe:true}),
   saveSplitHeld: (data,key) => api.post('/invoices/held/save-split',data,{headers:{'Idempotency-Key':key}}),
   sendHeld: (id,data) => api.post(`/invoices/held/${id}/send`,data),
   reviewHeld: (id,data) => api.post(`/invoices/held/${id}/review`,data),
@@ -773,8 +788,9 @@ export const salesApi = {
   savePosDraft: (id,data) => api.put(`/invoices/held/${id}/draft`,data),
   getHeldWorkspace: (params) => api.get('/invoices/held/workspace',{params,skipCache:true,skipDedupe:true}),
   previewHeldMerge: (ids) => api.post('/invoices/held/merge-preview',{ids}),
+  getCustomerAccount: (customerId) => api.get(`/invoices/customer/${customerId}/account`,{skipCache:true}),
   getPosProgress: (params) => api.get('/invoices/pos/progress',{params,skipCache:true,skipDedupe:true}),
-  completeHeld: (ids,expectedVersions,packing) => api.post('/invoices/complete-held', { ids,expectedVersions,packing }),
+  completeHeld: (ids,expectedVersions,packing,options={}) => api.post('/invoices/complete-held', { ids,expectedVersions,packing,...options }),
   search: (params) => fetchAllPages('/invoices', params),
   getCustomerOutstanding: (customerId, outstandingOnly = true) => api.get(`/invoices/customer/${customerId}/outstanding`, { params: { outstandingOnly }, skipCache: true, skipDedupe: true }),
   getHeld: (cashier) => api.get('/invoices/held', { params: cashier ? { cashier } : {} }),
@@ -795,9 +811,27 @@ export const salesApi = {
 };
 
 export const salesReturnApi = {
+  invoiceDetails: (deliveryId,customerId,invoiceId) => api.get(deliveryId?`/sales-returns/delivery/${deliveryId}/customer/${customerId}/invoice/${invoiceId}`:`/sales-returns/customer/${customerId}/invoice/${invoiceId}`,{skipCache:true}),
+  deliveryDrafts: () => api.get('/sales-returns/delivery-drafts',{skipCache:true}),
+  deliveryOptions: customerId => api.get('/sales-returns/delivery-options',{params:customerId?{customerId}:{},skipCache:true}),
+  getDeliveryDraft: (deliveryId,customerId) => api.get(`/sales-returns/delivery/${deliveryId}/customer/${customerId}/draft`,{skipCache:true,skipDedupe:true}),
+  saveDeliveryDraft: (deliveryId,customerId,data) => api.put(`/sales-returns/delivery/${deliveryId}/customer/${customerId}/draft`,data),
+  createDeliveryReturn: (deliveryId,customerId,data,key) => api.post(`/sales-returns/delivery/${deliveryId}/customer/${customerId}/returns`,data,{headers:{'Idempotency-Key':key}}),
+  submitDeliveryDraft: (deliveryId,customerId,expectedVersion) => api.post(`/sales-returns/delivery/${deliveryId}/customer/${customerId}/draft/submit`,{expectedVersion}),
+  getReasons: () => api.get('/sales-returns/reasons',{skipCache:true}),
+  addReason: name => api.post('/sales-returns/reasons',{name}),
+  getBatch: reference => api.get(`/sales-returns/batch/${encodeURIComponent(reference)}`,{skipCache:true}),
+  searchProducts: query => api.get('/sales-returns/products',{params:{query},skipCache:true}),
+  eligibleLines: params => api.get('/sales-returns/eligible-lines',{params,skipCache:true}),
+  createCustomer: (data,key) => api.post('/sales-returns/customer-return',data,{headers:{'Idempotency-Key':key}}),
+  saveCustomerDraft: (id,data,key) => id?api.put(`/sales-returns/${id}/customer-draft`,data,{headers:{'Idempotency-Key':key}}):api.post('/sales-returns/customer-drafts',data,{headers:{'Idempotency-Key':key}}),
+  submitCustomerDraft: (id,data,key) => api.post(`/sales-returns/${id}/customer-draft/submit`,data,{headers:{'Idempotency-Key':key}}),
+  applyCredit: (id,data,key) => api.post(`/credit-notes/${id}/apply`,data,{headers:{'Idempotency-Key':key || crypto.randomUUID()}}),
   search: (params) => fetchAllPages('/sales-returns', params),
-  getById: (id) => api.get(`/sales-returns/${id}`),
+  getById: (id) => api.get(`/sales-returns/${id}`,{skipCache:true}),
+  update: (id, data) => api.put(`/sales-returns/${id}`, data),
   create: (data) => api.post('/sales-returns', data),
+  cancel: (id, reason) => api.post(`/sales-returns/${id}/cancel`, { reason }),
 };
 
 export const paymentApi = {
@@ -971,7 +1005,7 @@ export const vehicleApi = {
 };
 
 export const deliveryRouteApi = {
-  getAll: () => api.get('/delivery-routes'),
+  getAll: (config = {}) => api.get('/delivery-routes', config),
   getActive: () => api.get('/delivery-routes/active'),
   getById: (id) => api.get(`/delivery-routes/${id}`),
   changeStatus: (id, status, reason) => api.patch(`/delivery-routes/${id}/status`, {status, reason}),
@@ -985,9 +1019,11 @@ export const deliveryApi = {
   search: (params) => api.get('/deliveries', { params }),
   getSummary: () => api.get('/deliveries/summary'),
   getPendingInvoices: () => api.get('/deliveries/pending-invoices'),
+  getPendingRejectedReturns: invoiceIds => api.get('/deliveries/pending-rejected-returns', {params:{invoiceIds:invoiceIds.join(',')},skipCache:true}),
   getById: (id) => api.get(`/deliveries/${id}`),
   create: (data) => api.post('/deliveries', data),
   dispatch: (id, data) => api.post(`/deliveries/${id}/dispatch`, data || {}),
+  getReconciliation: id=>api.get(`/deliveries/${id}/reconciliation`,{skipCache:true,skipDedupe:true}),
   complete: (id, data) => api.post(`/deliveries/${id}/complete`, data || {}),
   cancel: (id, data) => api.post(`/deliveries/${id}/cancel`, data || {}),
   reschedule: (id, data) => api.post(`/deliveries/${id}/reschedule`, data || {}),
@@ -999,14 +1035,15 @@ export const customerMonthlyRangeApi = {
   updateRange: (id, data) => api.put(`/customer-ranges/${id}`, data),
   toggleStatus: (id, active) => api.patch(`/customer-ranges/${id}/status`, null, { params: { active } }),
   getAuditTrail: () => api.get('/customer-ranges/audit-trail'),
-  getCustomerProgress: (customerId, cartTotal) =>
+  getCustomerProgress: (customerId, cartTotal, yearMonth) =>
     api.get(`/customer-ranges/customer/${customerId}/progress`, {
-      params: cartTotal ? { cartTotal } : {},
+      params: { ...(cartTotal ? {cartTotal} : {}), ...(yearMonth ? {yearMonth} : {}) },
+      skipCache:true,
     }),
   getCustomerHistory: (customerId) => api.get(`/customer-ranges/customer/${customerId}/history`),
   getMyTargets: (params) => api.get('/customer-ranges/my-targets', { params }),
   getNearTargets: () => api.get('/customer-ranges/near-target'),
-  getManagerDashboard: (params) => api.get('/customer-ranges/manager-dashboard', { params }),
+  getManagerDashboard: (params) => api.get('/customer-ranges/manager-dashboard', { params, skipCache:true }),
   getStaffPerformance: (yearMonth) =>
     api.get('/customer-ranges/staff-performance', {
       params: yearMonth ? { yearMonth } : {},
@@ -1019,6 +1056,10 @@ export const customerMonthlyRangeApi = {
     api.post('/customer-ranges/sync-month', null, {
       params: yearMonth ? { yearMonth } : {},
     }),
+};
+
+export const supportApi = {
+  getSupportInfo: () => api.get('/system/support'),
 };
 
 export default api;

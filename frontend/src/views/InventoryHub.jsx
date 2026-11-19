@@ -85,7 +85,7 @@ const getBrandForProduct = (prod) => {
 // Empty initial adjustments - populated live from API
 const INITIAL_ADJUSTMENTS = [];
 
-export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTabChange, onNavigate }) {
+export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTabChange, onNavigate, routeParams = {}, setDocumentLabel }) {
   const { user } = useAuth();
   const canEditInventory = canEditModule(user, 'INVENTORY');
   const canSeeCost = canViewCostPrice(user);
@@ -382,6 +382,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
     });
   }, [salesStaff, modalStaffSearch]);
 
+  const quotasLoaded=useRef(false);
   const loadQuotas = async () => {
     setLoadingQuotas(true);
     try {
@@ -392,6 +393,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       ]);
       setQuotas(quotasRes.data?.data?.content || quotasRes.data?.content || []);
       setQuotaSummary(summaryRes.data?.data || summaryRes.data || null);
+      quotasLoaded.current=true;
 
       const rawStaff = staffRes.data?.data || staffRes.data || [];
       // The reference endpoint already checks approval and POS access on the server.
@@ -404,9 +406,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
   };
 
   useEffect(() => {
-    if (currentTab === 'pos-quotas') {
-      loadQuotas();
-    }
+    if(currentTab==='pos-quotas' && !quotasLoaded.current)loadQuotas();
   }, [currentTab]);
 
   const handleViewQuota = (quota) => {
@@ -1313,6 +1313,9 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             hideHeader={true}
             printDirectory={true}
             onFormModeChange={setMasterFormOpen}
+            routeParams={routeParams}
+            onNavigate={onNavigate}
+            setDocumentLabel={setDocumentLabel}
           />
         </div>
       )}
@@ -1330,6 +1333,9 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             hideHeader={true}
             printDirectory={true}
             onFormModeChange={setMasterFormOpen}
+            routeParams={routeParams}
+            onNavigate={onNavigate}
+            setDocumentLabel={setDocumentLabel}
           />
         </div>
       )}
@@ -1347,6 +1353,9 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             hideHeader={true}
             printDirectory={true}
             onFormModeChange={setMasterFormOpen}
+            routeParams={routeParams}
+            onNavigate={onNavigate}
+            setDocumentLabel={setDocumentLabel}
           />
         </div>
       )}
@@ -1364,6 +1373,9 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             hideHeader={true}
             printDirectory={true}
             onFormModeChange={setMasterFormOpen}
+            routeParams={routeParams}
+            onNavigate={onNavigate}
+            setDocumentLabel={setDocumentLabel}
           />
         </div>
       )}

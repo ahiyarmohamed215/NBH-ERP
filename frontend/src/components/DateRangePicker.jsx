@@ -25,7 +25,7 @@ export function dateRangePosition(rect, viewport, contentHeight, preferredWidth=
   return {width,maxHeight,left:Math.max(leftEdge,Math.min(rect.right-width,rightEdge-width)),top:Math.max(topEdge,Math.min(preferred,bottomEdge-height))};
 }
 
-export default function DateRangePicker({from, to, onChange, documentType='PO'}) {
+export default function DateRangePicker({from, to, onChange, documentType='PO', placeholder='Date range'}) {
   const [open,setOpen]=useState(false);
   const [month,setMonth]=useState(()=>new Date());
   const [start,setStart]=useState('');
@@ -71,10 +71,10 @@ export default function DateRangePicker({from, to, onChange, documentType='PO'})
   const high=start && preview ? [start,preview].sort()[1] : end;
   return <>
     <button ref={anchor} type="button" className={`date-range-trigger${from || to ? ' has-range' : ''}`} aria-label={`${documentType} date range`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
-      <Calendar size={15}/><span>{from && to ? `${label(from)} – ${label(to)}` : 'Date range'}</span>
+      <Calendar size={15}/><span>{from && to ? `${label(from)} – ${label(to)}` : placeholder}</span>
     </button>
     {open && createPortal(<div ref={popup} role="dialog" aria-label={`Choose ${documentType} date range`} className="date-range-popover purchasing-no-shadows" style={position}>
-      <header><div><h3>Date range</h3><p aria-live="polite">{selectingEnd ? 'Select the end date' : 'Select the start date'}</p></div><button type="button" aria-label="Close date range" onClick={()=>{setOpen(false);anchor.current?.focus();}}><X size={16}/></button></header>
+      <header><div><h3>Date Range</h3><p aria-live="polite">{selectingEnd ? 'Select the end date' : 'Select the start date'}</p></div><button type="button" aria-label="Close date range" onClick={()=>{setOpen(false);anchor.current?.focus();}}><X size={16}/></button></header>
       <div className="date-range-summary"><div className={!selectingEnd ? 'selecting' : ''}><small>From</small><strong>{label(start) || 'Start date'}</strong></div><span>→</span><div className={selectingEnd ? 'selecting' : ''}><small>To</small><strong>{label(end) || 'End date'}</strong></div></div>
       <div className="date-range-month"><button type="button" aria-label="Previous month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}><ChevronLeft size={17}/></button><strong>{month.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</strong><button type="button" aria-label="Next month" onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}><ChevronRight size={17}/></button></div>
       <div className="date-range-weekdays">{['Mo','Tu','We','Th','Fr','Sa','Su'].map(day=><span key={day}>{day}</span>)}</div>

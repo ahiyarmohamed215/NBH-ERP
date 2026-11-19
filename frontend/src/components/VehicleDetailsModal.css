@@ -1,0 +1,19 @@
+.vehicle-inspection.master-details-modal .master-details-grid{grid-template-columns:repeat(6,minmax(0,1fr));padding:20px 24px;row-gap:20px}
+.vehicle-inspection.master-details-modal .master-details-grid>div{grid-column:span 2}
+.vehicle-inspection.master-details-modal .master-details-grid>div:last-child{grid-column:span 4}
+.vehicle-notes-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:0 24px;padding:14px 16px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff}
+.vehicle-note-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.vehicle-notes-card dt{margin:0;color:#0369a1;font-size:var(--erp-text-small);font-weight:500}
+.vehicle-notes-card dd{margin:0;min-width:0;white-space:pre-wrap;color:#334155;font-size:var(--erp-text-body);line-height:1.6}
+.vehicle-details-note{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.vehicle-inspection .erp-status-badge{border:1px solid currentColor;letter-spacing:normal}
+.vehicle-inspection .erp-status-badge[data-status="AVAILABLE"]{background:#dcfce7;color:#15803d;border-color:#86efac}
+.vehicle-inspection .erp-status-badge[data-status="IN_SERVICE"]{background:#dbeafe;color:#1d4ed8;border-color:#93c5fd}
+.vehicle-inspection .erp-status-badge:is([data-status="IN_GARAGE"],[data-status="INACTIVE"]){background:#fff1f2;color:#be123c;border-color:#fda4af}
+.vehicle-inspection .erp-status-badge:is([data-status="DRAFT"],[data-status="ON_DELIVERY"],[data-status="MAINTENANCE"]){background:#fef3c7;color:#a16207;border-color:#fcd34d}
+@media(max-width:600px){
+ .vehicle-inspection.master-details-modal .master-details-grid{grid-template-columns:repeat(2,minmax(0,1fr));padding:18px 16px;row-gap:18px}
+ .vehicle-inspection.master-details-modal .master-details-grid>div{grid-column:span 1}
+ .vehicle-inspection.master-details-modal .master-details-grid>div:last-child{grid-column:span 2}
+ .vehicle-notes-card{margin:0 16px;padding:12px;gap:16px}
+}

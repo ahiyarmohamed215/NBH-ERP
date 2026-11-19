@@ -9,7 +9,7 @@ const topicEvents = {
   gtn:['purchasing','inventory'], prn:['purchasing','inventory'], inventory:['inventory'],
   sales:['sales','inventory','targets'], quotations:['sales'], payments:['sales','customers'],
   returns:['sales','inventory','customers'],
-  customers:['customers'], targets:['targets','customers'], delivery:['delivery'], users:['users'], roles:['roles'],
+  customers:['customers'], targets:['targets','customers'], delivery:['delivery'], users:['users'], roles:['roles', 'users'],
   dashboard:[], reports:[], audit:[],
 };
 export function invalidateRealtime(topics, eventData = {}) {
@@ -32,9 +32,9 @@ export function invalidateRealtime(topics, eventData = {}) {
     if (accepted.includes('gtn')) clearApiCache('/gtn');
     if (accepted.includes('prn')) clearApiCache('/purchase-returns');
     if (accepted.includes('sales')) clearApiCache('/invoices');
-    if (accepted.includes('customers')) clearApiCache('/customers');
+    if (accepted.some(topic=>['customers','sales','payments','returns'].includes(topic))) clearApiCache('/customers');
     if (accepted.includes('targets')) clearApiCache('/customer-targets');
-    if (accepted.includes('roles')) clearApiCache('/roles');
+    if (accepted.includes('roles')) { clearApiCache('/roles'); clearApiCache('/users'); }
     if (accepted.includes('users')) clearApiCache('/users');
   }
 
@@ -42,6 +42,7 @@ export function invalidateRealtime(topics, eventData = {}) {
   if (!accepted) {
     queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.masters.all });
   } else {
     // Inventory balances invalidation with warehouse targeting
     if (accepted.some(t => ['inventory', 'grn', 'gtn', 'prn', 'sales', 'returns'].includes(t))) {
@@ -78,11 +79,16 @@ export function invalidateRealtime(topics, eventData = {}) {
     if (accepted.includes('suppliers')) {
       queryClient.invalidateQueries({ queryKey: queryKeys.masters.suppliers() });
     }
-    if (accepted.includes('customers')) {
+    if (accepted.some(topic=>['customers','sales','payments','returns'].includes(topic))) {
       queryClient.invalidateQueries({ queryKey: queryKeys.masters.customers() });
     }
-    if (accepted.includes('inventory') && type === 'WAREHOUSE_UPDATED') {
-      queryClient.invalidateQueries({ queryKey: queryKeys.masters.warehouses() });
+    if (accepted.includes('inventory') && type !== 'STOCK_UPDATED') {
+      // Brands, categories and warehouses share the inventory topic. Reconcile
+      // their cached selectors too, including inactive retained workspaces.
+      for (const key of ['warehouses','categories','brands']) {
+        clearApiCache('/'+key);
+        queryClient.invalidateQueries({ queryKey: queryKeys.masters[key]() });
+      }
     }
   }
 

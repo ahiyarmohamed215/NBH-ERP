@@ -1,3 +1,4 @@
+import {usePurchaseItemRemoval} from '../hooks/usePurchaseItemRemoval';
 import React, { useState } from 'react';
 import { Search, ShieldCheck, CheckCircle, Package, ChevronRight, X, Plus, Edit2, Trash2 } from 'lucide-react';
 import { staffCode } from '../utils/staffCode';
@@ -179,6 +180,8 @@ export default function AllocationWorkspace({
       onChange((prev) => ({ ...prev, items: nextItems }));
     }
   };
+
+  const {requestRemove,removalDialog} = usePurchaseItemRemoval({items:items,products:products,onRemove:handleRemoveItem});
 
   const cancelItemEdit = () => {
     setEditingItemIndex(null);
@@ -604,7 +607,7 @@ export default function AllocationWorkspace({
                             type="button"
                             title="Remove line"
                             aria-label={`Remove item ${index + 1}`}
-                            onClick={() => handleRemoveItem(index)}
+                            onClick={() => requestRemove(index)}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -653,6 +656,7 @@ export default function AllocationWorkspace({
           </button>
         </div>
       </footer>
+      {removalDialog}
     </form>
   );
 }

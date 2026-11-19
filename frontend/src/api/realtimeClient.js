@@ -34,9 +34,9 @@ export function createRealtimeClient({url, getToken, refreshSession, invalidate,
   fetch: request = globalThis.fetch, window: win = window, document: doc = document,
   navigator: nav = navigator, random = Math.random}) {
   let stopped = false, controller, retryTimer, watchdog, failures = 0, connected = false;
-  let running = false, restartRequested = false, lastSync = Date.now(), connectedAt = 0;
+  let running = false, restartRequested = false, connectedAt = 0;
   const available = () => !stopped && doc.visibilityState !== 'hidden' && nav.onLine !== false && getToken();
-  const sync = () => { lastSync = Date.now(); invalidate(null); };
+  const sync = () => invalidate(null);
   const activity = () => { clearTimeout(watchdog); watchdog = setTimeout(() => controller?.abort(), 45000); };
   const connect = async () => {
     if (!available() || running) return;
@@ -89,14 +89,10 @@ export function createRealtimeClient({url, getToken, refreshSession, invalidate,
       else connect();
     }
   };
-  const poll = setInterval(() => {
-    // Also repairs missed notifications and changes handled by another backend instance.
-    if (available() && Date.now() - lastSync >= (connected ? 120000 : 60000)) sync();
-  }, 15000);
   win.addEventListener('online', resume); win.addEventListener('offline', resume);
   doc.addEventListener('visibilitychange', resume); connect();
   return () => {
-    stopped = true; controller?.abort(); clearTimeout(retryTimer); clearTimeout(watchdog); clearInterval(poll);
+    stopped = true; controller?.abort(); clearTimeout(retryTimer); clearTimeout(watchdog);
     win.removeEventListener('online', resume); win.removeEventListener('offline', resume);
     doc.removeEventListener('visibilitychange', resume);
   };

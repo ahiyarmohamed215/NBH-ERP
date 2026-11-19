@@ -54,7 +54,7 @@ export default function DeliveryActionDialog({ mode, trip, form, setForm, busy, 
     : 'purchasing-status-neutral';
 
   return (
-    <div className="modal-backdrop purchasing-no-shadows" style={{ padding: 12, zIndex: 1300 }}>
+    <div className="modal-backdrop purchasing-no-shadows purchasing-status-backdrop" style={{ padding: 12, zIndex: 2000 }}>
       <div
         className={`glass-modal supplier-status-dialog ${dialogToneClass}`}
         role="dialog"

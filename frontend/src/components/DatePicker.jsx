@@ -6,7 +6,7 @@ import './DateRangePicker.css';
 import './PurchasingAppearance.css';
 
 const key = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const parse = value => new Date(`${value}T12:00:00`);
+const parse = value => new Date(`${value.slice(0,10)}T12:00:00`);
 const formatDisplay = value => {
   if (!value) return '';
   const d = parse(value);
@@ -22,6 +22,7 @@ export default function DatePicker({
   placeholder = 'Select date',
   ariaLabel = 'Select date',
   className = '',
+  includeTime = false,
 }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => (value ? parse(value) : new Date()));
@@ -99,9 +100,11 @@ export default function DatePicker({
   };
 
   const choose = dateStr => {
-    onChange(dateStr);
-    setOpen(false);
-    anchor.current?.focus();
+    onChange(includeTime ? `${dateStr}T${value?.slice(11,16) || '00:00'}` : dateStr);
+    if (!includeTime) {
+      setOpen(false);
+      anchor.current?.focus();
+    }
   };
 
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
@@ -129,7 +132,7 @@ export default function DatePicker({
       >
         <Calendar size={15} style={{ color: '#64748b', flexShrink: 0 }} />
         <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {value ? formatDisplay(value) : <span style={{ color: '#94a3b8' }}>{placeholder}</span>}
+          {value ? `${formatDisplay(value)}${includeTime ? ` · ${value.slice(11,16)}` : ''}` : <span style={{ color: '#94a3b8' }}>{placeholder}</span>}
         </span>
       </button>
 
@@ -200,7 +203,7 @@ export default function DatePicker({
             <div className="date-range-days">
               {days.map(date => {
                 const dateStr = key(date);
-                const isSelected = value === dateStr;
+                const isSelected = value?.slice(0,10) === dateStr;
                 const isToday = dateStr === todayStr;
                 const outsideMonth = date.getMonth() !== month.getMonth();
                 return (
@@ -220,6 +223,9 @@ export default function DatePicker({
               })}
             </div>
 
+            {includeTime && <label className="date-picker-time">Departure time
+              <input type="time" className="erp-field" aria-label={`${ariaLabel} time`} value={value?.slice(11,16) || ''} onChange={event=>onChange(event.target.value ? `${value?.slice(0,10) || todayStr}T${event.target.value}` : '')}/>
+            </label>}
             <footer>
               <button
                 type="button"
@@ -239,6 +245,7 @@ export default function DatePicker({
                   Clear date
                 </button>
               )}
+              {includeTime && <button type="button" onClick={()=>{setOpen(false);anchor.current?.focus();}}>Done</button>}
             </footer>
           </div>,
           document.body

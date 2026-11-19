@@ -1,3 +1,4 @@
+import {usePurchaseItemRemoval} from '../hooks/usePurchaseItemRemoval';
 import React, { useEffect, useRef, useState } from "react";
 import { SlidersHorizontal, Save, X, Plus, Minus, Search, Edit2, Trash2, Package } from "lucide-react";
 import { adjustmentApi } from "../api/apiClient";
@@ -199,6 +200,8 @@ export default function AdjustmentWorkspace({
       onChange((prev) => ({ ...prev, items: nextItems }));
     }
   };
+
+  const {requestRemove,removalDialog} = usePurchaseItemRemoval({items:items,products:[],onRemove:handleRemoveItem});
 
   const handleCancelEdit = () => {
     setEditingIndex(null);
@@ -669,7 +672,7 @@ export default function AdjustmentWorkspace({
                             type="button"
                             title="Remove line"
                             aria-label={`Remove item ${index + 1}`}
-                            onClick={() => handleRemoveItem(index)}
+                            onClick={() => requestRemove(index)}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -713,6 +716,7 @@ export default function AdjustmentWorkspace({
           </button>
         </div>
       </footer>
+      {removalDialog}
     </form>
   );
 }

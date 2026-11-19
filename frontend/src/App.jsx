@@ -2,6 +2,8 @@ import RetainedWorkspaces from './components/RetainedWorkspaces';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useAuth } from './context/AuthContext';
 import LoginView from './views/LoginView';
+import ProfilePasswordDialog from './components/ProfilePasswordDialog';
+import './views/ProfileView.css';
 import SidebarProfile from './components/SidebarProfile';
 import NbhLogo from './components/NbhLogo';
 import {canUseRecycleBin} from './utils/recycleBinAccess';
@@ -10,6 +12,10 @@ import useErpShortcuts from './hooks/useErpShortcuts';
 import {canAccessModule,canAccessTab,resolveModuleTab,DEFAULT_MODULE_TABS} from './utils/moduleAccess';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import WorkspaceFallback from './components/WorkspaceFallback';
+import { RouterProvider, useRouter } from './router/RouterContext';
+import { buildUrl } from './router/routes';
+import NotFoundView from './views/NotFoundView';
+import ForbiddenView from './views/ForbiddenView';
 
 import { LayoutDashboard, Users, Contact, Boxes, Truck, FileText, BarChart3, Package, ShieldAlert, Lock, PanelLeftClose, ShoppingCart, CreditCard, WifiOff } from 'lucide-react';
 import ErrorState from './components/ErrorState';
@@ -26,6 +32,8 @@ const ReportsView = lazyWithRetry(() => import('./views/ReportsView'));
 const CustomersHub = lazyWithRetry(() => import('./views/CustomersHub'));
 const DeliveryHub = lazyWithRetry(() => import('./views/DeliveryHub'));
 const RecycleBinView = lazyWithRetry(() => import('./views/RecycleBinView'));
+const ProfileView = lazyWithRetry(() => import('./views/ProfileView'));
+const HelpSupportView = lazyWithRetry(() => import('./views/HelpSupportView'));
 
 // Module loader mapping for smart hover/focus prefetching
 export const moduleLoaders = {
@@ -39,25 +47,29 @@ export const moduleLoaders = {
   customers: () => import('./views/CustomersHub'),
   delivery: () => import('./views/DeliveryHub'),
   'recycle-bin': () => import('./views/RecycleBinView'),
+  profile: () => import('./views/ProfileView'),
+  'help-support': () => import('./views/HelpSupportView'),
 };
 
-export default function App() {
+function AppContent() {
   const { user, loading, logout } = useAuth();
+  const {
+    currentPath,
+    currentView,
+    subTab,
+    routeParams,
+    navigate,
+    replace,
+    isPosMode,
+    isNotFound,
+    isForbidden,
+    setDocumentLabel,
+  } = useRouter();
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const [currentView, setCurrentView] = useState(() => {
-    const p = new URLSearchParams(window.location.hash.slice(1));
-    return p.get('view') || 'dashboard';
-  });
-  const [subTab, setSubTab] = useState(() => {
-    const p = new URLSearchParams(window.location.hash.slice(1));
-    const initialView = p.get('view') || 'dashboard';
-    if (initialView === 'dashboard' || initialView === 'recycle-bin') return '';
-    return p.get('tab') || DEFAULT_MODULE_TABS[initialView] || '';
-  });
 
-  const [purchaseCreateRequest,setPurchaseCreateRequest]=useState(null);
-  const purchaseCreateSequence=useRef(0);
+  const [purchaseCreateRequest, setPurchaseCreateRequest] = useState(null);
+  const purchaseCreateSequence = useRef(0);
   const rememberedTabs = useRef({});
   const tabOwner = useRef(null);
   const identity = user?.id ?? user?.username ?? null;
@@ -65,38 +77,17 @@ export default function App() {
     rememberedTabs.current = {};
     tabOwner.current = identity;
   }
-  if (subTab) {
+  if (subTab && currentView && currentView !== 'not-found') {
     rememberedTabs.current[currentView] = subTab;
   }
 
+  // Redirect authenticated user away from public login/signup
   useEffect(() => {
-    if (currentView === 'dashboard') {
-      if (window.location.hash) {
-        history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
-      return;
+    if (user && (currentPath === '/login' || currentPath === '/signup' || currentPath === '/forgot-password')) {
+      replace('/dashboard');
     }
+  }, [user, currentPath, replace]);
 
-    const params = new URLSearchParams();
-    if (currentView) params.set('view', currentView);
-    if (subTab) params.set('tab', subTab);
-
-    const hashString = params.toString() ? `#${params.toString()}` : '';
-    if (window.location.hash !== hashString) {
-      history.replaceState(null, '', window.location.pathname + window.location.search + hashString);
-    }
-  }, [currentView, subTab]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      const p = new URLSearchParams(window.location.hash.slice(1));
-      const nextView = p.get('view') || 'dashboard';
-      setCurrentView(nextView);
-      setSubTab(nextView === 'dashboard' || nextView === 'recycle-bin' ? '' : (p.get('tab') || DEFAULT_MODULE_TABS[nextView] || ''));
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -173,7 +164,6 @@ export default function App() {
         permissions: ['SALES_CREATE', 'SALES_VIEW', 'SALES_VIEW_ALL', 'SALES_RETURN', 'QUOTATION_VIEW'],
         subItems: [
           { id: 'sales', label: 'Sales Invoices', permission: 'SALES_VIEW' },
-          { id: 'held-history', label: 'Held Bills', permission: 'SALES_VIEW' },
           { id: 'hold-bills', label: 'Onhold Bills', permission: 'SALES_CREATE' },
           { id: 'refunds', label: 'Sales Returns', permission: 'SALES_RETURN' },
           { id: 'quotations', label: 'Quotations', permission: 'QUOTATION_VIEW' },
@@ -269,6 +259,15 @@ export default function App() {
     []
   );
 
+  useEffect(()=>{
+    if(loading){document.title='NBH-ERP';return;}
+    if(!user){document.title=`${authMode==='signup'?'Create Account':'Sign In'} | NBH-ERP`;return;}
+    const module=moduleDefinitions.find(item=>item.id===currentView);
+    const utilityPages={profile:'My Profile','help-support':'Help & Support','recycle-bin':'Recycle Bin',pos:'POS'};
+    const page=(currentView==='invoicing' && subTab==='pos')?'POS':module?.subItems?.find(item=>item.id===subTab)?.label || module?.label || utilityPages[currentView];
+    document.title=page?`${page} | NBH-ERP`:'NBH-ERP';
+  },[loading,user,authMode,currentView,subTab,moduleDefinitions]);
+
   // Filter accessible modules based on permissions
   const accessibleModules = useMemo(() => {
     return moduleDefinitions
@@ -286,149 +285,160 @@ export default function App() {
   }, [moduleDefinitions, isSuperAdmin, userPermissions,user]);
 
   const allowedModuleIds = useMemo(
-    () => [...accessibleModules.map((m) => m.id), ...(canUseRecycleBin(user)?['recycle-bin']:[])],
+    () => [...accessibleModules.map((m) => m.id), 'profile', 'help-support', ...(canUseRecycleBin(user)?['recycle-bin']:[])],
     [accessibleModules,user]
   );
 
   const allModuleIds = useMemo(
-    () => [...moduleDefinitions.map((m) => m.id),'recycle-bin'],
+    () => [...moduleDefinitions.map((m) => m.id),'recycle-bin','profile','help-support'],
     [moduleDefinitions]
   );
 
-  // Seamless navigation helper supporting legacy and restructured routes
-  const navigateTo = useCallback((view, sub = '', action = '') => {
-    if((view==='pos' || (view==='invoicing' && sub==='pos')) && !canAccessTab(user,'invoicing','pos'))return;
-    setPurchaseCreateRequest(view==='purchasing' && sub==='gtn' && action==='create' ? {tab:'gtn',id:++purchaseCreateSequence.current} : null);
-    if (!sub && rememberedTabs.current[view]) {
-      setCurrentView(view);
-      setSubTab(rememberedTabs.current[view]);
+  // Seamless navigation helper supporting legacy, aliases, and clean enterprise URLs
+  const navigateTo = useCallback((view, sub = '', action = '', params = {}) => {
+    if ((view === 'pos' || (view === 'invoicing' && sub === 'pos')) && !canAccessTab(user, 'invoicing', 'pos')) return;
+    setPurchaseCreateRequest(view === 'purchasing' && sub === 'gtn' && action === 'create' ? { tab: 'gtn', id: ++purchaseCreateSequence.current } : null);
+
+    if (view === 'help-support' || view === 'support' || view === 'help') {
+      navigate('/help-support');
       return;
     }
+
+    let effectiveSub = sub;
+    if (!effectiveSub && rememberedTabs.current[view]) {
+      effectiveSub = rememberedTabs.current[view];
+    } else if (!effectiveSub) {
+      effectiveSub = DEFAULT_MODULE_TABS[view] || '';
+    }
+
+    let targetView = view;
     if (view === 'pos') {
-      setCurrentView('invoicing');
-      setSubTab('pos');
+      targetView = 'invoicing';
+      effectiveSub = 'pos';
     } else if (view === 'invoicing') {
-      setCurrentView('invoicing');
-      setSubTab(sub || 'sales');
+      targetView = 'invoicing';
+      effectiveSub = sub === 'quotation' ? 'quotations' : (sub || effectiveSub || 'sales');
     } else if (view === 'sales' || view === 'invoices') {
-      setCurrentView('invoicing');
-      setSubTab('sales');
-    } else if (view === 'quotations') {
-      setCurrentView('invoicing');
-      setSubTab('quotations');
+      targetView = 'invoicing';
+      effectiveSub = 'sales';
+    } else if (view === 'quotations' || view === 'quotation') {
+      targetView = 'invoicing';
+      effectiveSub = 'quotations';
     } else if (view === 'hold-bills' || view === 'held-bills' || view === 'held') {
-      setCurrentView('invoicing');
-      setSubTab('hold-bills');
+      targetView = 'invoicing';
+      effectiveSub = 'hold-bills';
     } else if (view === 'orders') {
-      setCurrentView('invoicing');
-      setSubTab('sales');
+      targetView = 'invoicing';
+      effectiveSub = 'sales';
     } else if (view === 'payments' || view === 'payment') {
-      setCurrentView('payments');
-      setSubTab(sub || 'payments');
+      targetView = 'payments';
+      effectiveSub = sub || effectiveSub || 'payments';
     } else if (view === 'advance-payments' || view === 'advance-payment') {
-      setCurrentView('payments');
-      setSubTab('advance-payments');
+      targetView = 'payments';
+      effectiveSub = 'advance-payments';
     } else if (view === 'outstanding-payments' || view === 'outstanding-payment') {
-      setCurrentView('payments');
-      setSubTab('outstanding-payments');
+      targetView = 'payments';
+      effectiveSub = 'outstanding-payments';
     } else if (view === 'refunds' || view === 'sales-returns') {
-      setCurrentView('invoicing');
-      setSubTab('refunds');
+      targetView = 'invoicing';
+      effectiveSub = 'refunds';
     } else if (view === 'admin' || view === 'users' || view === 'employees') {
-      setCurrentView('employees');
-      setSubTab(sub || 'list');
+      targetView = 'employees';
+      effectiveSub = sub || effectiveSub || 'list';
     } else if (view === 'brands') {
-      setCurrentView('inventory');
-      setSubTab('brands');
+      targetView = 'inventory';
+      effectiveSub = 'brands';
     } else if (view === 'roles' || view === 'groups') {
-      setCurrentView('employees');
-      setSubTab('roles');
+      targetView = 'employees';
+      effectiveSub = 'roles';
     } else if (view === 'targets' || view === 'sales-targets') {
-      setCurrentView('employees');
-      setSubTab('list');
+      targetView = 'employees';
+      effectiveSub = 'list';
     } else if (view === 'pending-approvals' || view === 'pending_approvals') {
-      setCurrentView('employees');
-      setSubTab('pending-approvals');
+      targetView = 'employees';
+      effectiveSub = 'pending-approvals';
     } else if (view === 'purchasing') {
-      setCurrentView('purchasing');
-      setSubTab(sub || 'suppliers');
+      targetView = 'purchasing';
+      effectiveSub = sub || effectiveSub || 'suppliers';
     } else if (view === 'grn' || view === 'gtn' || view === 'prn' || view === 'suppliers' || view === 'purchase-orders') {
-      setCurrentView('purchasing');
-      setSubTab(view);
+      targetView = 'purchasing';
+      effectiveSub = view;
     } else if (view === 'delivery' || view === 'deliveries') {
-      setCurrentView('delivery');
-      setSubTab(sub || 'deliveries');
+      targetView = 'delivery';
+      effectiveSub = sub || effectiveSub || 'deliveries';
     } else if (view === 'delivery-routes') {
-      setCurrentView('delivery');
-      setSubTab('routes');
+      targetView = 'delivery';
+      effectiveSub = 'routes';
     } else if (view === 'vehicles') {
-      setCurrentView('delivery');
-      setSubTab('vehicles');
+      targetView = 'delivery';
+      effectiveSub = 'vehicles';
     } else if (view === 'inventory') {
-      setCurrentView('inventory');
-      setSubTab(sub || 'inventory-list');
+      targetView = 'inventory';
+      effectiveSub = sub || effectiveSub || 'inventory-list';
     } else if (view === 'inventory-list') {
-      setCurrentView('inventory');
-      setSubTab('inventory-list');
+      targetView = 'inventory';
+      effectiveSub = 'inventory-list';
     } else if (view === 'warehouses') {
-      setCurrentView('inventory');
-      setSubTab('warehouses');
+      targetView = 'inventory';
+      effectiveSub = 'warehouses';
     } else if (view === 'products') {
-      setCurrentView('inventory');
-      setSubTab('products');
+      targetView = 'inventory';
+      effectiveSub = 'products';
     } else if (view === 'categories') {
-      setCurrentView('inventory');
-      setSubTab('categories');
+      targetView = 'inventory';
+      effectiveSub = 'categories';
     } else if (view === 'stock' || view === 'adjustments') {
-      setCurrentView('inventory');
-      setSubTab('adjustments');
+      targetView = 'inventory';
+      effectiveSub = 'adjustments';
     } else if (view === 'customers') {
-      setCurrentView('customers');
-      setSubTab(sub || 'list');
+      targetView = 'customers';
+      effectiveSub = sub || effectiveSub || 'list';
     } else if (view === 'customer-history' || view === 'customer_history') {
-      setCurrentView('customers');
-      setSubTab('history');
+      targetView = 'customers';
+      effectiveSub = 'history';
     } else if (view === 'customer-groups' || view === 'routes') {
-      setCurrentView('customers');
-      setSubTab('groups');
+      targetView = 'customers';
+      effectiveSub = 'groups';
     } else if (view === 'masters') {
       if (sub === 'customers') {
-        setCurrentView('customers');
-        setSubTab('list');
+        targetView = 'customers';
+        effectiveSub = 'list';
       } else if (sub === 'suppliers') {
-        setCurrentView('purchasing');
-        setSubTab('suppliers');
+        targetView = 'purchasing';
+        effectiveSub = 'suppliers';
       } else if (sub === 'warehouses' || sub === 'categories') {
-        setCurrentView('inventory');
-        setSubTab(sub === 'warehouses' ? 'warehouses' : 'categories');
+        targetView = 'inventory';
+        effectiveSub = sub;
       } else {
-        setCurrentView('inventory');
-        setSubTab('products');
+        targetView = 'inventory';
+        effectiveSub = 'products';
       }
     } else if (view === 'reports') {
-      setCurrentView('reports');
-      setSubTab(sub || 'customer-reports');
+      targetView = 'reports';
+      effectiveSub = sub || effectiveSub || 'customer-reports';
     } else if (view === 'audit' || view === 'day-summary' || view === 'audit-trail') {
-      setCurrentView('reports');
-      setSubTab('day-summary');
-    } else {
-      setCurrentView(view);
-      setSubTab(sub || '');
+      targetView = 'reports';
+      effectiveSub = 'day-summary';
     }
-  }, [user]);
+
+    const targetUrl = buildUrl(targetView, effectiveSub, params);
+    navigate(targetUrl);
+  }, [user, navigate]);
 
   // Redirect to first permitted module if current view is not accessible
   useEffect(() => {
     if (user && allowedModuleIds.length > 0) {
       if (!allowedModuleIds.includes(currentView)) {
         navigateTo(allowedModuleIds[0]);
-      } else if (currentView !== 'dashboard' && currentView !== 'recycle-bin') {
+      } else if (currentView !== 'dashboard' && currentView !== 'recycle-bin' && currentView !== 'profile' && currentView !== 'help-support') {
         const fallback = DEFAULT_MODULE_TABS[currentView];
         const allowedTab = resolveModuleTab(user, currentView, subTab, fallback);
-        if (allowedTab && allowedTab !== subTab) setSubTab(allowedTab);
+        if (allowedTab && allowedTab !== subTab) {
+          navigate(buildUrl(currentView, allowedTab));
+        }
       }
     }
-  }, [user, allowedModuleIds, currentView,subTab, navigateTo]);
+  }, [user, allowedModuleIds, currentView, subTab, navigateTo, navigate]);
 
   // Fullscreen change listener
   useEffect(() => {
@@ -489,19 +499,19 @@ export default function App() {
   }
 
   if (!user) {
-    if (authMode === 'signup') {
+    if (authMode === 'signup' || currentPath === '/signup') {
       return (
         <Suspense fallback={<WorkspaceFallback id="signup" />}>
-          <SignupView onSwitchToLogin={() => setAuthMode('login')} />
+          <SignupView onSwitchToLogin={() => { setAuthMode('login'); navigate('/login'); }} />
         </Suspense>
       );
     }
     return (
-      <LoginView onSwitchToSignup={() => setAuthMode('signup')} />
+      <LoginView onSwitchToSignup={() => { setAuthMode('signup'); navigate('/signup'); }} />
     );
   }
 
-  const isPosMode = (currentView === 'invoicing' && subTab === 'pos') || currentView === 'pos';
+  if (user.mustChangePassword) return <ProfilePasswordDialog user={user} required onClose={logout} onSaved={() => logout()} />;
 
   return (
     <div style={{ display: 'flex', height: '100vh', maxHeight: '100vh', overflow: 'hidden', backgroundColor: '#f8fafc' }}>
@@ -549,7 +559,7 @@ export default function App() {
                   onClick={isSidebarCompact ? toggleSidebar : undefined}
                   title={isSidebarCompact ? 'Click to expand sidebar (Ctrl+B)' : 'NBH ERP'}
                 >
-                  <NbhLogo size={isSidebarCompact ? 18 : 20} />
+                  <NbhLogo size={isSidebarCompact ? 30 : 34} />
                 </div>
               </div>
 
@@ -593,7 +603,13 @@ export default function App() {
                     aria-label={mod.label}
                     aria-current={isCurrentModule ? 'page' : undefined}
                     onClick={() => {
-                      navigateTo(mod.id);
+                      if (mod.id === 'invoicing') {
+                        navigateTo('invoicing', 'sales');
+                      } else if (currentView === mod.id) {
+                        navigateTo(mod.id, DEFAULT_MODULE_TABS[mod.id] || '');
+                      } else {
+                        navigateTo(mod.id);
+                      }
                     }}
                     style={{
                       display: 'flex',
@@ -751,9 +767,14 @@ export default function App() {
           </div>
         )}
 
+
         {/* Dynamic Workspace Rendering */}
         <main className="erp-application" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowY: isPosMode ? 'hidden' : 'auto', overflowX: 'hidden', minHeight: 0, minWidth: 0, width: '100%', position: 'relative' }}>
-          {accessibleModules.length === 0 ? (
+          {isNotFound ? (
+            <NotFoundView onNavigateHome={() => navigateTo('dashboard')} />
+          ) : isForbidden ? (
+            <ForbiddenView onNavigateHome={() => navigateTo('dashboard')} />
+          ) : accessibleModules.length === 0 && currentView !== 'profile' && currentView !== 'help-support' ? (
             <ErrorState
               type="access-denied"
               title="No Modules Assigned"
@@ -762,41 +783,38 @@ export default function App() {
               actionText="Sign Out"
             />
           ) : !allModuleIds.includes(currentView) ? (
-            <ErrorState
-              type="not-found"
-              title="Page Not Found"
-              message="The requested page or module could not be found."
-              onNavigateHome={() => navigateTo('dashboard')}
-            />
+            <NotFoundView onNavigateHome={() => navigateTo('dashboard')} />
           ) : !allowedModuleIds.includes(currentView) ? (
-            <ErrorState
-              type="access-denied"
-              title="Access Restricted"
-              message="You do not have permission to view this module."
-              onNavigateHome={() => navigateTo('dashboard')}
-            />
+            <ForbiddenView onNavigateHome={() => navigateTo('dashboard')} />
           ) : (
             <RetainedWorkspaces key={identity} current={currentView} allowed={allowedModuleIds} render={view => {
               const activeSub = view === currentView ? (subTab || DEFAULT_MODULE_TABS[view] || '') : (rememberedTabs.current[view] || DEFAULT_MODULE_TABS[view] || '');
               const props = {
                 activeSubTab: activeSub,
                 onSubTabChange: tab => {
-                  if (tab) rememberedTabs.current[view] = tab;
-                  if (view === currentView && tab) setSubTab(tab);
+                  if (tab) {
+                    rememberedTabs.current[view] = tab;
+                    navigateTo(view, tab);
+                  }
                 },
+                routeParams: view === currentView ? routeParams : {},
+                onNavigate: navigateTo,
+                setDocumentLabel: view === currentView ? setDocumentLabel : () => {},
               };
               switch (view) {
                 case 'dashboard': return <DashboardView onNavigate={navigateTo} />;
                 case 'recycle-bin': return <RecycleBinView/>;
-                case 'invoicing': return <InvoicingHub {...props} />;
+                case 'profile': return <ProfileView/>;
+                case 'help-support': return <HelpSupportView {...props} onNavigate={navigateTo} onOpenShortcuts={() => setShowShortcutsModal(true)} />;
+                case 'invoicing': return <InvoicingHub {...props} onNavigate={navigateTo} routeParams={view === currentView ? routeParams : {}} />;
                 case 'payments': return <PaymentsHub {...props} />;
-                case 'customers': return <CustomersHub {...props} />;
+                case 'customers': return <CustomersHub {...props} onNavigate={navigateTo} routeParams={view === currentView ? routeParams : {}} />;
                 case 'employees': return <EmployeesHub {...props} />;
-                case 'inventory': return <InventoryHub {...props} onNavigate={navigateTo} />;
+                case 'inventory': return <InventoryHub {...props} onNavigate={navigateTo} routeParams={view === currentView ? routeParams : {}} />;
                 case 'purchasing': return <PurchasingHub {...props} createRequest={view===currentView?purchaseCreateRequest:null} onCreateRequestHandled={id=>setPurchaseCreateRequest(current=>current?.id===id?null:current)} />;
                 case 'delivery': return <DeliveryHub {...props} />;
                 case 'reports': return <ReportsView {...props} />;
-                default: return <ErrorState type="not-found" onNavigateHome={() => navigateTo('dashboard')} />;
+                default: return <NotFoundView onNavigateHome={() => navigateTo('dashboard')} />;
               }
             }} />
           )}
@@ -809,5 +827,14 @@ export default function App() {
         onClose={() => setShowShortcutsModal(false)}
       />
     </div>
+  );
+}
+
+export default function App() {
+  const { user } = useAuth();
+  return (
+    <RouterProvider user={user}>
+      <AppContent />
+    </RouterProvider>
   );
 }

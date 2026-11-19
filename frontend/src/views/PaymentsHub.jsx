@@ -1,3 +1,4 @@
+import {customerAccountPosition} from '../utils/customerAccountPosition';
 import {useDataSync} from '../hooks/useDataSync';
 import {canWriteTab,hasPermission,canAccessTab} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
@@ -164,7 +165,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         customerId: p.customerId,
         date: p.paymentDate || (p.createdAt ? p.createdAt.split('T')[0] : ''),
         amount: Number(p.amount || 0),
-        balance: Number(p.amount || 0),
+        balance: Number(p.availableAmount ?? p.amount ?? 0),
         paymentMethod: p.paymentMethod || 'Bank Transfer',
         status: p.status || 'ACTIVE',
       }));
@@ -559,7 +560,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   const outstandingInvoices = useMemo(() => {
     return invoices.filter((inv) => {
       const bal = Number(inv.balanceAmount || 0);
-      if (bal <= 0 && inv.status === 'PAID') return false;
+      if (inv.deliveryStatus!=='DELIVERED' || bal<=0 || !['COMPLETED','PARTIAL','PAID'].includes(inv.status)) return false;
       if (outstandingStatusFilter !== 'ALL' && inv.status !== outstandingStatusFilter) return false;
       if (outstandingSearchQuery.trim()) {
         const q = outstandingSearchQuery.toLowerCase();
@@ -573,15 +574,20 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   }, [invoices, outstandingStatusFilter, outstandingSearchQuery]);
 
   const totalOutstandingAmount = useMemo(() => {
-    return outstandingInvoices.reduce((sum, inv) => sum + Number(inv.balanceAmount || 0), 0);
-  }, [outstandingInvoices]);
+    const balances=new Map();
+    outstandingInvoices.forEach(inv=>{const key=inv.customerId==null?`invoice:${inv.id}`:String(inv.customerId);balances.set(key,(balances.get(key) || 0)+Number(inv.balanceAmount || 0));});
+    return [...balances].reduce((sum,[customerId,outstandingBalance])=>{
+      const customer=customersList.find(item=>String(item.id)===customerId);
+      return sum+customerAccountPosition({outstandingBalance,advanceBalance:customer?.advanceBalance || 0}).outstanding;
+    },0);
+  }, [outstandingInvoices,customersList]);
 
   const handleExportOutstandingCSV = () => {
     if (outstandingInvoices.length === 0) {
       addToast('No outstanding invoices to export', 'error');
       return;
     }
-    const headers = ['Invoice #', 'Customer', 'Date', 'Payment Type', 'Total Amount', 'Paid Amount', 'Outstanding Balance', 'Status'];
+    const headers = ['Invoice #', 'Customer', 'Date', 'Payment Type', 'Total Amount', 'Paid Toward Invoice', 'Outstanding Balance', 'Status'];
     const rows = outstandingInvoices.map((inv) => [
       `"${inv.invoiceNumber || ''}"`,
       `"${inv.customerName || ''}"`,
@@ -1184,7 +1190,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                               customerId: a.customerId || '',
                               customerName: a.customerName || '',
                               advanceVoucherId: a.voucherNo || a.paymentNumber || '',
-                              amount: String(a.balance || a.amount || ''),
+                              amount: String(a.balance ?? a.amount ?? ''),
                               paymentMethod: 'Cash',
                               paymentDate: formatBusinessDate(),
                               referenceNumber: a.voucherNo || a.paymentNumber || '',
@@ -1240,7 +1246,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 Customer Advance Deposits Pool
               </div>
               <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#059669', marginTop: '4px', fontFamily: 'monospace' }}>
-                Rs. {advances.reduce((s, a) => s + Number(a.balance || a.amount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                Rs. {advances.reduce((s, a) => s + Number(a.balance ?? a.amount ?? 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
             </div>
           </div>
@@ -1493,7 +1499,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', flexShrink: 0 }}>
             <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
               <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Total Outstanding Balance
+                Total Amount to Collect (After Advances)
               </div>
               <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#dc2626', marginTop: '4px', fontFamily: 'monospace' }}>
                 Rs. {totalOutstandingAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1657,9 +1663,9 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CUSTOMER</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>DATE</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PAYMENT TYPE</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>TOTAL</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PAID</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>BALANCE</th>
+                    <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE TOTAL</th>
+                    <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PAID TOWARD INVOICE</th>
+                    <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE BALANCE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
                     <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
                   </tr>
@@ -2075,7 +2081,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                       const customerAdvs = advances.filter(
                         (a) => (cId && a.customerId === cId) || (a.customerName && a.customerName.toLowerCase() === custName.toLowerCase())
                       );
-                      const advSum = customerAdvs.reduce((sum, a) => sum + Number(a.balance || a.amount || 0), 0);
+                      const advSum = customerAdvs.reduce((sum, a) => sum + Number(a.balance ?? a.amount ?? 0), 0);
                       setRefundForm({
                         ...refundForm,
                         customerName: custName,
@@ -2111,7 +2117,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 const customerAdvs = advances.filter(
                   (a) => (refundForm.customerId && a.customerId === refundForm.customerId) || (a.customerName && a.customerName.toLowerCase() === refundForm.customerName.toLowerCase())
                 );
-                const totalAdv = customerAdvs.reduce((sum, a) => sum + Number(a.balance || a.amount || 0), 0);
+                const totalAdv = customerAdvs.reduce((sum, a) => sum + Number(a.balance ?? a.amount ?? 0), 0);
                 return (
                   <div
                     style={{
@@ -2150,12 +2156,12 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                                   ...refundForm,
                                   advanceVoucherId: adv.voucherNo,
                                   referenceNumber: adv.voucherNo,
-                                  amount: String(adv.balance || adv.amount || ''),
+                                  amount: String(adv.balance ?? adv.amount ?? ''),
                                   notes: `Refund from advance voucher ${adv.voucherNo}`,
                                 });
                               }}
                             >
-                              {adv.voucherNo} (LKR {Number(adv.balance || adv.amount || 0).toFixed(2)})
+                              {adv.voucherNo} (LKR {Number(adv.balance ?? adv.amount ?? 0).toFixed(2)})
                             </button>
                           ))}
                         </div>
@@ -2376,13 +2382,13 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '24px' }}>
               <div style={{ width: '100%', maxWidth: '340px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px 18px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                  <span style={{ color: '#64748b' }}>Gross Total</span>
+                  <span style={{ color: '#64748b' }}>Invoice Total</span>
                   <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#0f172a' }}>
                     LKR {Number(selectedInvoice.totalAmount || 0).toFixed(2)}
                   </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                  <span style={{ color: '#16a34a', fontWeight: 600 }}>Amount Settled</span>
+                  <span style={{ color: '#16a34a', fontWeight: 600 }} title="Payments and advance credit applied to this invoice">Paid Toward This Invoice</span>
                   <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#16a34a' }}>
                     LKR {Number(selectedInvoice.paidAmount || 0).toFixed(2)}
                   </span>

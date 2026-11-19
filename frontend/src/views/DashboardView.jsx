@@ -1,4 +1,5 @@
 import {useDataSync} from '../hooks/useDataSync';
+import {invoiceDocumentStatus} from '../utils/invoicePaymentDisplay';
 import StatusBadge from '../components/StatusBadge';
 import {useAuth} from '../context/AuthContext';
 import {hasPermission} from '../utils/moduleAccess';
@@ -166,7 +167,7 @@ export default function DashboardView({ onNavigate }) {
                     <td className="erp-table-cell">{inv.customerName}</td>
                     <td className="erp-table-cell" style={{ fontWeight: 700 }}>Rs. {Number(inv.netTotal).toFixed(2)}</td>
                     <td className="erp-table-cell">
-                      <StatusBadge status={inv.status} />
+                      <StatusBadge status={invoiceDocumentStatus(inv)} />
                     </td>
                     <td className="erp-table-cell erp-table-actions">
                       <button aria-label="Print Invoice PDF Directly"

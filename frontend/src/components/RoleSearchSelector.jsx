@@ -71,9 +71,9 @@ export default function RoleSearchSelector({
     const timer = setTimeout(async () => {
       try {
         setIsSearchingBackend(true);
-        const res = await roleApi.getAll({ search: searchQuery.trim() });
+        const res = await roleApi.getAll({ search: searchQuery.trim(), status: 'ACTIVE' });
         if (res.data && Array.isArray(res.data)) {
-          setBackendRoles(res.data);
+          setBackendRoles(res.data.filter(r => (r.status || 'ACTIVE').toUpperCase() === 'ACTIVE'));
         }
       } catch (err) {
         console.warn('Backend role search error:', err);
@@ -84,24 +84,32 @@ export default function RoleSearchSelector({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Combine and deduplicate roles
+  // Filter out any assigned role if it is known to be inactive
+  const effectiveAssignedRoles = useMemo(() => {
+    const inactiveRoleNames = new Set(
+      (allRoles || []).filter((r) => r.status && r.status.toUpperCase() === 'INACTIVE').map((r) => r.name)
+    );
+    return (assignedRoles || []).filter((rName) => !inactiveRoleNames.has(rName));
+  }, [assignedRoles, allRoles]);
+
+  // Combine and deduplicate active roles only
   const combinedRoles = useMemo(() => {
     const baseList = backendRoles !== null ? backendRoles : allRoles;
     const roleMap = new Map();
-    baseList.forEach((r) => roleMap.set(r.name, r));
-    assignedRoles.forEach((rName) => {
-      if (!roleMap.has(rName)) {
-        roleMap.set(rName, { name: rName, description: 'Assigned system role', permissions: [] });
+    (baseList || []).forEach((r) => {
+      const status = (r.status || 'ACTIVE').toUpperCase();
+      if (status === 'ACTIVE') {
+        roleMap.set(r.name, r);
       }
     });
     return Array.from(roleMap.values());
-  }, [backendRoles, allRoles, assignedRoles]);
+  }, [backendRoles, allRoles]);
 
   // Filter based on search query and active tab
   const filteredRoles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return combinedRoles.filter((r) => {
-      const isSelected = assignedRoles.includes(r.name);
+      const isSelected = effectiveAssignedRoles.includes(r.name);
       if (filterTab === 'selected' && !isSelected) return false;
       if (filterTab === 'unassigned' && isSelected) return false;
 
@@ -111,7 +119,7 @@ export default function RoleSearchSelector({
       const desc = (r.description || '').toLowerCase();
       return name.includes(q) || formatted.includes(q) || desc.includes(q);
     });
-  }, [combinedRoles, assignedRoles, filterTab, searchQuery, format]);
+  }, [combinedRoles, effectiveAssignedRoles, filterTab, searchQuery, format]);
 
   const handleToggleRole = (roleName) => {
     const isSuperAdminRole = roleName === 'ROLE_SUPER_ADMIN' || roleName === 'SUPER_ADMIN';
@@ -120,7 +128,7 @@ export default function RoleSearchSelector({
       return;
     }
 
-    const isAlreadyAssigned = assignedRoles.includes(roleName);
+    const isAlreadyAssigned = effectiveAssignedRoles.includes(roleName);
     const updated = isAlreadyAssigned
       ? assignedRoles.filter((n) => n !== roleName)
       : [...assignedRoles, roleName];
@@ -137,7 +145,7 @@ export default function RoleSearchSelector({
     }
   };
 
-  const selectedCount = assignedRoles.length;
+  const selectedCount = effectiveAssignedRoles.length;
   const unassignedCount = Math.max(0, combinedRoles.length - selectedCount);
 
   return (
@@ -239,7 +247,7 @@ export default function RoleSearchSelector({
               padding: '2px',
             }}
           >
-            {assignedRoles.map((roleName) => {
+            {effectiveAssignedRoles.map((roleName) => {
               const isSuperAdminRole = roleName === 'ROLE_SUPER_ADMIN' || roleName === 'SUPER_ADMIN';
               const isLocked = isSuperAdmin && isSuperAdminRole;
 
@@ -519,7 +527,7 @@ export default function RoleSearchSelector({
         ) : (
           filteredRoles.map((r, idx) => {
             const roleKey = r.name;
-            const isSelected = assignedRoles.includes(roleKey);
+            const isSelected = effectiveAssignedRoles.includes(roleKey);
             const isSuperAdminRole = roleKey === 'ROLE_SUPER_ADMIN' || roleKey === 'SUPER_ADMIN';
             const isLocked = isSuperAdmin && isSuperAdminRole;
             const permsCount = r.permissions?.length || 0;

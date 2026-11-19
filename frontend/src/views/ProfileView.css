@@ -1,0 +1,680 @@
+/* =========================================================
+   Profile Page - Matching Employee Page Typography & Theme
+   Spacious, Elegant, Centered & GRN Themed (No tight cramping)
+   ========================================================= */
+
+.profile-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 100%;
+  padding: var(--erp-page-padding, 20px 32px) !important;
+  box-sizing: border-box;
+}
+
+.profile-content {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Page Header - Stays in the exact same place like Employee Management Page */
+.profile-page .erp-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border, #e2e8f0);
+  flex-shrink: 0;
+}
+
+.profile-page .erp-page-title {
+  font-family: var(--font-sans);
+  font-size: var(--erp-text-title, 1.65rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--erp-heading, #0f172a);
+  margin: 0 0 4px;
+}
+
+.profile-page .erp-page-description {
+  font-family: var(--font-sans);
+  font-size: var(--erp-text-description, 0.875rem);
+  color: var(--erp-muted, #64748b);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-reset,
+.profile-close-top {
+  background: #ffffff;
+  color: var(--erp-text, #334155);
+  border: 1px solid var(--erp-field-border, #cbd5e1);
+  padding: 7px 16px !important;
+  min-height: 38px !important;
+  font-size: 13px;
+  border-radius: 6px !important;
+}
+
+.profile-reset:hover:not(:disabled),
+.profile-close-top:hover:not(:disabled) {
+  background: var(--erp-panel-muted, #f8fafc);
+}
+
+.profile-edit-btn,
+.profile-actions .erp-button-primary {
+  padding: 7px 18px !important;
+  min-height: 38px !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 6px !important;
+}
+
+/* =========================================================
+   Below Part: Vertically Centered in Available Space
+   ========================================================= */
+.profile-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  margin: auto 0;
+  width: 100%;
+}
+
+.profile-layout {
+  display: grid;
+  grid-template-columns: 350px minmax(0, 1fr);
+  gap: 22px;
+  align-items: stretch;
+}
+
+/* =========================================================
+   Left Side: GRN Inspection Themed Blue Card
+   Matches .purchase-inspection-details-card
+   ========================================================= */
+.profile-blue-card {
+  background: linear-gradient(120deg, #eff6ff 0%, #f0fdfa 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  padding: 24px 22px;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.profile-blue-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* 2.5-Inch Circular Portrait Avatar */
+.profile-avatar-big {
+  width: 2.5in;
+  height: 2.5in;
+  min-width: 2.5in;
+  min-height: 2.5in;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 4px solid #bfdbfe;
+  color: #0284c7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 16px;
+  box-shadow: 0 8px 26px rgba(2, 132, 199, 0.16);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.profile-avatar-big:hover {
+  transform: scale(1.02);
+  border-color: #93c5fd;
+  box-shadow: 0 10px 32px rgba(2, 132, 199, 0.24);
+}
+
+.profile-card-name {
+  font-family: var(--font-sans);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--erp-heading, #0f172a);
+  margin: 0 0 3px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.profile-card-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.profile-card-handle {
+  font-family: var(--font-sans);
+  color: var(--erp-accent, #0284c7);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+/* Light Staff Code / ID Tag - Placed neatly next to username */
+.profile-staff-code-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  color: #0284c7;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.06);
+}
+
+.profile-staff-code-pill svg {
+  color: #0284c7;
+  flex-shrink: 0;
+}
+
+/* Role & Status Integrated Badges */
+.profile-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.profile-role-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Box-like shape matching GRN theme */
+.profile-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  color: #0369a1;
+  padding: 5px 12px;
+  border-radius: 5px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: capitalize;
+  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.08);
+}
+
+/* Light GRN Box-like Shape Account Status with Dot */
+.profile-status-box,
+.profile-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f0fdf4;
+  color: #16a34a;
+  border: 1px solid #86efac;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 5px; /* GRN box-like shape */
+  padding: 5px 12px;
+  letter-spacing: 0.035em;
+  box-shadow: 0 1px 2px rgba(22, 163, 74, 0.06);
+  white-space: nowrap;
+}
+
+.profile-status-box .erp-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   Right Side: View Mode Overview & Edit Form
+   Spacious, comfortable padding & generous breathing room
+   ========================================================= */
+.profile-view-panel,
+.profile-editor {
+  min-width: 0;
+  background: #ffffff;
+  border: 1px solid var(--erp-border, #e2e8f0);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+}
+
+.profile-view-panel {
+  padding: 26px 30px;
+}
+
+.profile-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.profile-section-title {
+  margin: 0 0 3px;
+  color: var(--erp-heading, #0f172a);
+  font-family: var(--font-sans);
+  font-size: var(--erp-text-section, 1.18rem);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.profile-section-description {
+  margin: 0;
+  color: var(--erp-muted, #64748b);
+  font-family: var(--font-sans);
+  font-size: var(--erp-text-description, 0.875rem);
+  line-height: 1.45;
+}
+
+/* Spacious, Un-cramped Overview Grid */
+.profile-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  margin-bottom: 20px;
+}
+
+.profile-info-block {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.profile-info-block:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.profile-info-label {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+
+.profile-info-val {
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+/* Password Security Row - Comfortable Spacing */
+.profile-security-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid #e2e8f0;
+  margin-top: 4px;
+}
+
+.profile-security-title {
+  margin: 0 0 2px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--erp-heading, #0f172a);
+}
+
+.profile-security-desc {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--erp-muted, #64748b);
+  line-height: 1.4;
+}
+
+/* Footer below overview: Update Profile button */
+.profile-overview-footer {
+  margin-top: auto;
+  padding-top: 18px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+/* Editor Form - Spacious & Clean */
+.profile-editor fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.profile-editor-body {
+  padding: 26px 30px;
+  flex: 1;
+}
+
+.profile-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  margin-top: 14px;
+}
+
+.profile-field {
+  min-width: 0;
+}
+
+.profile-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.profile-field label {
+  display: block;
+  margin-bottom: 0;
+  color: var(--erp-text, #334155);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.profile-readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 1px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+}
+
+.profile-field-readonly {
+  background: #f8fafc !important;
+  color: #64748b !important;
+  border-color: #cbd5e1 !important;
+  cursor: not-allowed !important;
+  user-select: text;
+}
+
+.profile-field-hint {
+  font-size: 11.5px;
+  color: #64748b;
+  margin: 5px 0 0;
+  line-height: 1.35;
+}
+
+.profile-field-error {
+  margin: 5px 0 0;
+  color: #dc2626;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+/* Bottom Actions */
+.profile-bottom-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 30px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  margin-top: auto;
+}
+
+.profile-reset-btn,
+.profile-close-btn {
+  background: #ffffff;
+  color: var(--erp-text, #334155);
+  border: 1px solid var(--erp-field-border, #cbd5e1);
+  padding: 7px 16px !important;
+  min-height: 38px !important;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px !important;
+}
+
+.profile-reset-btn:hover:not(:disabled),
+.profile-close-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.profile-save-btn {
+  padding: 7px 18px !important;
+  min-height: 38px !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 6px !important;
+}
+
+.profile-save-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #166534;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  padding: 8px 14px;
+  border-radius: 8px;
+}
+
+.profile-form-error {
+  margin: 0 0 12px;
+  color: #b91c1c;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 8px 14px;
+  border-radius: 8px;
+}
+
+.profile-page .erp-field[aria-invalid="true"],
+.profile-password-dialog .erp-field[aria-invalid="true"] {
+  border-color: #f87171 !important;
+  background: #fff;
+}
+
+.profile-page .erp-field[aria-invalid="true"]:focus,
+.profile-password-dialog .erp-field[aria-invalid="true"]:focus {
+  border-color: #ef4444 !important;
+  background: #fff5f5 !important;
+}
+
+/* =========================================================
+   Password Dialog & Eye Icon Controls
+   ========================================================= */
+.profile-password-backdrop {
+  background: rgba(15, 23, 42, 0.35);
+  backdrop-filter: none;
+  padding: 16px;
+}
+
+.profile-password-dialog {
+  width: 100%;
+  max-width: 540px;
+  max-height: calc(100svh - 32px);
+  padding: 24px;
+  overflow-y: auto;
+  border: 1px solid var(--erp-field-border, #e2e8f0);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--erp-text);
+  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.15);
+}
+
+.profile-password-dialog h2 {
+  color: var(--erp-heading, #0f172a);
+  font-family: var(--font-sans);
+  font-size: var(--erp-text-dialog, 1.25rem);
+  margin: 0 0 8px;
+}
+
+.profile-password-dialog fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.profile-password-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+  margin-bottom: 14px;
+}
+
+.profile-password-input {
+  position: relative;
+  width: 100%;
+  display: block;
+}
+
+.profile-password-input .erp-field {
+  display: block;
+  width: 100%;
+  height: var(--erp-control-height, 38px) !important;
+  padding-right: 40px !important;
+  box-sizing: border-box;
+}
+
+/* Eye Icon Button - Absolutely and Mathematically Centered Vertically */
+.profile-password-toggle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 6px;
+  margin: auto 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 28px;
+  height: 28px;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  color: #64748b !important;
+  border-radius: 6px;
+  cursor: pointer;
+  line-height: 1;
+  z-index: 2;
+}
+
+.profile-password-toggle svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.profile-password-toggle:hover {
+  color: #0284c7 !important;
+  background-color: rgba(2, 132, 199, 0.08) !important;
+}
+
+.profile-password-toggle:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 1px;
+}
+
+.profile-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--erp-muted);
+  cursor: pointer;
+}
+
+.profile-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+/* Responsive */
+@media (max-width: 860px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .profile-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-actions {
+    width: 100%;
+  }
+  .profile-actions .erp-button {
+    flex: 1;
+  }
+}

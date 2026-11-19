@@ -1,0 +1,14 @@
+.vehicle-workspace .allocation-workspace-header{padding:12px 20px;gap:8px;flex-wrap:wrap}
+.vehicle-workspace .allocation-workspace-title{gap:10px}
+.vehicle-workspace .allocation-title-icon{width:36px;height:36px;border-radius:8px;background:#e0f2fe;color:#0284c7;border:0}
+.vehicle-workspace .allocation-workspace-title p{margin:1px 0 0}
+.vehicle-workspace .vehicle-entry{padding:12px;gap:8px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
+.vehicle-workspace .master-workspace-pair{gap:8px}
+.vehicle-workspace .vehicle-entry label{gap:6px;font-size:var(--erp-text-caption);font-weight:600}
+.vehicle-workspace .vehicle-entry .modern-select-field{height:var(--erp-control-height);min-height:var(--erp-control-height);box-sizing:border-box}
+.vehicle-workspace textarea[aria-label="Vehicle notes"]{height:1.5in;min-height:1.5in}
+.vehicle-workspace .allocation-inline-review{padding:12px;gap:8px;border-radius:8px;overflow:auto}
+.vehicle-workspace .allocation-workspace-actions{justify-content:flex-end;gap:12px;background:#fff}
+.vehicle-workspace .allocation-workspace-actions>div{gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.vehicle-status-hint{color:#64748b;font-size:var(--erp-text-caption);line-height:1.5}
+.vehicle-workspace.grn-page{width:100%;height:100%;box-sizing:border-box;border-radius:10px}

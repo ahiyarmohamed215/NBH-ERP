@@ -13,19 +13,24 @@ import { printA4Report } from '../utils/printReport';
 import { ToolbarActions, TableRowActions } from '../components/ToolbarActions';
 import RoleSearchSelector from '../components/RoleSearchSelector';
 import RolesView from './RolesView';
+import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
+import PasswordResetRequestsView from './PasswordResetRequestsView';
 import useRecordDeletion from '../hooks/useRecordDeletion';
+import { usePurchasingStatusChange } from '../hooks/usePurchasingStatusChange';
 import SearchBar from '../components/SearchBar';
 import FilterSelect from '../components/FilterSelect';
 import EmployeeDetailsModal from '../components/EmployeeDetailsModal';
 import EmployeeEditorModal from '../components/EmployeeEditorModal';
 import './EmployeeDialogs.css';
-import { Plus, Search, Edit2, CheckCircle, X, Phone, Mail, Shield, ShieldCheck, Clock, ListFilter, Check, UserCheck, UserX, Info, Trash2, Printer, RefreshCw, KeyRound } from 'lucide-react';
+import './EmployeeWorkflow.css';
+import { Plus, Search, Edit2, CheckCircle, X, Phone, Mail, Shield, ShieldCheck, Clock, ListFilter, Check, UserCheck, UserX, Info, Eye, Trash2, Printer, RefreshCw, KeyRound } from 'lucide-react';
 
 export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const { user: currentUser } = useAuth();
   const canEditUser = canEditModule(currentUser, 'USER');
   const { addToast } = useToast();
-  const employeeDeletion=useRecordDeletion('USER','Employee',()=>loadData());
+  const employeeDeletion=useRecordDeletion('USER','Employee',()=>loadData(),{requireReason:true});
+  const { requestStatusChange, statusChangeDialog } = usePurchasingStatusChange();
 
   const isSuperAdminUser = (emp) => {
     if (!emp) return false;
@@ -38,19 +43,19 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
   // Old links to unfinished modules fall back to the employee list.
   const resolveTab = tab => {
+    if (tab === 'password-resets') return 'password-resets';
     if (tab === 'roles') return 'roles';
     if (tab === 'pending-approvals' || tab === 'approvals') return 'pending-approvals';
     return 'list';
   };
   const [activeTab, setActiveTab] = useModuleTab('employees',resolveTab(activeSubTab),'list',currentUser);
 
-  // Pending approvals card toggle
-  const [hidePending, setHidePending] = useState(false);
   const [pendingSearchQuery, setPendingSearchQuery] = useState('');
 
   // Data states
   const [employees, setEmployees] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [resetRequests, setResetRequests] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -100,15 +105,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [allRes, pendingRes, rolesRes] = await Promise.all([
-        hasPermission(currentUser,'USER_VIEW') ? userApi.getAll({ page: 0, size: 200 }) : Promise.resolve({data:[]}),
+      const [allRes, pendingRes, rolesRes, resetsRes] = await Promise.all([
+        hasPermission(currentUser,'USER_VIEW') ? userApi.getAll({ page: 0, size: 200, sort: 'id,desc' }) : Promise.resolve({data:[]}),
         userApi.getPending({ page: 0, size: 50 }).catch(()=>({data:[]})),
-        roleApi.getAll().catch(()=>({data:[]})),
+        roleApi.getAll({ status: 'ACTIVE' }).catch(()=>({data:[]})),
+        hasPermission(currentUser,'USER_VIEW') ? userApi.getPasswordResetRequests() : Promise.resolve({data:[]}),
       ]);
 
       setEmployees(allRes.data?.content || allRes.data || []);
+      setResetRequests(resetsRes.data || []);
       setPendingApprovals(pendingRes.data?.content || pendingRes.data || []);
-      setRoles(rolesRes.data || []);
+      setRoles((rolesRes.data || []).filter(r => (r.status || 'ACTIVE').toUpperCase() === 'ACTIVE'));
     } catch (err) {
       addToast(err.message || 'Failed to load employee records', 'error');
     } finally {
@@ -118,7 +125,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
   useEffect(() => {
     loadData();
-  }, [activeTab]);
+  }, []);
 
   useDataSync(loadData, ['erp:data_changed', 'erp:roles_updated', 'erp:users_updated']);
 
@@ -133,7 +140,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   };
 
   const getPrimaryRole = (user) => {
-    if (!user.roles || user.roles.length === 0) return 'Employee';
+    if (!user || !user.roles || user.roles.length === 0) return 'No role assigned';
     const mainRole = user.roles.find((r) => r === 'ROLE_ADMIN') || user.roles[0];
     return formatRoleName(mainRole);
   };
@@ -156,7 +163,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const employeeStatus = (emp) => {
     if (!emp) return 'INACTIVE';
     if (emp.status) return emp.status.toUpperCase();
-    if (emp.approvalStatus && emp.approvalStatus.toUpperCase() === 'PENDING') return 'DRAFT';
+    if (emp.approvalStatus && emp.approvalStatus.toUpperCase() === 'PENDING') return 'PENDING';
     if (emp.approvalStatus && emp.approvalStatus.toUpperCase() === 'DRAFT') return 'DRAFT';
     return emp.isActive ? 'ACTIVE' : 'INACTIVE';
   };
@@ -197,6 +204,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   // Filtered employees
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
+      if (emp.approvalStatus === 'PENDING') return false;
       const status = employeeStatus(emp);
       if (statusFilter !== 'ALL' && status !== statusFilter) return false;
 
@@ -326,7 +334,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           { key: 'Username', val: `@${emp.username}` },
           { key: 'Phone Number', val: emp.phone || '—' },
           { key: 'Email Address', val: emp.email || '—' },
-          { key: 'Assigned Roles', val: (emp.roles || []).join(', ') || 'Employee' },
+          { key: 'Assigned Roles', val: (emp.roles || []).map(formatRoleName).join(', ') || 'No role assigned' },
           { key: 'Approval Status', val: emp.approvalStatus || 'APPROVED' },
           { key: 'Account Status', val: emp.isActive ? 'Active (Operational)' : 'Inactive / Disabled' },
         ],
@@ -535,10 +543,12 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
   // Open modal in Add mode
   const handleOpenAdd = async () => {
+    let activeRoleList = roles;
     try {
-      const rolesRes = await roleApi.getAll();
+      const rolesRes = await roleApi.getAll({ status: 'ACTIVE' });
       if (rolesRes.data && Array.isArray(rolesRes.data)) {
-        setRoles(rolesRes.data);
+        activeRoleList = rolesRes.data.filter(r => (r.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+        setRoles(activeRoleList);
       }
     } catch (e) {
       console.warn('Failed to load fresh roles for add modal:', e);
@@ -552,6 +562,8 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       employeeCode: '',
       password: '',
       employeeType: 'Full-time',
+      status: 'ACTIVE',
+      isActive: true,
       roles: [],
     });
     setRoleSearchQuery('');
@@ -563,14 +575,18 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   // Open modal in Edit mode
   const handleOpenEdit = async (emp) => {
     setSelectedEmployee(emp);
+    let activeRoleList = roles;
     try {
-      const rolesRes = await roleApi.getAll();
+      const rolesRes = await roleApi.getAll({ status: 'ACTIVE' });
       if (rolesRes.data && Array.isArray(rolesRes.data)) {
-        setRoles(rolesRes.data);
+        activeRoleList = rolesRes.data.filter(r => (r.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+        setRoles(activeRoleList);
       }
     } catch (e) {
       console.warn('Failed to load fresh roles for edit modal:', e);
     }
+    const currentActiveRoleNames = new Set(activeRoleList.map(r => r.name));
+    const empStatus = employeeStatus(emp);
     setFormData({
       username: emp.username || '',
       fullName: emp.fullName || '',
@@ -578,8 +594,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       phone: emp.phone || '',
       employeeCode: emp.employeeCode || '',
       password: '',
-      employeeType: 'Full-time',
-      roles: (emp.roles || []).map((r) => (typeof r === 'string' ? r : r.name)),
+      employeeType: emp.employeeType || 'Full-time',
+      status: empStatus,
+      isActive: emp.isActive !== false,
+      roles: (emp.roles || []).map((r) => (typeof r === 'string' ? r : r.name)).filter(rName => currentActiveRoleNames.size === 0 || currentActiveRoleNames.has(rName)),
     });
     setRoleSearchQuery('');
     setShowInlineCreateRole(false);
@@ -590,14 +608,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   // Open modal in Review & Approve mode
   const handleOpenApprove = async (pendingUser) => {
     setSelectedEmployee(pendingUser);
+    let activeRoleList = roles;
     try {
-      const rolesRes = await roleApi.getAll();
+      const rolesRes = await roleApi.getAll({ status: 'ACTIVE' });
       if (rolesRes.data && Array.isArray(rolesRes.data)) {
-        setRoles(rolesRes.data);
+        activeRoleList = rolesRes.data.filter(r => (r.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+        setRoles(activeRoleList);
       }
     } catch (e) {
       console.warn('Failed to load fresh roles for approve modal:', e);
     }
+    const currentActiveRoleNames = new Set(activeRoleList.map(r => r.name));
     setFormData({
       username: pendingUser.username || '',
       fullName: pendingUser.fullName || '',
@@ -606,7 +627,9 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       employeeCode: pendingUser.employeeCode || '',
       password: '',
       employeeType: 'Full-time',
-      roles: (pendingUser.roles || []).map((r) => (typeof r === 'string' ? r : r.name)),
+      status: 'ACTIVE',
+      isActive: true,
+      roles: (pendingUser.roles || []).map((r) => (typeof r === 'string' ? r : r.name)).filter(rName => currentActiveRoleNames.size === 0 || currentActiveRoleNames.has(rName)),
     });
     setRoleSearchQuery('');
     setShowInlineCreateRole(false);
@@ -650,6 +673,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           email: formData.email,
           phone: formData.phone,
           employeeCode: formData.employeeCode,
+          employeeType: formData.employeeType,
         });
         addToast(`Employee "${formData.fullName || selectedEmployee.username}" approved and activated successfully`, 'success');
         setModalMode(null);
@@ -680,13 +704,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           password: formData.password || undefined,
           roles: rolesToSave,
         });
-        const resetNoted = selectedEmployee.passwordResetRequested && formData.password;
-        addToast(
-          resetNoted
-            ? `Employee "${formData.fullName || selectedEmployee.username}" password updated. Reset request resolved and credentials sent to ${formData.email || selectedEmployee.email}.`
-            : `Employee "${formData.fullName || selectedEmployee.username}" updated`,
-          'success'
-        );
+        addToast(`Employee "${formData.fullName || selectedEmployee.username}" updated`, 'success');
         setModalMode(null);
         loadData();
       } catch (err) {
@@ -705,19 +723,9 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     if (modalMode === 'add') {
       try {
         setSubmitting(true);
-        const rolesToSave = formData.roles && formData.roles.length > 0 ? formData.roles : ['ROLE_STAFF'];
-        const res = await userApi.create({
-          username: formData.username || `draft_${Date.now()}`,
-          fullName: formData.fullName || 'Draft Employee',
-          email: formData.email || `draft_${Date.now()}@example.com`,
-          phone: formData.phone || '',
-          password: formData.password || 'Temporary123!',
-          roles: rolesToSave,
-        });
-        const createdUser = res.data?.data || res.data;
-        if (isDraft && createdUser?.id) {
-          try { await userApi.toggleActive(createdUser.id); } catch {}
-        }
+        const payload = {...formData, roles: formData.roles || []};
+        if (isDraft) await userApi.createDraft(payload);
+        else await userApi.create(payload);
         addToast(isDraft ? 'Employee draft saved' : `Employee "${formData.fullName || formData.username}" created successfully`, 'success');
         setModalMode(null);
         setSelectedEmployee(null);
@@ -741,11 +749,13 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             rolesToSave.push('ROLE_SUPER_ADMIN');
           }
         }
-        await userApi.update(selectedEmployee.id, {
-          fullName: formData.fullName,
-          email: formData.email,
-          phone: formData.phone,
-          password: formData.password || undefined,
+        if (selectedEmployee.approvalStatus === 'DRAFT' || selectedEmployee.status === 'DRAFT') {
+          const payload = {...formData, roles: rolesToSave};
+          if (isDraft) await userApi.saveDraft(selectedEmployee.id, payload);
+          else await userApi.completeDraft(selectedEmployee.id, payload);
+        } else await userApi.update(selectedEmployee.id, {
+          fullName: formData.fullName, email: formData.email, phone: formData.phone,
+          employeeType: formData.employeeType, password: formData.password || undefined,
           roles: rolesToSave,
         });
         addToast(`Employee "${formData.fullName || selectedEmployee.username}" updated`, 'success');
@@ -760,36 +770,36 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     }
   };
 
-  const handleEmployeeStatus = async (employee, target) => {
+  const handleEmployeeStatus = (employee, target) => {
     if (!canEditUser || isSuperAdminUser(employee)) return;
-    try {
-      setSubmitting(true);
-      if (target === 'ACTIVE') {
-        if (employee.approvalStatus === 'PENDING' || employee.status === 'DRAFT') {
-          await userApi.approve(employee.id, { roles: employee.roles || ['ROLE_STAFF'] });
-        } else if (!employee.isActive) {
-          await userApi.toggleActive(employee.id);
+    if (employee.approvalStatus === 'DRAFT' || employee.status === 'DRAFT') { handleOpenEdit(employee); return; }
+    const current = employeeStatus(employee);
+    requestStatusChange({
+      type: 'Employee',
+      number: employee.fullName || employee.username,
+      current,
+      target,
+      onConfirm: async (reason) => {
+        if (target === 'ACTIVE' && (employee.approvalStatus === 'PENDING' || employee.status === 'DRAFT')) {
+          await userApi.approve(employee.id, { roles: employee.roles || ['ROLE_STAFF'], reason });
+        } else {
+          await userApi.changeStatus(employee.id, target, reason);
         }
-      } else if (target === 'INACTIVE' && employee.isActive) {
-        await userApi.toggleActive(employee.id);
-      }
-      setViewingEmployee((prev) =>
-        prev && prev.id === employee.id
-          ? {
-              ...prev,
-              isActive: target === 'ACTIVE',
-              status: target,
-              approvalStatus: target === 'ACTIVE' ? 'APPROVED' : prev.approvalStatus,
-            }
-          : prev
-      );
-      await loadData();
-      addToast(`Employee status updated to ${target.toLowerCase()}`, 'success');
-    } catch (err) {
-      addToast(err.response?.data?.message || err.message || 'Failed to update employee status', 'error');
-    } finally {
-      setSubmitting(false);
-    }
+        setViewingEmployee((prev) =>
+          prev && prev.id === employee.id
+            ? {
+                ...prev,
+                isActive: target === 'ACTIVE',
+                status: target,
+                statusReason: reason,
+                approvalStatus: target === 'ACTIVE' ? 'APPROVED' : prev.approvalStatus,
+              }
+            : prev
+        );
+        await loadData();
+        addToast(`Employee status updated to ${target.toLowerCase()}`, 'success');
+      },
+    });
   };
 
 
@@ -890,24 +900,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
         >
           <UserCheck size={16} /> Pending Approvals
-          {pendingApprovals.length > 0 && (
-            <span
-              style={{
-                backgroundColor: activeTab === 'pending-approvals' ? '#0284c7' : '#f59e0b',
-                color: '#ffffff',
-                fontSize: 'var(--erp-text-caption)',
-                fontWeight: 700,
-                padding: '1px 7px',
-                borderRadius: '9999px',
-                lineHeight: 1.2,
-              }}
-            >
-              {pendingApprovals.length}
-            </span>
-          )}
+        </ErpTab>
+
+        <ErpTab tabId="password-resets" data-active={activeTab === 'password-resets'} aria-pressed={activeTab === 'password-resets'} onClick={() => handleTabChange('password-resets')}>
+          <KeyRound size={16} /> Password Resets
         </ErpTab>
 
       </ErpTabs>
+
+      {activeTab === 'password-resets' && <PasswordResetRequestsView requests={resetRequests} loading={loading} canManage={canEditUser} onRefresh={loadData} />}
 
       {/* Tab 1: Employee List */}
       {activeTab === 'list' && (
@@ -921,43 +922,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             overflow: 'hidden',
           }}
         >
-          {/* Compact Notification for Pending Approvals */}
-          {pendingApprovals.length > 0 && (
-            <div
-              style={{
-                backgroundColor: '#fffbeb',
-                border: '1px solid #fef08a',
-                borderRadius: '8px',
-                padding: '10px 18px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 'var(--erp-text-button)', color: '#854d0e' }}>
-                <span style={{ backgroundColor: '#f59e0b', color: '#ffffff', borderRadius: '9999px', padding: '1px 8px', fontWeight: 700, fontSize: 'var(--erp-text-caption)' }}>
-                  {pendingApprovals.length}
-                </span>
-                <span>You have <strong>{pendingApprovals.length} pending employee registration{pendingApprovals.length > 1 ? 's' : ''}</strong> waiting for role assignment and approval.</span>
-              </div>
-              <button className="erp-button erp-button-primary"
-                type="button"
-                onClick={() => handleTabChange('pending-approvals')}
-                style={{
-                  padding: '6px 14px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                Review & Assign Roles &rarr;
-              </button>
-            </div>
-          )}
-
           {/* Search Bar & Action Buttons (Standardized Supplier Theme) */}
           <div
             className="master-toolbar"
@@ -1131,15 +1095,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           <td className="erp-table-cell">
                             <div>
                               <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                                {emp.fullName || emp.username}
+                                {emp.fullName || emp.username || 'Untitled draft'}
                               </div>
                               <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
-                                @{emp.username}
+                                {emp.username ? `@${emp.username}` : 'Username not entered'}
                               </div>
                             </div>
                           </td>
 
-                          <td className="erp-table-cell" style={{ color: '#334155', fontWeight: 500 }}>
+                          <td className="erp-table-cell" style={{ color: (emp.roles && emp.roles.length > 0) ? '#334155' : '#94a3b8', fontStyle: (emp.roles && emp.roles.length > 0) ? 'normal' : 'italic', fontWeight: (emp.roles && emp.roles.length > 0) ? 500 : 400 }}>
                             {primaryRole}
                           </td>
 
@@ -1168,53 +1132,43 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           <td className="erp-table-cell">
                             <StatusBadge
                               status={status}
-                              title={`Status: ${status}`}
+                              title={`Status: ${status}${canEditUser && status !== 'DRAFT' && !isSuperAdminUser(emp) ? ' · Click to change status' : ''}`}
+                              onClick={canEditUser && status !== 'DRAFT' && !isSuperAdminUser(emp) ? (e) => {
+                                e.stopPropagation();
+                                handleEmployeeStatus(emp, status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
+                              } : undefined}
                             />
                             {emp.passwordResetRequested && (
-                              <div style={{ marginTop: '4px' }}>
-                                <span
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px',
-                                    padding: '2px 6px',
-                                    backgroundColor: '#fffbeb',
-                                    border: '1px solid #fde68a',
-                                    borderRadius: '4px',
-                                    color: '#b45309',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                  }}
-                                  title={emp.passwordResetNotes ? `Reset Requested: ${emp.passwordResetNotes}` : 'Password reset requested by user'}
-                                >
-                                  <KeyRound size={11} /> Reset Requested
-                                </span>
-                              </div>
+                              <span style={{ marginLeft: '6px', display: 'inline-block' }}>
+                                <StatusBadge status="WARNING" label="Reset Requested" title="Password Reset Requested by Employee" />
+                              </span>
                             )}
                           </td>
 
                           <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
-                              <button
-                                className="erp-table-icon-action"
-                                type="button"
-                                title="Edit Employee"
-                                aria-label="Edit Employee"
-                                disabled={!canEditUser || isSuperAdminUser(emp)}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  handleOpenEdit(emp);
-                                }}
-                                style={employeeActionStyle}
-                                onMouseEnter={(event) => {
-                                  event.currentTarget.style.backgroundColor = '#f0f9ff';
-                                }}
-                                onMouseLeave={(event) => {
-                                  event.currentTarget.style.backgroundColor = '#ffffff';
-                                }}
-                              >
-                                <Edit2 size={13} />
-                              </button>
+                              {!isSuperAdminUser(emp) && canEditUser && (
+                                <button
+                                  className="erp-table-icon-action"
+                                  type="button"
+                                  title="Edit Employee"
+                                  aria-label="Edit Employee"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleOpenEdit(emp);
+                                  }}
+                                  style={employeeActionStyle}
+                                  onMouseEnter={(event) => {
+                                    event.currentTarget.style.backgroundColor = '#f0f9ff';
+                                  }}
+                                  onMouseLeave={(event) => {
+                                    event.currentTarget.style.backgroundColor = '#ffffff';
+                                  }}
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+                              )}
+                              {status !== 'DRAFT' && (
                               <button
                                 className="erp-table-icon-action"
                                 type="button"
@@ -1234,6 +1188,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               >
                                 <Printer size={13} />
                               </button>
+                              )}
                               {canEditUser && !isSuperAdminUser(emp) && String(emp.id) !== String(currentUser?.id) && (
                                 <button
                                   className="erp-table-icon-action"
@@ -1263,351 +1218,28 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* Tab: Pending Approvals & Role Assignments                      */}
-      {/* ------------------------------------------------------------- */}
       {activeTab === 'pending-approvals' && (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '14px', overflow: 'hidden' }}>
-          {/* Top Bar: Title, Search, & Toolbar Actions in ONE clean line without description */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              flexShrink: 0,
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.03)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '6px', backgroundColor: '#fef3c7', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <ShieldCheck size={18} />
-              </div>
-              <h3 style={{ margin: 0, fontSize: 'var(--erp-text-nav)', color: '#0f172a', fontWeight: 700 }}>
-                Pending Employee Registrations
-              </h3>
-              <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '1px 8px', borderRadius: '9999px', fontSize: 'var(--erp-text-caption)', fontWeight: 700 }}>
-                {filteredPendingList.length} Pending
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ position: 'relative', width: '240px' }}>
-                <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94a3b8' }} />
-                <input className="erp-field"
-                  type="text"
-                  placeholder="Search pending users..."
-                  value={pendingSearchQuery}
-                  onChange={(e) => setPendingSearchQuery(e.target.value)}
-                  style={{
-                    width: '100%',
-                    height: '34px',
-                    padding: '0 10px 0 30px',
-                    border: '1px solid #cbd5e1',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <ToolbarActions
-                onExportCsv={handleExportPendingCSV}
-                onPrint={handlePrintPendingList}
-                onRefresh={loadData}
-                loading={loading}
-                exportTitle="Export pending approvals to CSV"
-                printTitle="Print Pending Approvals (A4)"
-                refreshTitle="Refresh pending approvals"
-              />
-            </div>
+        <section className="employee-request-page" aria-label="Pending employee approvals">
+          <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search pending registrations..." ariaLabel="Search pending registrations" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={loadData} loading={loading} exportTitle="Export pending approvals to CSV" printTitle="Print pending approvals" refreshTitle="Refresh pending approvals" />
+          <div className="erp-table-frame erp-table-scroll">
+            <table className="erp-table"><thead><tr>{['Staff code','Employee','Email','Phone','Registered','Status','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
+              <tbody>{loading ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? <tr><td colSpan={7}>No pending registrations.</td></tr> : filteredPendingList.map(person => (
+                <tr key={person.id}>
+                  <td className="erp-table-cell erp-table-code"><button type="button" className="employee-record-link" onClick={() => setViewingPendingEmployee(person)}>{staffCode(person)}</button></td>
+                  <td className="erp-table-cell">{person.fullName || person.username}</td><td className="erp-table-cell">{person.email || '—'}</td><td className="erp-table-cell">{person.phone || '—'}</td><td className="erp-table-cell">{formatJoinedDate(person.createdAt)}</td>
+                  <td className="erp-table-cell"><StatusBadge status="PENDING" /></td>
+                  <td className="erp-table-cell erp-table-actions"><div className="erp-row-actions">
+                    <button type="button" className="erp-table-icon-action" title="View registration" aria-label="View registration" onClick={() => setViewingPendingEmployee(person)}><Eye size={13} /></button>
+                    {canEditUser && <><button type="button" className="erp-table-icon-action" title="Assign roles" aria-label="Assign roles" onClick={() => handleOpenApprove(person)}><Edit2 size={15} /></button>
+                    <button type="button" className="erp-table-icon-action" title="Approve registration" aria-label="Approve registration" onClick={() => handleRequestApprove(person)}><Check size={15} /></button>
+                    <button type="button" className="erp-table-icon-action" data-tone="danger" title="Reject registration" aria-label="Reject registration" onClick={() => handleRequestReject(person)}><UserX size={15} /></button></>}
+                    <button type="button" className="erp-table-icon-action" title="Print registration" aria-label="Print registration" onClick={() => handlePrintEmployee(person)}><Printer size={15} /></button>
+                  </div></td>
+                </tr>
+              ))}</tbody>
+            </table>
           </div>
-
-          {/* Pending List or Empty State */}
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {filteredPendingList.length === 0 ? (
-              <div
-                style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
-                  padding: '50px 20px',
-                  textAlign: 'center',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '10px',
-                }}
-              >
-                <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: '#dcfce7', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <CheckCircle size={26} />
-                </div>
-                <h4 style={{ margin: 0, fontSize: 'var(--erp-text-section)', color: '#0f172a', fontWeight: 700 }}>
-                  {pendingSearchQuery ? 'No matching pending registrations' : 'All registrations are up to date!'}
-                </h4>
-                <p style={{ margin: 0, fontSize: 'var(--erp-text-body)', color: '#64748b', maxWidth: '420px' }}>
-                  {pendingSearchQuery
-                    ? 'Try searching by a different name, username, or email.'
-                    : 'There are currently no new employee registrations awaiting approval.'}
-                </p>
-              </div>
-            ) : (
-              filteredPendingList.map((pUser) => (
-                <div
-                  key={pUser.id}
-                  onClick={() => setViewingPendingEmployee(pUser)}
-                  style={{
-                    backgroundColor: '#ffffff',
-                    borderRadius: '12px',
-                    border: '1px solid #e2e8f0',
-                    padding: '16px 20px',
-                    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '20px',
-                    flexWrap: 'wrap',
-                    transition: 'all 0.18s ease',
-                    cursor: 'pointer',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = '#93c5fd';
-                    e.currentTarget.style.boxShadow = '0 6px 16px rgba(2, 132, 199, 0.08)';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = '#e2e8f0';
-                    e.currentTarget.style.boxShadow = '0 1px 3px rgba(15, 23, 42, 0.04)';
-                    e.currentTarget.style.transform = 'none';
-                  }}
-                  title="Click to view registration details"
-                >
-                  {/* Left Section: Staff Profile Avatar & Info Details */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 520px', minWidth: '300px' }}>
-                    {/* Modern Profile Avatar */}
-                    <div
-                      style={{
-                        width: '52px',
-                        height: '52px',
-                        borderRadius: '12px',
-                        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                        color: '#ffffff',
-                        fontWeight: 800,
-                        fontSize: 'var(--erp-text-dialog)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        boxShadow: '0 3px 8px rgba(2, 132, 199, 0.28)',
-                        letterSpacing: '0.02em',
-                      }}
-                    >
-                      {(pUser.fullName || pUser.username || '?').charAt(0).toUpperCase()}
-                    </div>
-
-                    {/* Staff Profile Header & Details */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}>
-                      {/* Name, Handle, Employee Code & Status Badge */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 800, fontSize: 'var(--erp-text-section)', color: '#0f172a' }}>
-                          {pUser.fullName || pUser.username}
-                        </span>
-                        <span style={{ fontSize: 'var(--erp-text-body)', color: '#64748b', fontWeight: 500 }}>
-                          @{pUser.username}
-                        </span>
-                        {pUser.id != null && (
-                          <span
-                            style={{
-                              fontSize: 'var(--erp-text-caption)',
-                              fontWeight: 700,
-                              padding: '2px 7px',
-                              borderRadius: '5px',
-                              backgroundColor: '#f1f5f9',
-                              color: '#334155',
-                              fontFamily: 'monospace',
-                              border: '1px solid #e2e8f0',
-                            }}
-                          >
-                            {staffCode(pUser)}
-                          </span>
-                        )}
-                        <span
-                          style={{
-                            fontSize: 'var(--erp-text-caption)',
-                            fontWeight: 700,
-                            padding: '2px 9px',
-                            borderRadius: '9999px',
-                            backgroundColor: '#fef3c7',
-                            color: '#b45309',
-                            border: '1px solid #fde68a',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <Clock size={11} /> Awaiting Approval
-                        </span>
-                      </div>
-
-                      {/* Staff Contact Details & Registration Info Row */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '16px',
-                          flexWrap: 'wrap',
-                          fontSize: 'var(--erp-text-body)',
-                          color: '#475569',
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                          <Mail size={14} color="#0284c7" />
-                          <strong style={{ color: '#1e293b', fontWeight: 600 }}>{pUser.email || '—'}</strong>
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                          <Phone size={14} color="#0284c7" />
-                          <strong style={{ color: '#1e293b', fontWeight: 600 }}>{pUser.phone || '—'}</strong>
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#64748b' }}>
-                          <Clock size={13} color="#94a3b8" />
-                          <span>Joined {formatJoinedDate(pUser.createdAt)}</span>
-                        </span>
-                        {pUser.roles && pUser.roles.length > 0 && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#64748b' }}>
-                            <Shield size={13} color="#0284c7" />
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <span style={{ color: '#64748b' }}>Assigned:</span>
-                              <span
-                                style={{
-                                  fontWeight: 700,
-                                  color: '#0369a1',
-                                  backgroundColor: '#e0f2fe',
-                                  border: '1px solid #bae6fd',
-                                  borderRadius: '5px',
-                                  padding: '1px 8px',
-                                  fontSize: 'var(--erp-text-caption)',
-                                }}
-                              >
-                                {pUser.roles.map((r) => formatRoleName(typeof r === 'string' ? r : r.name)).join(', ')}
-                              </span>
-                            </span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Section: Action Buttons */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
-                    {/* Quick Approve Button */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRequestApprove(pUser);
-                      }}
-                      disabled={submitting}
-                      style={{
-                        backgroundColor: '#f0fdf4',
-                        color: '#15803d',
-                        fontWeight: 600,
-                        fontSize: 'var(--erp-text-body)',
-                        padding: '8px 14px',
-                        borderRadius: '7px',
-                        border: '1px solid #bbf7d0',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        transition: 'all 0.15s ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = '#dcfce7';
-                        e.currentTarget.style.borderColor = '#86efac';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = '#f0fdf4';
-                        e.currentTarget.style.borderColor = '#bbf7d0';
-                      }}
-                      title="Quick approve employee registration"
-                    >
-                      <Check size={14} />
-                      {pUser.roles && pUser.roles.length > 0
-                        ? `Approve (${formatRoleName(typeof pUser.roles[0] === 'string' ? pUser.roles[0] : pUser.roles[0].name)})`
-                        : 'Quick Approve'}
-                    </button>
-
-                    {/* Review & Assign Roles (Primary) */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenApprove(pUser);
-                      }}
-                      disabled={submitting}
-                      style={{
-                        backgroundColor: '#0284c7',
-                        color: '#ffffff',
-                        fontWeight: 600,
-                        fontSize: 'var(--erp-text-body)',
-                        padding: '8px 16px',
-                        borderRadius: '7px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        transition: 'all 0.15s ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = '#0369a1';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = '#0284c7';
-                      }}
-                    >
-                      <ShieldCheck size={15} />
-                      {pUser.roles && pUser.roles.length > 0 ? 'Change Role & Details' : 'Assign Roles & Approve'}
-                    </button>
-
-                    {/* Reject */}
-                    <button className="erp-button"
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRequestReject(pUser);
-                      }}
-                      disabled={submitting}
-                      style={{
-                        backgroundColor: '#ffffff',
-                        color: '#dc2626',
-                        padding: '8px 12px',
-                        border: '1px solid #fecaca',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        transition: 'all 0.15s ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = '#fef2f2';
-                        e.currentTarget.style.borderColor = '#f87171';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = '#ffffff';
-                        e.currentTarget.style.borderColor = '#fecaca';
-                      }}
-                    >
-                      <UserX size={14} /> Reject
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        </section>
       )}
 
       {/* Tab 2: Employee Roles (Matches Customer Groups structure in Customer Page) */}
@@ -2182,6 +1814,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       )}
 
       {employeeDeletion.deletionDialog}
+      {statusChangeDialog}
     </div>
   );
 }

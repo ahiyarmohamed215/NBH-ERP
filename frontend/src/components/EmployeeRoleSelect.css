@@ -1,0 +1,36 @@
+.employee-editor .employee-role-search .purchase-search-input input {
+  height: 38px;
+  padding: 0 36px;
+  border-radius: 6px;
+  font-weight: 400;
+}
+.purchase-product-search.employee-role-popup {
+  position: fixed;
+  z-index: 1400;
+  min-width: 0;
+}
+.purchase-product-search.employee-role-popup .purchase-product-results {
+  position: static;
+  margin: 0;
+}
+.employee-role-popup .purchase-product-results > button[data-active="true"] {
+  background: #eff6ff;
+}
+.employee-role-popup .purchase-result-name {
+  font-weight: 600;
+}
+.employee-role-popup .purchase-result-product small {
+  color: #64748b;
+  font-size: var(--erp-text-caption);
+  font-weight: 400;
+  line-height: 1.4;
+}
+.employee-role-popup .purchase-product-results > button > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--erp-accent);
+}
+.employee-role-popup .purchase-product-results > button:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}

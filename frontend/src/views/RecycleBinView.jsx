@@ -13,12 +13,14 @@ import {
   FolderTree,
   ShieldCheck,
   Users,
+  Printer,
 } from 'lucide-react';
 import { recycleBinApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
 import FilterSelect from '../components/FilterSelect';
 import RecordDeleteDialog from '../components/RecordDeleteDialog';
 import RecycleBinDetailsModal, { formatRecycleBinDate } from '../components/RecycleBinDetailsModal';
+import { printA4Report } from '../utils/printReport';
 import { useDataSync } from '../hooks/useDataSync';
 import '../components/PurchasingAppearance.css';
 
@@ -105,6 +107,38 @@ export default function RecycleBinView() {
         .toLowerCase()
         .includes(search.toLowerCase())
   );
+
+  const handlePrintDirectory = () => {
+    const escapeText = (value) =>
+      String(value ?? '').replace(/[&<>"']/g, (character) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      }[character]));
+
+    printA4Report({
+      title: 'Recycle Bin Directory',
+      metaItems: [
+        { label: 'Search', value: escapeText(search) || 'All records' },
+        { label: 'Record Type', value: type === 'ALL' ? 'All record types' : (labels[type] || type) },
+      ],
+      columns: [
+        { header: 'Record Type', accessor: 'type', width: '22%' },
+        { header: 'Code', accessor: 'code', width: '20%' },
+        { header: 'Name / Description', accessor: 'name', width: '38%' },
+        { header: 'Deleted On', accessor: 'deletedAt', width: '20%' },
+      ],
+      data: filtered.map((record) => ({
+        type: escapeText(labels[record.type] || record.type),
+        code: escapeText(record.code || '—'),
+        name: escapeText(record.name || '—'),
+        deletedAt: escapeText(formatRecycleBinDate(record.deletedAt)),
+      })),
+      summaryItems: [{ label: 'Total Deleted Records', value: String(filtered.length) }],
+    });
+  };
 
   return (
     <div
@@ -300,6 +334,47 @@ export default function RecycleBinView() {
               <X size={13} /> Reset
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handlePrintDirectory}
+            style={{
+              height: '38px',
+              width: '38px',
+              minWidth: '38px',
+              padding: 0,
+              backgroundColor: '#ffffff',
+              border: '1px solid #cbd5e1',
+              borderRadius: '6px',
+              color: '#334155',
+              fontSize: 'var(--erp-text-body)',
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              boxSizing: 'border-box',
+              boxShadow: 'none',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              transition: 'all 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = '#f8fafc';
+              e.currentTarget.style.borderColor = '#94a3b8';
+              e.currentTarget.style.color = '#0f172a';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = '#ffffff';
+              e.currentTarget.style.borderColor = '#cbd5e1';
+              e.currentTarget.style.color = '#334155';
+            }}
+            title="Print Recycle Bin Directory (A4)"
+            aria-label="Print Recycle Bin Directory (A4)"
+          >
+            <Printer size={15} />
+          </button>
 
           <button
             type="button"

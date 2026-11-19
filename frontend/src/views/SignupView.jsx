@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { authApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
 import NbhLogo from '../components/NbhLogo';
+import './AuthViews.css';
+import PasswordStrength from '../components/PasswordStrength';
 import {
   User,
   Mail,
@@ -11,20 +13,21 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  AlertCircle,
-  Check,
 } from 'lucide-react';
 import {
   validateUsername,
   validateFullName,
   validateEmail,
-  validatePhone,
+  validateSignupPhone,
+  normalizeSignupPhone,
+  signupPhoneInput,
   evaluatePassword,
   validateConfirmPassword,
   validateSignupForm,
 } from '../utils/authValidation';
 
 export default function SignupView({ onSwitchToLogin }) {
+  useEffect(()=>{document.title='Create Account | NBH-ERP';},[]);
   const { addToast } = useToast();
   const [formData, setFormData] = useState({
     username: '',
@@ -47,7 +50,7 @@ export default function SignupView({ onSwitchToLogin }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: name === 'phone' ? signupPhoneInput(value, prev.phone) : value }));
 
     // Real-time clearance of error if valid
     if (errors[name]) {
@@ -73,7 +76,7 @@ export default function SignupView({ onSwitchToLogin }) {
         errorMsg = validateEmail(formData.email);
         break;
       case 'phone':
-        errorMsg = validatePhone(formData.phone);
+        errorMsg = validateSignupPhone(formData.phone);
         break;
       case 'password':
         errorMsg = passwordEvaluation.error;
@@ -109,7 +112,7 @@ export default function SignupView({ onSwitchToLogin }) {
     const validation = validateSignupForm(formData);
     if (!validation.isValid) {
       setErrors(validation.errors);
-      addToast('Please correct the highlighted fields before submitting.', 'error');
+      // Field messages and focus identify what needs attention without a duplicate toast.
       const firstField = Object.keys(validation.errors)[0];
       const element = document.getElementsByName(firstField)?.[0];
       if (element) element.focus();
@@ -121,8 +124,8 @@ export default function SignupView({ onSwitchToLogin }) {
       await authApi.signup({
         username: formData.username.trim(),
         fullName: formData.fullName.trim(),
-        email: formData.email.trim(),
-        phone: formData.phone.trim(),
+        email: formData.email.trim().toLowerCase(),
+        phone: normalizeSignupPhone(formData.phone),
         password: formData.password,
         confirmPassword: formData.confirmPassword,
       });
@@ -130,16 +133,15 @@ export default function SignupView({ onSwitchToLogin }) {
       addToast('Registration submitted for admin approval!', 'success');
     } catch (err) {
       const msg = err.message || 'Signup failed';
-      addToast(msg, 'error');
-
       const lower = msg.toLowerCase();
       const newErrors = {};
+      const fieldErrors = err.fieldErrors || err.response?.data?.errors;
 
       if (lower.includes('email')) {
-        newErrors.email = msg;
+        newErrors.email = /already|exists|in use/.test(lower) ? 'Email already exists. Use another email or sign in.' : msg;
       }
       if (lower.includes('phone')) {
-        newErrors.phone = msg;
+        newErrors.phone = /already|exists|in use/.test(lower) ? 'Phone number already exists. Use another number.' : msg;
       }
       if (lower.includes('username')) {
         newErrors.username = msg;
@@ -148,13 +150,18 @@ export default function SignupView({ onSwitchToLogin }) {
         newErrors.password = msg;
       }
 
-      if (Array.isArray(err.fieldErrors)) {
-        err.fieldErrors.forEach((item) => {
+      if (Array.isArray(fieldErrors) && fieldErrors.length) {
+        Object.keys(newErrors).forEach(key => delete newErrors[key]);
+        fieldErrors.forEach((item) => {
           const parts = String(item).split(':');
           if (parts.length >= 2) {
             const f = parts[0].trim();
             const m = parts.slice(1).join(':').trim();
-            newErrors[f] = m;
+            if (Object.hasOwn(formData, f)) {
+              const duplicate = /already|exists|in use/i.test(m);
+              newErrors[f] = duplicate && f === 'email' ? 'Email already exists. Use another email or sign in.'
+                : duplicate && f === 'phone' ? 'Phone number already exists. Use another number.' : m;
+            }
           }
         });
       }
@@ -164,6 +171,8 @@ export default function SignupView({ onSwitchToLogin }) {
         const firstField = Object.keys(newErrors)[0];
         const element = document.getElementsByName(firstField)?.[0];
         if (element) element.focus();
+      } else {
+        addToast(msg, 'error');
       }
     } finally {
       setLoading(false);
@@ -241,7 +250,7 @@ export default function SignupView({ onSwitchToLogin }) {
   }
 
   return (
-    <div
+    <div className="auth-page auth-signup-page"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -255,7 +264,7 @@ export default function SignupView({ onSwitchToLogin }) {
         className="glass-card"
         style={{
           width: '100%',
-          maxWidth: '520px',
+          maxWidth: '680px',
           padding: '24px 28px',
           backgroundColor: '#ffffff',
           borderRadius: '12px',
@@ -265,7 +274,7 @@ export default function SignupView({ onSwitchToLogin }) {
         {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: '16px' }}>
           <div style={{ display: 'inline-flex', marginBottom: '8px' }}>
-            <NbhLogo size={24} />
+            <NbhLogo size={56} className="auth-brand-logo" />
           </div>
           <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: '0 0 2px 0', fontSize: '18px' }}>
             Create an Account
@@ -277,10 +286,10 @@ export default function SignupView({ onSwitchToLogin }) {
 
         <form onSubmit={handleSubmit} noValidate>
           {/* Row 1: Username & Full Name */}
-          <div
+          <div className="auth-signup-row"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
               gap: '12px',
               marginBottom: '10px',
             }}
@@ -292,19 +301,11 @@ export default function SignupView({ onSwitchToLogin }) {
                   style={{
                     fontSize: '11px',
                     fontWeight: 600,
-                    color: errors.username ? '#dc2626' : '#475569',
+                    color: '#475569',
                   }}
                 >
                   USERNAME *
                 </label>
-                {errors.username && (
-                  <span
-                    style={{ color: '#dc2626', fontSize: '10.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '3px' }}
-                    title={errors.username}
-                  >
-                    <AlertCircle size={11} /> {errors.username}
-                  </span>
-                )}
               </div>
               <div style={{ position: 'relative' }}>
                 <User
@@ -313,7 +314,7 @@ export default function SignupView({ onSwitchToLogin }) {
                     position: 'absolute',
                     left: '10px',
                     top: '10px',
-                    color: errors.username ? '#ef4444' : '#94a3b8',
+                    color: '#94a3b8',
                   }}
                 />
                 <input
@@ -326,18 +327,19 @@ export default function SignupView({ onSwitchToLogin }) {
                     paddingTop: '8px',
                     paddingBottom: '8px',
                     fontSize: '13px',
-                    borderColor: errors.username ? '#ef4444' : undefined,
-                    backgroundColor: errors.username ? '#fef2f2' : undefined,
                   }}
                   placeholder="e.g. john_perera"
+                  maxLength={50}
                   value={formData.username}
                   onChange={handleChange}
                   onBlur={() => handleBlur('username')}
                   autoComplete="username"
                   aria-invalid={Boolean(errors.username)}
+                  aria-describedby={errors.username ? "signup-username-error" : undefined}
                   required
                 />
               </div>
+              {errors.username && <p id="signup-username-error" className="auth-field-message" role="alert">{errors.username}</p>}
             </div>
 
             <div>
@@ -347,19 +349,11 @@ export default function SignupView({ onSwitchToLogin }) {
                   style={{
                     fontSize: '11px',
                     fontWeight: 600,
-                    color: errors.fullName ? '#dc2626' : '#475569',
+                    color: '#475569',
                   }}
                 >
                   FULL NAME *
                 </label>
-                {errors.fullName && (
-                  <span
-                    style={{ color: '#dc2626', fontSize: '10.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '3px' }}
-                    title={errors.fullName}
-                  >
-                    <AlertCircle size={11} /> {errors.fullName}
-                  </span>
-                )}
               </div>
               <input
                 id="signup-fullName"
@@ -370,25 +364,26 @@ export default function SignupView({ onSwitchToLogin }) {
                   paddingTop: '8px',
                   paddingBottom: '8px',
                   fontSize: '13px',
-                  borderColor: errors.fullName ? '#ef4444' : undefined,
-                  backgroundColor: errors.fullName ? '#fef2f2' : undefined,
                 }}
                 placeholder="e.g. John Perera"
+                maxLength={100}
                 value={formData.fullName}
                 onChange={handleChange}
                 onBlur={() => handleBlur('fullName')}
                 autoComplete="name"
                 aria-invalid={Boolean(errors.fullName)}
+                aria-describedby={errors.fullName ? "signup-fullName-error" : undefined}
                 required
               />
+              {errors.fullName && <p id="signup-fullName-error" className="auth-field-message" role="alert">{errors.fullName}</p>}
             </div>
           </div>
 
           {/* Row 2: Email & Phone Number */}
-          <div
+          <div className="auth-signup-row"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
               gap: '12px',
               marginBottom: '10px',
             }}
@@ -400,19 +395,11 @@ export default function SignupView({ onSwitchToLogin }) {
                   style={{
                     fontSize: '11px',
                     fontWeight: 600,
-                    color: errors.email ? '#dc2626' : '#475569',
+                    color: '#475569',
                   }}
                 >
                   EMAIL ADDRESS *
                 </label>
-                {errors.email && (
-                  <span
-                    style={{ color: '#dc2626', fontSize: '10.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '3px' }}
-                    title={errors.email}
-                  >
-                    <AlertCircle size={11} /> {errors.email}
-                  </span>
-                )}
               </div>
               <div style={{ position: 'relative' }}>
                 <Mail
@@ -421,7 +408,7 @@ export default function SignupView({ onSwitchToLogin }) {
                     position: 'absolute',
                     left: '10px',
                     top: '10px',
-                    color: errors.email ? '#ef4444' : '#94a3b8',
+                    color: '#94a3b8',
                   }}
                 />
                 <input
@@ -434,18 +421,19 @@ export default function SignupView({ onSwitchToLogin }) {
                     paddingTop: '8px',
                     paddingBottom: '8px',
                     fontSize: '13px',
-                    borderColor: errors.email ? '#ef4444' : undefined,
-                    backgroundColor: errors.email ? '#fef2f2' : undefined,
                   }}
                   placeholder="john@example.com"
+                  maxLength={100}
                   value={formData.email}
                   onChange={handleChange}
                   onBlur={() => handleBlur('email')}
                   autoComplete="email"
                   aria-invalid={Boolean(errors.email)}
+                  aria-describedby={errors.email ? "signup-email-error" : undefined}
                   required
                 />
               </div>
+              {errors.email && <p id="signup-email-error" className="auth-field-message" role="alert">{errors.email}</p>}
             </div>
 
             <div>
@@ -455,60 +443,58 @@ export default function SignupView({ onSwitchToLogin }) {
                   style={{
                     fontSize: '11px',
                     fontWeight: 600,
-                    color: errors.phone ? '#dc2626' : '#475569',
+                    color: '#475569',
                   }}
                 >
                   PHONE NUMBER *
                 </label>
-                {errors.phone && (
-                  <span
-                    style={{ color: '#dc2626', fontSize: '10.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '3px' }}
-                    title={errors.phone}
-                  >
-                    <AlertCircle size={11} /> {errors.phone}
-                  </span>
-                )}
               </div>
               <div style={{ position: 'relative' }}>
-                <Phone
-                  size={15}
-                  style={{
-                    position: 'absolute',
-                    left: '10px',
-                    top: '10px',
-                    color: errors.phone ? '#ef4444' : '#94a3b8',
-                  }}
-                />
+                <span className="auth-phone-prefix" aria-hidden="true"><Phone size={15} /><span>+94</span></span>
                 <input
                   id="signup-phone"
                   type="tel"
                   name="phone"
                   className="input-glass erp-field"
                   style={{
-                    paddingLeft: '32px',
+                    paddingLeft: '88px',
                     paddingTop: '8px',
                     paddingBottom: '8px',
                     fontSize: '13px',
-                    borderColor: errors.phone ? '#ef4444' : undefined,
-                    backgroundColor: errors.phone ? '#fef2f2' : undefined,
                   }}
-                  placeholder="+94 77 123 4567"
+                  placeholder="771234567"
+                  aria-label="Phone number, nine digits after Sri Lanka country code +94"
+                  inputMode="numeric"
+                  pattern="[0-9]{9}"
+                  maxLength={9}
                   value={formData.phone}
                   onChange={handleChange}
+                  onPaste={(event) => {
+                    event.preventDefault();
+                    const pasted = signupPhoneInput(event.clipboardData.getData('text'));
+                    if (pasted) {
+                      setFormData(previous => ({...previous, phone: pasted}));
+                      setErrors(previous => {const next = {...previous}; delete next.phone; return next;});
+                    } else {
+                      setErrors(previous => ({...previous, phone: 'Enter up to 9 digits after +94. Check the number and try again.'}));
+                    }
+                  }}
                   onBlur={() => handleBlur('phone')}
-                  autoComplete="tel"
+                  autoComplete="tel-national"
                   aria-invalid={Boolean(errors.phone)}
+                  aria-describedby={errors.phone ? "signup-phone-error" : undefined}
                   required
                 />
               </div>
+              {errors.phone && <p id="signup-phone-error" className="auth-field-message" role="alert">{errors.phone}</p>}
             </div>
           </div>
 
           {/* Row 3: Password & Confirm Password */}
-          <div
+          <div className="auth-signup-row"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
               gap: '12px',
               marginBottom: '10px',
             }}
@@ -520,19 +506,11 @@ export default function SignupView({ onSwitchToLogin }) {
                   style={{
                     fontSize: '11px',
                     fontWeight: 600,
-                    color: errors.password ? '#dc2626' : '#475569',
+                    color: '#475569',
                   }}
                 >
                   PASSWORD *
                 </label>
-                {errors.password && (
-                  <span
-                    style={{ color: '#dc2626', fontSize: '10.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '3px' }}
-                    title={errors.password}
-                  >
-                    <AlertCircle size={11} /> {errors.password}
-                  </span>
-                )}
               </div>
               <div style={{ position: 'relative' }}>
                 <Lock
@@ -541,7 +519,7 @@ export default function SignupView({ onSwitchToLogin }) {
                     position: 'absolute',
                     left: '10px',
                     top: '10px',
-                    color: errors.password ? '#ef4444' : '#94a3b8',
+                    color: '#94a3b8',
                   }}
                 />
                 <input
@@ -555,8 +533,6 @@ export default function SignupView({ onSwitchToLogin }) {
                     paddingTop: '8px',
                     paddingBottom: '8px',
                     fontSize: '13px',
-                    borderColor: errors.password ? '#ef4444' : undefined,
-                    backgroundColor: errors.password ? '#fef2f2' : undefined,
                   }}
                   placeholder="Min 8 chars, mixed case & symbol"
                   value={formData.password}
@@ -564,6 +540,7 @@ export default function SignupView({ onSwitchToLogin }) {
                   onBlur={() => handleBlur('password')}
                   autoComplete="new-password"
                   aria-invalid={Boolean(errors.password)}
+                  aria-describedby={errors.password ? "signup-password-error" : undefined}
                   required
                 />
                 <button
@@ -587,6 +564,7 @@ export default function SignupView({ onSwitchToLogin }) {
                   {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
+              {errors.password && <p id="signup-password-error" className="auth-field-message" role="alert">{errors.password}</p>}
             </div>
 
             <div>
@@ -596,19 +574,11 @@ export default function SignupView({ onSwitchToLogin }) {
                   style={{
                     fontSize: '11px',
                     fontWeight: 600,
-                    color: errors.confirmPassword ? '#dc2626' : '#475569',
+                    color: '#475569',
                   }}
                 >
                   CONFIRM PASSWORD *
                 </label>
-                {errors.confirmPassword && (
-                  <span
-                    style={{ color: '#dc2626', fontSize: '10.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '3px' }}
-                    title={errors.confirmPassword}
-                  >
-                    <AlertCircle size={11} /> {errors.confirmPassword}
-                  </span>
-                )}
               </div>
               <div style={{ position: 'relative' }}>
                 <Lock
@@ -617,7 +587,7 @@ export default function SignupView({ onSwitchToLogin }) {
                     position: 'absolute',
                     left: '10px',
                     top: '10px',
-                    color: errors.confirmPassword ? '#ef4444' : '#94a3b8',
+                    color: '#94a3b8',
                   }}
                 />
                 <input
@@ -631,8 +601,6 @@ export default function SignupView({ onSwitchToLogin }) {
                     paddingTop: '8px',
                     paddingBottom: '8px',
                     fontSize: '13px',
-                    borderColor: errors.confirmPassword ? '#ef4444' : undefined,
-                    backgroundColor: errors.confirmPassword ? '#fef2f2' : undefined,
                   }}
                   placeholder="Re-type password"
                   value={formData.confirmPassword}
@@ -640,6 +608,7 @@ export default function SignupView({ onSwitchToLogin }) {
                   onBlur={() => handleBlur('confirmPassword')}
                   autoComplete="new-password"
                   aria-invalid={Boolean(errors.confirmPassword)}
+                  aria-describedby={errors.confirmPassword ? "signup-confirmPassword-error" : undefined}
                   required
                 />
                 <button
@@ -663,171 +632,11 @@ export default function SignupView({ onSwitchToLogin }) {
                   {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
+              {errors.confirmPassword && <p id="signup-confirmPassword-error" className="auth-field-message" role="alert">{errors.confirmPassword}</p>}
             </div>
           </div>
 
-          {/* Compact Password Evaluation Strip (Only when password entered) */}
-          {formData.password && (
-            <div
-              style={{
-                backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: '6px',
-                padding: '8px 10px',
-                marginBottom: '12px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '5px',
-                }}
-              >
-                <span style={{ fontSize: '10.5px', fontWeight: 600, color: '#475569' }}>
-                  Password Strength:
-                </span>
-                <span
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 700,
-                    color: passwordEvaluation.color,
-                  }}
-                >
-                  {passwordEvaluation.label}
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
-                  gap: '3px',
-                  marginBottom: '6px',
-                }}
-              >
-                {[1, 2, 3, 4].map((step) => (
-                  <div
-                    key={step}
-                    style={{
-                      height: '3px',
-                      borderRadius: '2px',
-                      backgroundColor:
-                        step <= passwordEvaluation.score
-                          ? passwordEvaluation.color
-                          : '#e2e8f0',
-                      transition: 'background-color 0.2s ease',
-                    }}
-                  />
-                ))}
-              </div>
-
-              {/* Compact criteria chips */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '3px 8px',
-                  fontSize: '10.5px',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color: passwordEvaluation.criteria.minLength ? '#16a34a' : '#64748b',
-                  }}
-                >
-                  {passwordEvaluation.criteria.minLength ? <Check size={11} /> : <span>•</span>}
-                  8+ characters
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color:
-                      passwordEvaluation.criteria.hasUpper && passwordEvaluation.criteria.hasLower
-                        ? '#16a34a'
-                        : '#64748b',
-                  }}
-                >
-                  {passwordEvaluation.criteria.hasUpper && passwordEvaluation.criteria.hasLower ? (
-                    <Check size={11} />
-                  ) : (
-                    <span>•</span>
-                  )}
-                  Upper & lower
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color: passwordEvaluation.criteria.hasDigit ? '#16a34a' : '#64748b',
-                  }}
-                >
-                  {passwordEvaluation.criteria.hasDigit ? <Check size={11} /> : <span>•</span>}
-                  Number (0–9)
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color: passwordEvaluation.criteria.hasSpecial ? '#16a34a' : '#64748b',
-                  }}
-                >
-                  {passwordEvaluation.criteria.hasSpecial ? <Check size={11} /> : <span>•</span>}
-                  Special symbol
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color:
-                      passwordEvaluation.criteria.noUsername &&
-                      passwordEvaluation.criteria.noEmail &&
-                      passwordEvaluation.criteria.noBreach
-                        ? '#16a34a'
-                        : '#64748b',
-                  }}
-                >
-                  {passwordEvaluation.criteria.noUsername &&
-                  passwordEvaluation.criteria.noEmail &&
-                  passwordEvaluation.criteria.noBreach ? (
-                    <Check size={11} />
-                  ) : (
-                    <span>•</span>
-                  )}
-                  Unique & safe
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color:
-                      formData.confirmPassword &&
-                      formData.password === formData.confirmPassword
-                        ? '#16a34a'
-                        : '#64748b',
-                  }}
-                >
-                  {formData.confirmPassword && formData.password === formData.confirmPassword ? (
-                    <Check size={11} />
-                  ) : (
-                    <span>•</span>
-                  )}
-                  Passwords match
-                </div>
-              </div>
-            </div>
-          )}
+          <PasswordStrength evaluation={passwordEvaluation} password={formData.password} confirmPassword={formData.confirmPassword}/>
 
           <div style={{ marginTop: '12px' }}>
             <button
