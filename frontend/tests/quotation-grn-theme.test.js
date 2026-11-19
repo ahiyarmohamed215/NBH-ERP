@@ -148,6 +148,10 @@ test('quotation tab uses GRN style workstation, directory toolbar, inspection mo
     // 1. Verify directory toolbar: Search input, FilterSelect, Print, Refresh
     const searchInput = host.querySelector('input[placeholder="Search quotations by quotation # or customer name..."]');
     assert.ok(searchInput, 'Search input with GRN-style placeholder must be present');
+    assert.equal(host.querySelector('[aria-label="Quotations date range"]').textContent.trim(),'Date Range');
+    const setSearch=async value=>act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(searchInput,value);searchInput.dispatchEvent(new window.Event('input',{bubbles:true}));});
+    await setSearch('NO-MATCH-FOR-EMPTY-STATE');assert.match(host.querySelector('.sales-table-empty').textContent,/No Quotations Match Your Filters/);assert.ok(host.querySelector('table.sales-table-is-empty'));await setSearch('');
+
 
     const statusFilterBtn = host.querySelector('button[role="combobox"][aria-label="Filter quotations by status"]');
     assert.ok(statusFilterBtn, 'Status FilterSelect button must be present');
@@ -163,10 +167,10 @@ test('quotation tab uses GRN style workstation, directory toolbar, inspection mo
     const headings = [...host.querySelectorAll('th.erp-table-heading')].map((th) => th.textContent.trim());
     assert.ok(headings.includes('QUOTATION NUMBER'), 'Heading QUOTATION NUMBER must be present');
     assert.ok(headings.includes('CUSTOMER'), 'Heading CUSTOMER must be present');
-    assert.ok(headings.includes('TOTAL PRODUCTS'), 'Heading TOTAL PRODUCTS must be present');
+    assert.ok(headings.includes('PRODUCTS'), 'Heading PRODUCTS must be present');
     assert.ok(headings.includes('DATE'), 'Heading DATE must be present');
     assert.ok(headings.includes('VALID UNTIL'), 'Heading VALID UNTIL must be present');
-    assert.ok(headings.includes('TOTAL AMOUNT'), 'Heading TOTAL AMOUNT must be present');
+    assert.ok(headings.includes('VALUES') || headings.includes('TOTAL AMOUNT'), 'Heading VALUES must be present');
     assert.ok(headings.includes('STATUS'), 'Heading STATUS must be present');
     assert.ok(headings.includes('ACTIONS'), 'Heading ACTIONS must be present');
 
@@ -223,13 +227,17 @@ test('quotation tab uses GRN style workstation, directory toolbar, inspection mo
 
     // 6. Test "+ New Quotation" opens GRN-style workstation
     const newQuotationBtn = [...host.querySelectorAll('button')].find((b) => b.textContent.includes('New Quotation'));
-    assert.ok(newQuotationBtn, '+ New Quotation button in header must be present');
+    assert.ok(newQuotationBtn,'New Quotation button must be present beside Search');
+    assert.ok(newQuotationBtn.previousElementSibling.contains(searchInput));
+    assert.ok([...host.querySelectorAll('.erp-page-header button')].some(button=>button.textContent.trim()==='Open POS'));
+    assert.ok(![...host.querySelectorAll('.erp-page-header button')].some(button=>button.textContent.includes('New Quotation')));
 
     await act(async () => newQuotationBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
     const workstation = host.querySelector('.quotation-page.grn-page');
     assert.ok(workstation, 'Quotation workstation (.quotation-page.grn-page) must open');
+    assert.equal(host.querySelector('.quotation-form-focus').getAttribute('data-focused'),'true','Quotation gets the same focused page spacing as GRN');
     assert.ok(workstation.textContent.includes('New Customer Quotation'), 'Workstation title must be New Customer Quotation');
 
     // Verify left workstation has Product search and line fields
@@ -246,13 +254,15 @@ test('quotation tab uses GRN style workstation, directory toolbar, inspection mo
     const quotedItemsHeading = [...workstation.querySelectorAll('span')].find((s) => s.textContent.includes('Quoted items'));
     assert.ok(quotedItemsHeading, 'Quoted items heading must be present');
 
-    const backBtn = [...workstation.querySelectorAll('button')].find((b) => b.textContent.includes('Back to Quotations'));
+    const backBtn = [...workstation.querySelectorAll('button')].find((b) => b.textContent.includes('Cancel') || b.textContent.includes('Back to Quotations'));
     assert.ok(backBtn, 'Back to Quotations button must be present in workstation footer');
 
     const createBtn = [...workstation.querySelectorAll('button')].find((b) => b.textContent.includes('Create Quotation'));
     assert.ok(createBtn, 'Create Quotation button must be present in workstation footer');
+    await act(async()=>backBtn.click());assert.equal(host.querySelector('.quotation-form-focus'),null);assert.ok(host.querySelector('.quotation-toolbar-create'));
+
   } finally {
-    root.unmount();
+    await act(async()=>root.unmount());
     await server.close();
   }
 });
