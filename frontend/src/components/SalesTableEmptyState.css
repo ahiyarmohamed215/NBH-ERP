@@ -1,0 +1,10 @@
+.erp-table.erp-table.sales-table-is-empty{height:100%}
+.erp-table.sales-table-is-empty>thead,.erp-table.sales-table-is-empty>thead>tr{height:44px}
+.erp-table.erp-table>tbody>.sales-table-empty-row{cursor:default}
+.erp-table.erp-table>tbody>.sales-table-empty-row>.sales-table-empty-cell{height:180px;padding:28px 20px!important;vertical-align:middle!important;text-align:center!important;white-space:normal}
+.erp-table.erp-table>tbody>.sales-table-empty-row:hover>td{background:#fff!important}
+.sales-table-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;max-width:400px;margin:auto;color:#64748b;text-align:center}
+.sales-table-empty-symbol{display:flex;align-items:center;justify-content:center;width:42px;height:42px;margin-bottom:3px;border:1px solid #e0edf8;border-radius:9px;background:#f5f9ff;color:#7b9db7}
+.sales-table-empty>strong{font-size:var(--erp-text-body);font-weight:500;color:#475569;line-height:1.5}
+.sales-table-empty>p{margin:0;color:#64748b;font-size:var(--erp-text-caption);line-height:1.6}
+
