@@ -37,7 +37,6 @@ public class CreateSalesReturnRequest {
     @AllArgsConstructor
     public static class CreateSalesReturnItemRequest {
 
-        @NotNull
         private Long invoiceItemId;
 
         @NotNull(message = "Product ID is required")
@@ -50,6 +49,10 @@ public class CreateSalesReturnRequest {
         @NotNull(message = "Unit price is required")
         private BigDecimal unitPrice;
 
-        private String conditionType = "RESTOCKABLE"; // RESTOCKABLE, DAMAGED
+        private String conditionType = "RESTOCKABLE"; // RESTOCKABLE, DAMAGED, REJECTED
+        @jakarta.validation.constraints.Size(max=200)
+        private String reason;
+        public CreateSalesReturnItemRequest(Long invoiceItemId,Long productId,BigDecimal quantity,BigDecimal unitPrice,String conditionType){this.invoiceItemId=invoiceItemId;this.productId=productId;this.quantity=quantity;this.unitPrice=unitPrice;this.conditionType=conditionType;}
+
     }
 }

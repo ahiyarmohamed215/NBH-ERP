@@ -38,7 +38,10 @@ public class SalesReturnItem {
 
     @Column(name = "condition_type", nullable = false, length = 30)
     @Builder.Default
-    private String conditionType = "RESTOCKABLE"; // RESTOCKABLE, DAMAGED
+    private String conditionType = "RESTOCKABLE"; // RESTOCKABLE, DAMAGED, REJECTED
+
+    @Column(length=200)
+    private String reason;
 
     @Column(name = "total_amount", nullable = false)
     private BigDecimal totalAmount;

@@ -28,12 +28,24 @@ public class SalesReturn extends BaseEntity {
     @Column(name = "return_number", nullable = false, unique = true, length = 50)
     private String returnNumber;
 
+    @Column(name="batch_reference",length=36)
+    private String batchReference;
+    @Column(name="submission_reference",length=36)
+    private String submissionReference;
+    @Column(name="delivery_id") private Long deliveryId;
+    @Column(name="carry_forward_credit", nullable=false) @Builder.Default
+    private boolean carryForwardCredit = false;
+    @Column(name="retained_payment_credit", nullable=false) @Builder.Default
+    private BigDecimal retainedPaymentCredit = BigDecimal.ZERO;
+    @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="rejected_delivery_id")
+    private com.nbh.erp.delivery.entity.Delivery rejectedDelivery;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "invoice_id", nullable = false)
+    @JoinColumn(name = "invoice_id")
     private Invoice invoice;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "warehouse_id", nullable = false)
+    @JoinColumn(name = "warehouse_id")
     private Warehouse warehouse;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -42,7 +54,7 @@ public class SalesReturn extends BaseEntity {
 
     @Column(nullable = false, length = 30)
     @Builder.Default
-    private String status = "COMPLETED"; // DRAFT, COMPLETED, REJECTED
+    private String status = "GOOD_RETURN"; // DRAFT, GOOD_RETURN, APPROVED, DAMAGED, REJECTED, CANCELLED, DEDUCTED_FROM_INVOICE; credit application is derived from allocations
 
     @Column(name = "return_type", nullable = false, length = 30)
     @Builder.Default
