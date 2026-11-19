@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React, {act} from 'react';
@@ -37,7 +38,7 @@ test('supplier delete, restore and permanent deletion work without deleting link
     assert.ok(host.querySelector('[aria-label="Delete supplier"]'));
     await act(async () => button('Back').click()); assert.equal(deletes,0);
     await act(async () => host.querySelector('[aria-label="Delete Supplier"]').click());
-    await act(async () => button('Move to recycle bin').click());
+    await fillDeletionReason(window);await act(async () => button('Move to recycle bin').click());
     assert.equal(deletes,1); assert.equal(host.querySelector('[aria-label="Delete Supplier"]'),null);
     await renderBin();
     assert.ok(host.querySelector('tbody').textContent.includes('Lanka Trading (deleted from the system)'));
@@ -48,11 +49,11 @@ test('supplier delete, restore and permanent deletion work without deleting link
     assert.ok(host.textContent.includes('Recycle bin is empty.'));
     await renderMasters();assert.ok(host.querySelector('tbody').textContent.includes('Lanka Trading'));
     await act(async () => host.querySelector('[aria-label="Delete Supplier"]').click());
-    await act(async () => button('Move to recycle bin').click());
+    await fillDeletionReason(window);await act(async () => button('Move to recycle bin').click());
     await renderBin();
     await act(async () => host.querySelector('[aria-label="Permanently delete SUPPLIER SUPP-0001"]').click());
     assert.equal(purged,false);assert.ok(host.querySelector('[role="dialog"]').textContent.includes('cannot be restored'));
-    await act(async () => button('Delete permanently').click());
+    await fillDeletionReason(window);await act(async () => button('Delete permanently').click());
     assert.equal(purged,true);assert.ok(host.textContent.includes('Recycle bin is empty.'));
     assert.equal(host.querySelector('[role="dialog"]'),null);
   } finally {

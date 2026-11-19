@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { Lock, User, ArrowRight, Clock, X, Eye, EyeOff, CheckCircle, AlertCircle } from 'lucide-react';
+import { Lock, User, ArrowRight, Clock, X, Eye, EyeOff, CheckCircle, Info } from 'lucide-react';
 import NbhLogo from '../components/NbhLogo';
+import './AuthViews.css';
+import '../components/PurchaseInspectionModal.css';
 import { authApi } from '../api/apiClient';
+import {validateEmail, validateUsername} from '../utils/identityValidation';
 
 export default function LoginView({ onSwitchToSignup }) {
   const { login } = useAuth();
@@ -35,26 +38,30 @@ export default function LoginView({ onSwitchToSignup }) {
     }
   }, [sessionExpiredNotice]);
 
-  // Forgot password popup modal state
-  const [showForgotModal, setShowForgotModal] = useState(false);
+  // Password recovery page state
+  const [showForgotPage, setShowForgotPage] = useState(false);
   const [forgotInput, setForgotInput] = useState('');
   const [forgotReason, setForgotReason] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotSuccessMessage, setForgotSuccessMessage] = useState('');
   const [forgotErrorMessage, setForgotErrorMessage] = useState('');
+  useEffect(()=>{document.title=`${showForgotPage?'Password Reset':'Sign In'} | NBH-ERP`;},[showForgotPage]);
 
-  const handleOpenForgotModal = () => {
+  const handleOpenForgotPage = () => {
     setForgotInput(username.trim());
     setForgotReason('');
     setForgotSuccessMessage('');
     setForgotErrorMessage('');
-    setShowForgotModal(true);
+    setShowForgotPage(true);
   };
 
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
-    if (!forgotInput.trim()) {
-      setForgotErrorMessage('Please enter your username or registered email address.');
+    const identifier = forgotInput.trim();
+    const inputError = !identifier ? 'Enter your registered username or email address.'
+      : identifier.includes('@') ? validateEmail(identifier) : validateUsername(identifier);
+    if (inputError) {
+      setForgotErrorMessage(inputError);
       return;
     }
     setForgotLoading(true);
@@ -69,7 +76,10 @@ export default function LoginView({ onSwitchToSignup }) {
         'Password reset request submitted. An administrator has been notified to reset your password and send it to your registered email.'
       );
     } catch (err) {
-      setForgotErrorMessage(err.friendlyMessage || err.message || 'Unable to submit reset request. Please check your username/email.');
+      const message = err.friendlyMessage || err.message || '';
+      setForgotErrorMessage(/no registered account found/i.test(message)
+        ? 'Check your registered username or email and try again. If you have forgotten both, contact your administrator.'
+        : message || 'Unable to submit your request. Please try again or contact your administrator.');
     } finally {
       setForgotLoading(false);
     }
@@ -99,7 +109,7 @@ export default function LoginView({ onSwitchToSignup }) {
       if (err.response?.status === 429) {
         addToast('Too many sign-in attempts. Please wait a minute and try again.', 'error');
       } else if (err.response?.status === 401) {
-        setPasswordError('Invalid username or password. Please try again or contact your administrator.');
+        setPasswordError('Username or password is incorrect. Please try again.');
       } else {
         addToast('Unable to sign in right now. Please try again later.', 'error');
       }
@@ -109,7 +119,7 @@ export default function LoginView({ onSwitchToSignup }) {
   };
 
   return (
-    <div style={{
+    <div className="auth-page" style={{
       minHeight: '100vh',
       display: 'flex',
       alignItems: 'center',
@@ -117,7 +127,7 @@ export default function LoginView({ onSwitchToSignup }) {
       backgroundColor: '#f8fafc',
       padding: '24px',
     }}>
-      <div
+      {!showForgotPage && <div
         className="glass-card"
         style={{
           width: '100%',
@@ -130,7 +140,7 @@ export default function LoginView({ onSwitchToSignup }) {
       >
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
           <div style={{ display: 'inline-flex', marginBottom: '12px' }}>
-            <NbhLogo size={26} />
+            <NbhLogo size={56} className="auth-brand-logo" />
           </div>
           <p style={{ color: '#64748b', fontSize: 'var(--erp-text-button)', margin: 0 }}>
             Sign in to your enterprise account
@@ -178,7 +188,7 @@ export default function LoginView({ onSwitchToSignup }) {
 
         {/* Inactivity / token expired notice (Only shown on genuine session expiry) */}
         {sessionExpiredNotice && (
-          <div
+          <div role="status"
             style={{
               display: 'flex',
               alignItems: 'flex-start',
@@ -195,8 +205,7 @@ export default function LoginView({ onSwitchToSignup }) {
           >
             <Clock size={18} style={{ flexShrink: 0, color: '#d97706', marginTop: '1px' }} />
             <div style={{ flex: 1 }}>
-              <strong style={{ display: 'block', color: '#78350f', marginBottom: '2px' }}>Session Expired</strong>
-              {sessionExpiredNotice}
+              Your session has expired. Please sign in again.
             </div>
             <button
               type="button"
@@ -228,16 +237,11 @@ export default function LoginView({ onSwitchToSignup }) {
                   display: 'block',
                   fontSize: 'var(--erp-text-small)',
                   fontWeight: 600,
-                  color: usernameError ? '#dc2626' : '#475569',
+                  color: '#475569',
                 }}
               >
                 USERNAME OR EMAIL
               </label>
-              {usernameError && (
-                <span style={{ color: '#dc2626', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '3px' }}>
-                  <AlertCircle size={12} /> {usernameError}
-                </span>
-              )}
             </div>
             <div style={{ position: 'relative' }}>
               <User
@@ -246,7 +250,7 @@ export default function LoginView({ onSwitchToSignup }) {
                   position: 'absolute',
                   left: '10px',
                   top: '11px',
-                  color: usernameError ? '#ef4444' : '#94a3b8',
+                  color: '#94a3b8',
                 }}
               />
               <input
@@ -255,8 +259,6 @@ export default function LoginView({ onSwitchToSignup }) {
                 className="input-glass erp-field"
                 style={{
                   paddingLeft: '34px',
-                  borderColor: usernameError ? '#ef4444' : undefined,
-                  backgroundColor: usernameError ? '#fef2f2' : undefined,
                 }}
                 placeholder="Enter your username or email"
                 value={username}
@@ -266,9 +268,11 @@ export default function LoginView({ onSwitchToSignup }) {
                 }}
                 autoComplete="username"
                 aria-invalid={Boolean(usernameError)}
+                aria-describedby={usernameError ? "login-username-error" : undefined}
                 required
               />
             </div>
+            {usernameError && <p id="login-username-error" className="auth-field-message" role="alert">{usernameError}</p>}
           </div>
 
           {/* PASSWORD */}
@@ -280,20 +284,15 @@ export default function LoginView({ onSwitchToSignup }) {
                   display: 'block',
                   fontSize: 'var(--erp-text-small)',
                   fontWeight: 600,
-                  color: passwordError ? '#dc2626' : '#475569',
+                  color: '#475569',
                 }}
               >
                 PASSWORD
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {passwordError && (
-                  <span style={{ color: '#dc2626', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '3px' }}>
-                    <AlertCircle size={12} /> {passwordError}
-                  </span>
-                )}
                 <button
                   type="button"
-                  onClick={handleOpenForgotModal}
+                  onClick={handleOpenForgotPage}
                   style={{
                     background: 'none',
                     border: 'none',
@@ -318,7 +317,7 @@ export default function LoginView({ onSwitchToSignup }) {
                   position: 'absolute',
                   left: '10px',
                   top: '11px',
-                  color: passwordError ? '#ef4444' : '#94a3b8',
+                  color: '#94a3b8',
                 }}
               />
               <input
@@ -328,8 +327,6 @@ export default function LoginView({ onSwitchToSignup }) {
                 style={{
                   paddingLeft: '34px',
                   paddingRight: '36px',
-                  borderColor: passwordError ? '#ef4444' : undefined,
-                  backgroundColor: passwordError ? '#fef2f2' : undefined,
                 }}
                 placeholder="Enter your password"
                 value={password}
@@ -339,6 +336,7 @@ export default function LoginView({ onSwitchToSignup }) {
                 }}
                 autoComplete="current-password"
                 aria-invalid={Boolean(passwordError)}
+                aria-describedby={passwordError ? "login-password-error" : undefined}
                 required
               />
               <button
@@ -362,6 +360,7 @@ export default function LoginView({ onSwitchToSignup }) {
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            {passwordError && <p id="login-password-error" className="auth-field-message" role="alert">{passwordError}</p>}
           </div>
 
           <button
@@ -402,68 +401,34 @@ export default function LoginView({ onSwitchToSignup }) {
             Register for an account
           </button>
         </div>
-      </div>
+      </div>}
 
-      {/* Forgot Password Request to Admin Popup */}
-      {showForgotModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="forgot-password-title"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.45)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            zIndex: 1000,
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !forgotLoading) setShowForgotModal(false);
-          }}
-        >
+      {/* Password recovery page */}
+      {showForgotPage && (
+        <main className="auth-recovery-page" aria-labelledby="forgot-password-title">
           <div
-            className="glass-card"
+            className="glass-card auth-recovery-card"
             style={{
               width: '100%',
-              maxWidth: '580px',
-              minHeight: '526px',
+              maxWidth: '560px',
               backgroundColor: '#ffffff',
-              borderRadius: '12px',
-              padding: '36px 40px',
+              borderRadius: '8px',
+              padding: '24px 28px',
               border: '1px solid #e2e8f0',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05)',
+              boxShadow: 'none',
               display: 'flex',
               flexDirection: 'column',
               boxSizing: 'border-box',
             }}
           >
-            {/* Header: Clean title with close button (No key mark icon, No enterprise security label) */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <h3 id="forgot-password-title" style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#0f172a' }}>
-                Request Password Reset
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowForgotModal(false)}
-                disabled={forgotLoading}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: '#94a3b8',
-                  padding: '4px',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-                title="Close"
-              >
-                <X size={18} />
-              </button>
+            <div className="auth-recovery-header">
+              <div className="auth-recovery-brand">
+                <NbhLogo size={44} className="auth-brand-logo" />
+                <h1 id="forgot-password-title" style={{ margin: 0, fontSize: '24px', fontWeight: 600, color: '#0f172a' }}>
+                  Request Password Reset
+                </h1>
+              </div>
+
             </div>
 
             {forgotSuccessMessage ? (
@@ -484,50 +449,51 @@ export default function LoginView({ onSwitchToSignup }) {
                   type="button"
                   className="btn btn-primary erp-button"
                   style={{ width: '100%', padding: '11px', fontSize: '13.5px' }}
-                  onClick={() => setShowForgotModal(false)}
+                  onClick={() => setShowForgotPage(false)}
                 >
-                  Done
+                  Back to sign in
                 </button>
               </div>
             ) : (
               <form onSubmit={handleForgotSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-                <p style={{ fontSize: '13px', color: '#64748b', lineHeight: 1.5, margin: '0 0 24px 0' }}>
-                  Enter your username or registered email. A password reset request will be sent to your administrator, who will update your credentials and deliver them to your registered email.
+                <p className="auth-recovery-description" style={{ fontSize: '13px', color: '#64748b', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+                  Enter the username or email address registered to your account. Your administrator will review your password reset request.
                 </p>
-
-                {forgotErrorMessage && (
-                  <div style={{
-                    padding: '8px 12px',
-                    backgroundColor: '#fef2f2',
-                    border: '1px solid #fecaca',
-                    borderRadius: '6px',
-                    color: '#dc2626',
-                    fontSize: '12px',
-                    marginBottom: '16px',
-                  }}>
-                    {forgotErrorMessage}
+                <div id="forgot-password-help" className="auth-recovery-status" role="status">
+                  <Info size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Forgotten your account details?</strong>
+                    <p>Forgotten your username or email? Try the other one. If you have forgotten both, contact your administrator.</p>
                   </div>
-                )}
+                </div>
 
-                <div style={{ marginBottom: '18px' }}>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>
+                <div style={{ marginBottom: '16px' }}>
+                  <label htmlFor="forgot-password-identifier" style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>
                     USERNAME OR REGISTERED EMAIL *
                   </label>
                   <input
+                    id="forgot-password-identifier"
                     type="text"
                     className="input-glass erp-field"
                     style={{ padding: '10px 14px', fontSize: '13.5px' }}
-                    placeholder="Enter username or email address"
+                    placeholder="Registered username or email address"
                     value={forgotInput}
-                    onChange={(e) => setForgotInput(e.target.value)}
+                    onChange={(e) => {setForgotInput(e.target.value); setForgotErrorMessage('');}}
+                    maxLength={100}
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-invalid={Boolean(forgotErrorMessage)}
+                    aria-describedby={forgotErrorMessage ? 'forgot-password-help forgot-password-error' : 'forgot-password-help'}
                     required
                     autoFocus
                   />
+                  {forgotErrorMessage && <p id="forgot-password-error" className="auth-field-message" role="alert">{forgotErrorMessage}</p>}
                 </div>
 
-                <div style={{ marginBottom: '26px' }}>
+                <div style={{ marginBottom: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#475569' }}>
+                    <label htmlFor="forgot-password-note" style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#475569' }}>
                       ADDITIONAL NOTE (OPTIONAL)
                     </label>
                     <span style={{ fontSize: '11px', color: '#94a3b8' }}>
@@ -535,19 +501,24 @@ export default function LoginView({ onSwitchToSignup }) {
                     </span>
                   </div>
                   <textarea
+                    id="forgot-password-note"
                     className="input-glass erp-field"
                     style={{
-                      height: '116px',
-                      minHeight: '116px',
-                      maxHeight: '160px',
-                      resize: 'vertical',
+                      height: '80px',
+                      minHeight: '80px',
+                      maxHeight: '128px',
+                      resize: 'none',
                       padding: '10px 14px',
                       fontSize: '13px',
                       lineHeight: 1.45,
                     }}
                     placeholder="Optional note for administrator (e.g. locked out of account, forgot password)"
                     value={forgotReason}
-                    onChange={(e) => setForgotReason(e.target.value)}
+                    onChange={(e) => {
+                      setForgotReason(e.target.value);
+                      e.currentTarget.style.height = 'auto';
+                      e.currentTarget.style.height = `${Math.min(128, Math.max(80, e.currentTarget.scrollHeight))}px`;
+                    }}
                     maxLength={200}
                   />
                 </div>
@@ -557,11 +528,11 @@ export default function LoginView({ onSwitchToSignup }) {
                   <button
                     type="button"
                     className="btn btn-glass erp-button"
-                    onClick={() => setShowForgotModal(false)}
+                    onClick={() => setShowForgotPage(false)}
                     disabled={forgotLoading}
                     style={{ padding: '9px 20px', fontSize: '13px' }}
                   >
-                    Cancel
+                    Back to sign in
                   </button>
                   <button
                     type="submit"
@@ -575,7 +546,7 @@ export default function LoginView({ onSwitchToSignup }) {
               </form>
             )}
           </div>
-        </div>
+        </main>
       )}
     </div>
   );

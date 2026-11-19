@@ -165,16 +165,16 @@ test('delivery workspace removes summary details, route filter has draft/active/
     assert.equal(host.querySelector('.special-invoices-section'), null, 'Special invoices section must be removed from left details');
 
     // Open special invoice modal from the toolbar button on the right
-    const addSpecialBtn = host.querySelector('button[aria-label="Add special invoice"]');
-    assert.ok(addSpecialBtn, 'Add Special Invoice button must exist in toolbar on right');
+    const addSpecialBtn = host.querySelector('button[aria-label="Urgent Invoices"]');
+    assert.ok(addSpecialBtn, 'Urgent Invoices button must exist in toolbar on right');
     await act(async () => {
       addSpecialBtn.click();
     });
 
-    const modal = host.querySelector('[role="dialog"][aria-label="Add Special Invoices Modal"]');
+    const modal = host.querySelector('[role="dialog"][aria-label="Add Urgent Invoices Modal"]');
     assert.ok(modal, 'Special invoice modal must open');
-    const addInv503Btn = modal.querySelector('button[aria-label="Add special invoice INV-503"]');
-    assert.ok(addInv503Btn, 'Add special invoice button for INV-503 must exist in modal');
+    const addInv503Btn = modal.querySelector('button[aria-label="Add urgent invoice INV-503"]');
+    assert.ok(addInv503Btn, 'Urgent Invoices button for INV-503 must exist in modal');
     await act(async () => {
       addInv503Btn.click();
     });

@@ -91,5 +91,5 @@ test('all affected generated print templates avoid inline scripts and event attr
   }
   const login=readFileSync(new URL('../src/views/LoginView.jsx',import.meta.url),'utf8');
   assert.doesNotMatch(login,/Username is incorrect|Password is incorrect/);
-  assert.match(login,/Invalid username or password/);
+  assert.match(login,/Username or password is incorrect/);
 });

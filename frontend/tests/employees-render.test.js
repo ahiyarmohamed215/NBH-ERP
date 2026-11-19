@@ -14,11 +14,16 @@ test('authenticated employee navigation renders every tab and retired links fall
     const { default: EmployeesHub } = await server.ssrLoadModule('/src/views/EmployeesHub.jsx');
     const { AuthProvider } = await server.ssrLoadModule('/src/context/AuthContext.jsx');
     const { ToastProvider } = await server.ssrLoadModule('/src/context/ToastContext.jsx');
-    for (const activeSubTab of ['list', 'roles', 'pending-approvals', 'targets', 'attendance', 'payroll', 'commissions']) {
+    for (const activeSubTab of ['list', 'roles', 'pending-approvals', 'password-resets', 'targets', 'attendance', 'payroll', 'commissions']) {
       await act(async()=>root.render(React.createElement(AuthProvider, null,
         React.createElement(ToastProvider, null, React.createElement(EmployeesHub, { activeSubTab })))));
       assert.ok(host.textContent.includes('Employee'), `Employee page should render for ${activeSubTab}`);
       assert.ok(!host.textContent.includes('FEATURE IN PROGRESS'));
+      if (activeSubTab === 'password-resets') {
+        assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Password Resets'));
+        assert.ok(host.querySelector('[aria-label="Password reset requests"]'));
+      }
+      assert.equal(host.querySelector('[aria-label^="Employee notifications:"]'),null);
       if (['targets', 'attendance', 'payroll', 'commissions'].includes(activeSubTab)) {
         assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Employee List'), 'Removed modules must fall back to the list');
       }

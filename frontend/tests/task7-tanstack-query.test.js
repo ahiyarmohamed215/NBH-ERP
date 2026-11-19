@@ -20,7 +20,7 @@ test('TASK 7: TanStack Query Security, Caching, and Invalidation Verification', 
   });
 
   try {
-    const { QueryClient } = await server.ssrLoadModule('@tanstack/react-query');
+    const { QueryClient } = await import('@tanstack/react-query');
     const {
       queryClient,
       queryKeys,
@@ -33,7 +33,7 @@ test('TASK 7: TanStack Query Security, Caching, and Invalidation Verification', 
 
     await t.test('1. QueryClient configuration enforces conservative security defaults', () => {
       const defaultOptions = queryClient.getDefaultOptions();
-      assert.equal(defaultOptions.queries.staleTime, 60000, 'Default staleTime is 60s');
+      assert.equal(defaultOptions.queries.staleTime, Infinity, 'Cached data stays fresh until invalidated');
       assert.equal(defaultOptions.queries.gcTime, 600000, 'gcTime is 10 minutes (600,000 ms)');
       assert.equal(defaultOptions.queries.refetchOnWindowFocus, false, 'refetchOnWindowFocus is disabled to prevent refetch storms');
       assert.equal(defaultOptions.queries.refetchOnReconnect, true, 'refetchOnReconnect is enabled for network recovery');
@@ -90,6 +90,7 @@ test('TASK 7: TanStack Query Security, Caching, and Invalidation Verification', 
       const data2 = await testClient.fetchQuery({ queryKey: key, queryFn: fetchProducts });
       assert.equal(networkCallCount, 1, 'Warm navigation hits cache; zero extra network calls');
       assert.deepEqual(data1, data2);
+      testClient.clear();
     });
 
     await t.test('4. In-flight promise sharing coalesces simultaneous requests', async () => {
@@ -113,6 +114,7 @@ test('TASK 7: TanStack Query Security, Caching, and Invalidation Verification', 
       assert.equal(networkCallCount, 1, 'Simultaneous queries share 1 promise via deduplication');
       assert.deepEqual(res1, res2);
       assert.deepEqual(res2, res3);
+      testClient.clear();
     });
 
     await t.test('5. Product and Inventory mutation invalidation marks active queries stale', async () => {
@@ -187,7 +189,28 @@ test('TASK 7: TanStack Query Security, Caching, and Invalidation Verification', 
       assert.equal(unauthorizedItem.costPrice, null, 'Unauthorized cost price is masked to null');
       assert.equal(unauthorizedItem.sellingPrice, 600.00, 'Selling price remains accessible');
     });
+    await t.test('9. Cached results survive elapsed time and reactivation until a real invalidation',async()=>{
+      const key=['test-navigation-cache'];let calls=0;
+      const fetch=()=>queryClient.fetchQuery({queryKey:key,queryFn:async()=>({revision:++calls})});
+      await fetch();
+      const now=Date.now();const clock=t.mock.method(Date,'now',()=>now+3600000);
+      try {await fetch();assert.equal(calls,1,'Returning after an hour does not refetch unchanged data');}
+      finally {clock.mock.restore();}
+      await queryClient.invalidateQueries({queryKey:key});await fetch();assert.equal(calls,2,'Actual changes still reload data');
+    });
+    await t.test('10. Reconnect invalidates all master caches; inventory master events update all variants',async()=>{
+      const keys=[queryKeys.masters.warehouses(),queryKeys.masters.warehousesActive(),queryKeys.masters.categories(),queryKeys.masters.categoriesAll(),queryKeys.masters.brandsAll(),queryKeys.masters.customers()];
+      for(const key of keys)queryClient.setQueryData(key,[]);
+      invalidateRealtime(['inventory'],{type:'WAREHOUSE_UPDATED'});
+      for(const key of keys.slice(0,-1))assert.equal(queryClient.getQueryState(key).isInvalidated,true);
+      assert.equal(queryClient.getQueryState(keys.at(-1)).isInvalidated,false,'Unrelated customers remain fresh');
+      invalidateRealtime(['payments']);
+      assert.equal(queryClient.getQueryState(keys.at(-1)).isInvalidated,true,'Payments invalidate customer account balances');
+      invalidateRealtime(null);
+      for(const key of keys)assert.equal(queryClient.getQueryState(key).isInvalidated,true,'Reconnect reconciles changes missed offline');
+    });
   } finally {
+    (await server.ssrLoadModule('/src/queryClient.js')).clearSecureQueryCache();
     await server.close();
     window.happyDOM.abort();
   }

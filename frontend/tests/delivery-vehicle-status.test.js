@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
+import { readFile } from 'node:fs/promises';
 
 test('delivery vehicle status filter, supplier-style popup view, and status change reason modal', async () => {
   const window = new Window();
@@ -25,6 +26,9 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
   });
 
   try {
+    const theme = document.createElement('style');
+    theme.textContent = (await Promise.all(['PurchaseInspectionModal.css', 'MasterDetailsModal.css', 'StatusBadge.css', 'VehicleDetailsModal.css'].map(path => readFile(new URL('../src/components/' + path, import.meta.url), 'utf8')))).join('\n');
+    document.head.append(theme);
     const apis = await server.ssrLoadModule('/src/api/apiClient.js');
     for (const [name, api] of Object.entries(apis)) {
       if (name.endsWith('Api') && api && typeof api === 'object') {
@@ -64,8 +68,8 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
     let statusChangeCalledWith = null;
     apis.vehicleApi.changeStatus = async (id, status, reason) => {
       statusChangeCalledWith = { id, status, reason };
-      vehiclesList = vehiclesList.map(v => v.id === id ? { ...v, status } : v);
-      return { data: { id, status, notes: reason } };
+      vehiclesList = vehiclesList.map(v => v.id === id ? { ...v, status, statusReason: reason } : v);
+      return { data: vehiclesList.find(v => v.id === id) };
     };
 
     const { default: DeliveryHub } = await server.ssrLoadModule('/src/views/DeliveryHub.jsx');
@@ -100,7 +104,7 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
     await act(async () => statusFilterBtn.click());
     const optionLabels = [...document.querySelectorAll('[role="option"]')].map(o => o.textContent.trim());
     assert.ok(optionLabels.includes('All Statuses'));
-    assert.ok(optionLabels.includes('Available'));
+    assert.ok(optionLabels.includes('Available'));assert.ok(optionLabels.includes('On Delivery'));
     assert.ok(optionLabels.includes('In Garage'));
     assert.ok(optionLabels.includes('In Service'));
     assert.ok(optionLabels.includes('Draft'));
@@ -157,6 +161,28 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
     assert.ok(modal.classList.contains('supplier-floating-card'), 'Should use supplier-floating-card styling');
     assert.ok(modal.textContent.includes('WP-CAB-4821'));
     assert.ok(modal.textContent.includes('Isuzu Elf 4-Ton Truck'));
+    assert.equal(modal.querySelectorAll('[data-status="AVAILABLE"]').length, 1, 'Status appears only in the header');
+    assert.equal([...modal.querySelectorAll('dt')].some(label => label.textContent === 'Status'), false);
+    for (const badge of modal.querySelectorAll('[data-status="AVAILABLE"]')) {
+      assert.equal(window.getComputedStyle(badge).backgroundColor, '#dcfce7');
+    }
+    const notes = modal.querySelector('.vehicle-details-note[title="Prime heavy truck"]');
+    assert.ok(notes);
+    assert.equal(window.getComputedStyle(notes).whiteSpace, 'pre-wrap');
+    const notesCard = notes.closest('.vehicle-notes-card');
+    assert.equal(window.getComputedStyle(notes.closest('.vehicle-note-field')).flexDirection, 'column', 'The label is above the note');
+    assert.equal(window.getComputedStyle(notesCard).backgroundColor, '#eff6ff');
+    assert.equal(window.getComputedStyle(notesCard).borderTopWidth, '1px');
+    assert.equal(modal.querySelectorAll('.vehicle-notes-card').length, 1, 'Reason and remarks share one highlighted card');
+    assert.equal(notesCard.querySelectorAll('.vehicle-note-field').length, 2);
+    assert.equal(window.getComputedStyle(notesCard).gridTemplateColumns, 'repeat(2,minmax(0,1fr))');
+    assert.equal(window.getComputedStyle(notesCard).marginTop, '0px');
+    assert.equal(modal.querySelector('.master-details-body').firstElementChild, notesCard);
+    assert.equal(window.getComputedStyle(modal.querySelector('.master-details-grid')).gridTemplateColumns, 'repeat(6,minmax(0,1fr))');
+    assert.equal(window.getComputedStyle(modal.querySelector('.master-details-grid')).paddingTop, '20px');
+    assert.equal(window.getComputedStyle(modal.querySelector('.master-details-grid')).rowGap, '20px');
+    assert.deepEqual([...modal.querySelectorAll('dl>div>dt')].slice(0,3).map(label=>label.textContent), ['Remarks / notes','Status change reason','Plate number'], 'The shared card shows remarks before the status-change reason');
+    assert.equal(window.getComputedStyle(modal.querySelector('.master-details-grid>div:last-child')).gridColumn, 'span 4', 'Responsible staff fills the last row beside capacity');
 
     // Check action buttons in popup view
     const changeStatusBtn = [...modal.querySelectorAll('button')].find(b => b.textContent.trim() === 'Change Status');
@@ -224,6 +250,17 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
 
     // Modal should now reflect the new status
     assert.ok(modal.textContent.includes('IN GARAGE'));
+    assert.ok(modal.textContent.includes('Scheduled suspension repair and painting'));
+    assert.ok(modal.textContent.includes('Prime heavy truck'), 'Status changes preserve the vehicle notes');
+    const savedReason = modal.querySelector('.vehicle-details-note[title="Scheduled suspension repair and painting"]');
+    assert.ok(savedReason);
+    assert.equal(window.getComputedStyle(savedReason).whiteSpace, 'pre-wrap');
+    assert.equal(window.getComputedStyle(savedReason.closest('.vehicle-note-field')).flexDirection, 'column');
+    assert.equal(savedReason.closest('.vehicle-notes-card'), notes.closest('.vehicle-notes-card'), 'Reason and remarks share the same card');
+    for (const badge of modal.querySelectorAll('[data-status="IN_GARAGE"]')) {
+      assert.equal(window.getComputedStyle(badge).backgroundColor, '#fff1f2');
+      assert.equal(window.getComputedStyle(badge).color, '#be123c');
+    }
 
     // Close details modal
     const closeBtn = [...modal.querySelectorAll('button')].find(b => b.textContent.trim() === 'Close');
@@ -231,6 +268,15 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
       closeBtn.click();
     });
     assert.equal(host.querySelector('[role="dialog"][aria-label="Vehicle details"]'), null);
+
+    await act(async () => [...host.querySelectorAll('tbody tr')].find(row => row.textContent.includes('WP-CAB-4821')).click());
+    assert.match(host.querySelector('[aria-label="Vehicle details"]').textContent, /Scheduled suspension repair and painting/);
+    await act(async () => host.querySelector('[aria-label="Close vehicle details"]').click());
+    await act(async () => [...host.querySelectorAll('tbody tr')].find(row => row.textContent.includes('WP-BIKE-001')).click());
+    const draftModal = host.querySelector('[aria-label="Vehicle details"]');
+    assert.equal(draftModal.querySelector('[aria-label="Change vehicle status"]'), null);
+    assert.ok(draftModal.querySelector('[aria-label="Edit vehicle"]'));
+    assert.ok(draftModal.querySelector('[aria-label="Delete vehicle"]'));
 
   } finally {
     await act(async () => new Promise(resolve => setTimeout(resolve, 5100)));

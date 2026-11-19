@@ -152,6 +152,14 @@ test('Employee List toolbar, table, popup view, and create modal use the standar
     assert.ok(rows[0].textContent.includes('Sales'), 'Row 1 displays Sales role');
     assert.ok(rows[1].textContent.includes('EMP-0011'), 'Row 2 displays EMP-0011');
     assert.ok(rows[1].textContent.includes('Draft User'), 'Row 2 displays Draft User');
+    assert.deepEqual([...rows[1].querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Edit Employee', 'Delete Employee'], 'Draft rows allow only editing and deletion');
+    await act(async () => rows[1].click());
+    const draftDetails = host.querySelector('.glass-modal.supplier-floating-card');
+    assert.ok(draftDetails.querySelector('[aria-label="Edit Employee"]'));
+    assert.ok(draftDetails.querySelector('[aria-label="Delete Employee"]'));
+    assert.equal(draftDetails.querySelector('[aria-label="Activate Employee"]'), null);
+    assert.equal(draftDetails.querySelector('.master-details-print-btn'), null);
+    await act(async () => draftDetails.querySelector('button[data-close]').click());
 
     // 3. Employee Popup View Verification (Supplier-themed RecordDetailsModal & RecordActions)
     await act(async () => {
@@ -207,17 +215,36 @@ test('Employee List toolbar, table, popup view, and create modal use the standar
     assert.ok(draftBtn && draftBtn.textContent.includes('Save draft'), 'Save draft button exists');
 
     const saveBtn = editorWorkspace.querySelector('button.allocation-primary');
-    assert.ok(saveBtn && saveBtn.textContent.includes('Save Employee'), 'Save Employee button exists');
+    assert.ok(saveBtn && saveBtn.textContent.includes('Create Employee'), 'Create Employee button exists');
 
     const summaryAside = editorWorkspace.querySelector('aside.allocation-receipt');
     assert.ok(summaryAside, 'Summary card aside exists matching Supplier theme');
+
+    await act(async () => editorWorkspace.querySelector('[aria-label="Close employee editor"]').click());
+    let deletionRequest;
+    apis.recycleBinApi.delete = async (type, id, reason) => { deletionRequest = {type, id, reason}; return {data:null}; };
+    await act(async () => host.querySelector('[aria-label="Delete Employee"]').click());
+    const deletionDialog = host.querySelector('[role="dialog"][aria-label="Delete employee"]');
+    assert.ok(deletionDialog, 'Employee deletion opens the shared confirmation popup');
+    const reasonInput = deletionDialog.querySelector('[aria-label="Deletion reason"]');
+    assert.ok(reasonInput, 'Employee deletion asks for a reason, like vehicle deletion');
+    const confirmDelete = [...deletionDialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Move to recycle bin');
+    assert.equal(confirmDelete.disabled, false, 'Clicking confirmation validates the reason');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(reasonInput, '  Employee has left the company  ');
+      reasonInput.dispatchEvent(new window.Event('input', {bubbles:true}));
+    });
+    assert.equal(confirmDelete.disabled, false);
+    await act(async () => confirmDelete.click());
+    assert.equal(deletionRequest.type, 'USER');
+    assert.equal(deletionRequest.reason, 'Employee has left the company');
+    assert.equal(host.querySelector('[role="dialog"][aria-label="Delete employee"]'), null);
 
   } finally {
     await act(async () => root.unmount());
     await server.close();
     await window.happyDOM.close();
-    for (const key of ['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT']) {
-      delete globalThis[key];
-    }
+    // Safe cleanup without premature global deletion
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }
 });

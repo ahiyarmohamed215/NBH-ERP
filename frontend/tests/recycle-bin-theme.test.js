@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
@@ -132,6 +133,12 @@ test('RecycleBinView adopts GRN/Purchasing theme with search toolbar, table icon
 
     assert.equal(host.querySelectorAll('tbody tr').length, 3, 'Resetting filters should restore all rows');
 
+    // Verify toolbar print directory button (beside refresh button)
+    const printDirBtn = host.querySelector('button[aria-label="Print Recycle Bin Directory (A4)"]');
+    assert.ok(printDirBtn, 'Toolbar print button must exist beside refresh button');
+    const refreshBtn = host.querySelector('button[aria-label="Refresh recycle bin"]');
+    assert.ok(refreshBtn, 'Refresh button must exist');
+
     // 4. Click row to open Inspection Popup Modal
     const firstRow = host.querySelector('tbody tr');
     await act(async () => {
@@ -203,7 +210,7 @@ test('RecycleBinView adopts GRN/Purchasing theme with search toolbar, table icon
     );
     assert.ok(confirmButton, 'Delete permanently confirmation button must exist');
 
-    await act(async () => {
+    await fillDeletionReason(window);await act(async () => {
       confirmButton.click();
     });
 

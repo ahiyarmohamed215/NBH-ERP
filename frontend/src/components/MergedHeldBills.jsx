@@ -1,10 +1,9 @@
 import React from 'react';
-import { Ban, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import './MergedHeldBills.css';
-import { hasPermission } from '../utils/moduleAccess';
 
-export default function MergedHeldBills({ bills = [], user, onView, onCancel }) {
+export default function MergedHeldBills({ bills = [], onView }) {
   if (!bills.length) return null;
   return (
     <section className="merged-held-bills" aria-label="Merged Onhold Bills">
@@ -16,7 +15,7 @@ export default function MergedHeldBills({ bills = [], user, onView, onCancel }) 
         <table className="erp-table">
           <thead>
             <tr>
-              {['Onhold Bill', 'Amount', 'Status', 'Actions'].map((label) => (
+              {['Onhold Bill', 'Amount', 'Status'].map((label) => (
                 <th className="erp-table-heading" key={label}>
                   {label}
                 </th>
@@ -41,20 +40,7 @@ export default function MergedHeldBills({ bills = [], user, onView, onCancel }) 
                 <td className="erp-table-cell">
                   <StatusBadge status={bill.status} />
                 </td>
-                <td className="erp-table-cell erp-table-actions">
-                  {bill.status === 'INVOICE_CREATED' && hasPermission(user, 'SALES_EDIT') && (
-                    <button
-                      type="button"
-                      className="erp-table-icon-action"
-                      data-tone="danger"
-                      aria-label={`Cancel ${bill.number} from invoice`}
-                      title="Cancel this bill from the invoice"
-                      onClick={() => onCancel({ ...bill, heldNumber: bill.number })}
-                    >
-                      <Ban size={14} />
-                    </button>
-                  )}
-                </td>
+
               </tr>
             ))}
           </tbody>

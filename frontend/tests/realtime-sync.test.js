@@ -4,7 +4,7 @@ import React,{act} from 'react';
 import {createServer} from 'vite';
 import {Window} from 'happy-dom';
 
-test('refreshes coalesce, respect topics, serialize requests and defer retained workspaces', async () => {
+test('refreshes coalesce, respect topics, serialize requests and defer retained workspaces', async t => {
   const window=new Window();
   Object.assign(globalThis,{window,document:window.document,CustomEvent:window.CustomEvent,IS_REACT_ACT_ENVIRONMENT:true});
   const {createRoot}=await import('react-dom/client');
@@ -19,6 +19,10 @@ test('refreshes coalesce, respect topics, serialize requests and defer retained 
   const change=topics=>window.dispatchEvent(new CustomEvent('erp:realtime_sync',{detail:{topics}}));
   try {
     await act(async()=>render(true));
+    const now=Date.now();t.mock.method(Date,'now',()=>now+120000);
+    await act(async()=>{window.dispatchEvent(new window.Event('focus'));await wait();});
+    assert.equal(calls,0,'Idle focus must not refresh without a pending change');
+    t.mock.restoreAll();
     await act(async()=>{change(['inventory']);await wait();});assert.equal(calls,0);
     await act(async()=>{change(['orders']);change(['orders']);await wait();});assert.equal(calls,1);
     await act(async()=>{change(['orders']);await wait();});assert.equal(calls,1);

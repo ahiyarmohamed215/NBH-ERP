@@ -1,1841 +1,3705 @@
+import DeliveryCompletionWorkspace from '../components/DeliveryCompletionWorkspace';
+
 import useRecordDeletion from '../hooks/useRecordDeletion';
+
 import CustomersHub from './CustomersHub';
+
 import {canWriteTab,hasPermission} from '../utils/moduleAccess';
+
 import useModuleTab from '../hooks/useModuleTab';
+
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
+
 import { Trash2 } from 'lucide-react';
+
 import StatusBadge from '../components/StatusBadge';
+
 import DeliveryVehicleWorkspace from '../components/DeliveryVehicleWorkspace';
+
 import VehicleDetailsModal from '../components/VehicleDetailsModal';
+
 import PurchasingStatusDialog from '../components/PurchasingStatusDialog';
+
 import DeliveryWorkspace from '../components/DeliveryWorkspace';
+
 import DeliveryDirectory from '../components/DeliveryDirectory';
+
 import DeliveryActionDialog from '../components/DeliveryActionDialog';
+
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
+
+import InvoiceViewModal from '../components/InvoiceViewModal';
+
 import FilterSelect from '../components/FilterSelect';
+
 import DateRangePicker,{matchesDateRange} from '../components/DateRangePicker';
+
 import {printA4Report} from '../utils/printReport';
+
 import {useToast} from '../context/ToastContext';
+
 import './InventoryTheme.css';
+
 import './DeliveryTheme.css';
+
 import '../components/PurchasingAppearance.css';
+
 import { formatBusinessDate } from '../utils/invoiceMapping';
+
+import {pickupErrors} from '../utils/pickupValidation';
+
 import { useState, useEffect, useMemo, useCallback } from 'react';
+
 import { Truck, Users, CheckCircle2, AlertCircle, Plus, Search, Navigation, Printer, RefreshCw, X, Edit2, UserCheck, Gauge, Check, Download, CalendarClock } from 'lucide-react';
-import { deliveryApi, deliveryRouteApi, vehicleApi } from '../api/apiClient';
+
+import { deliveryApi, deliveryRouteApi, vehicleApi, salesApi } from '../api/apiClient';
+
 import api from '../api/apiClient';
+
 import { useAuth } from '../context/AuthContext';
+
 import { useDataSync } from '../hooks/useDataSync';
+
 import { canEditModule } from '../utils/permissionUtils';
 
+
+
 export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
+
   const { user } = useAuth();
+
   const canEditDelivery = canEditModule(user, 'DELIVERY');
+
   const vehicleDeletion=useRecordDeletion('VEHICLE','Vehicle',async()=>{setViewingVehicle(null);await fetchData();});
+
   // Primary Tabs: 'deliveries' | 'routes' | 'vehicles'
+
   const [currentTab, setCurrentTab] = useModuleTab('delivery',activeSubTab,'deliveries',user);
 
+
+
   useEffect(() => {
+
     if (activeSubTab) {
+
       if (activeSubTab === 'routes') setCurrentTab('routes');
+
       else if (activeSubTab === 'vehicles') setCurrentTab('vehicles');
+
       else setCurrentTab('deliveries');
+
     }
+
   }, [activeSubTab]);
 
+
+
   // Data states
+
   const [loading, setLoading] = useState(true);
+
   const [deliveries, setDeliveries] = useState([]);
+
   const [routes, setRoutes] = useState([]);
+
   const [vehicles, setVehicles] = useState([]);
+
   const [employees, setEmployees] = useState([]);
+
   const [staffLoading,setStaffLoading]=useState(false);
+
   const [staffError,setStaffError]=useState('');
+
   const [warehouses, setWarehouses] = useState([]);
+
   const [customers, setCustomers] = useState([]);
+
   const [summary, setSummary] = useState(null);
+
   const [pendingInvoices, setPendingInvoices] = useState([]);
 
+
+
   const {addToast:showToast}=useToast();
+
   const [tripBusy,setTripBusy]=useState(false);
+
   const [vehicleBusy,setVehicleBusy]=useState(false);
+
   const [vehicleSearch,setVehicleSearch]=useState('');
+
   const [vehicleStatusFilter, setVehicleStatusFilter] = useState('ALL');
+
   const [vehicleStatusTransition, setVehicleStatusTransition] = useState(null);
+
   const [vehicleStatusReason, setVehicleStatusReason] = useState('');
+
   const [vehicleStatusBusy, setVehicleStatusBusy] = useState(false);
+
   const [viewingVehicle,setViewingVehicle]=useState(null);
+
   const [viewingRoute,setViewingRoute]=useState(null);
+
   const [deliveryFrom,setDeliveryFrom]=useState(''),[deliveryTo,setDeliveryTo]=useState('');
 
+
+
   // Filter & Search states for deliveries
+
+  const [deliveryWorkflow,setDeliveryWorkflow]=useState(null);
+  const [workflowQuery,setWorkflowQuery]=useState('');
   const [searchTerm, setSearchTerm] = useState('');
+
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [routeFilter, setRouteFilter] = useState('ALL');
+
+
 
   // Modals state
+
   const [showCreateTripModal, setShowCreateTripModal] = useState(false);
+
   const [showDispatchModal, setShowDispatchModal] = useState(false);
+
   const [showCompleteModal, setShowCompleteModal] = useState(false);
+
   const [showCancelModal, setShowCancelModal] = useState(false);
+
   const [showRescheduleModal, setShowRescheduleModal] = useState(false);
+
   const [showManifestModal, setShowManifestModal] = useState(false);
+
   const [showRouteModal, setShowRouteModal] = useState(false);
+
   const [showVehicleModal, setShowVehicleModal] = useState(false);
 
+
+
   const [selectedTrip, setSelectedTrip] = useState(null);
+
   const [selectedRoute, setSelectedRoute] = useState(null);
 
+
+
   // Form states: Create Delivery Trip
+
   const [newTripForm, setNewTripForm] = useState({
+
     warehouseId: '',
+
     routeId: '',
+
     vehicleId: '',
+
     driverId: '',
+
     assistantStaffId: '',
+
     scheduledDate: formatBusinessDate(),
+
     departureTime: '',
+
     selectedInvoiceIds: [],
+
     specialInvoiceIds: [],
+
     startOdometer: '',
+
     notes: '',
+
   });
+
+
 
   // Action form states
+
   const [dispatchForm, setDispatchForm] = useState({
+
     departureTime: new Date().toISOString().slice(0, 16),
+
     startOdometer: '',
+
     notes: '',
+
   });
 
-  const [completeForm, setCompleteForm] = useState({
-    returnTime: new Date().toISOString().slice(0, 16),
-    endOdometer: '',
-    notes: '',
-  });
+
+
+  const [completionPreview,setCompletionPreview]=useState(null),[completionError,setCompletionError]=useState('');
+
+
 
   const [cancelForm, setCancelForm] = useState({
+
     cancellationReason: '',
+
   });
+
+
 
   const [rescheduleForm, setRescheduleForm] = useState({
+
     newScheduledDate: '',
+
     reason: '',
+
     notes: '',
+
   });
+
+
 
   // Route Form State (matching CustomersHub Customer Groups system)
+
+  const [isRouteWorkspaceOpen, setIsRouteWorkspaceOpen] = useState(false);
+
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
+
   const [routeEditForm, setRouteEditForm] = useState({
+
     id: null,
+
     name: '',
+
     routeCode: '',
+
     description: '',
+
     area: '',
+
     deliveryDays: 'Monday, Wednesday, Friday',
+
     assignedStaffId: '',
+
     selectedCustomerIds: [],
+
   });
+
   const [customerSearchInRoute, setCustomerSearchInRoute] = useState('');
+
   const [showAssignCustomerModal, setShowAssignCustomerModal] = useState(false);
+
   const [assignCustomerSearch, setAssignCustomerSearch] = useState('');
+
   const [routeSearchTerm, setRouteSearchTerm] = useState('');
 
+
+
   // Keep routeForm as compatibility alias
+
   const [routeForm, setRouteForm] = useState({
+
     id: null,
+
     routeCode: '',
+
     routeName: '',
+
     description: '',
+
     area: '',
+
     startLocation: '',
+
     endLocation: '',
+
     estimatedDurationMinutes: '',
+
     deliveryDays: 'Monday, Wednesday, Friday',
+
     customerIds: [],
+
   });
+
+
 
   // Vehicle Form State
+
   const [vehicleForm, setVehicleForm] = useState({
+
     id: null,
+
     vehicleNumber: '',
+
     model: '',
+
     vehicleType: '',
+
     capacityKg: '',
+
     assignedStaffId: '',
+
     notes: '',
+
   });
 
+
+
   const loadStaff=useCallback(async()=>{
+
     setStaffLoading(true);setStaffError('');
+
     try{
+
       const response=await api.get('/users/lookup');
+
       const raw=response.data?.data?.content || response.data?.data || response.data?.content || response.data || [];
+
       if(!Array.isArray(raw))throw new Error('Invalid staff response');
-      setEmployees(raw.filter(staff=>staff.isActive!==false));
+
+      setEmployees(raw.filter(staff=>staff.isActive!==false && staff.active!==false && !staff.deleted && !staff.isDeleted && !['INACTIVE','DRAFT','DELETED','REJECTED'].includes(staff.status) && (!staff.approvalStatus || staff.approvalStatus==='APPROVED')));
+
     }catch{setStaffError('Unable to load staff. Please retry.');}
+
     finally{setStaffLoading(false);}
+
   },[]);
 
+
+
   // Load all foundational data
+
   const fetchData = useCallback(async () => {
+
     setLoading(true);
+
     const staffRequest=loadStaff();
+
     try {
+
       const [
+
         delivRes,
+
         routesRes,
+
         vehRes,
+
         sumRes,
+
         whRes,
+
         custRes
+
       ] = await Promise.all([
+
         deliveryApi.search(),
+
         deliveryRouteApi.getAll(),
+
         vehicleApi.getAll(),
+
         deliveryApi.getSummary(),
+
         api.get('/warehouses').catch(() => ({ data: { data: [] } })),
+
         api.get('/customers').catch(() => ({ data: { data: [] } }))
+
       ]);
 
+
+
       const fetchedDeliveries = delivRes.data?.data?.content || delivRes.data?.data || delivRes.data?.content || delivRes.data || [];
+
       const sortedDeliveries = [...(Array.isArray(fetchedDeliveries) ? fetchedDeliveries : [])].sort((a, b) => {
+
         const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+
         const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+
         if (timeB && timeA && timeB !== timeA) return timeB - timeA;
+
         if (timeB && !timeA) return 1;
+
         if (!timeB && timeA) return -1;
+
         return Number(b.id || 0) - Number(a.id || 0);
+
       });
+
       setDeliveries(sortedDeliveries);
 
+
+
       const rawRoutes = routesRes.data?.data || routesRes.data || [];
+
       const normalizedRoutes = (Array.isArray(rawRoutes) ? rawRoutes : []).map((r) => ({
+
         id: r.id,
+
         routeCode: r.routeCode || '',
+
         routeName: r.routeName || r.name || '',
+
         name: r.routeName || r.name || '',
+
         description: r.description || '',
+
         area: r.area || '',
+
         deliveryDays: r.deliveryDays || '',
+
         startLocation: r.startLocation || '',
+
         endLocation: r.endLocation || '',
+
         assignedStaffId: r.assignedStaffId ? String(r.assignedStaffId) : '',
+
         assignedStaffName: r.assignedStaffName || '',
+
         salesmanId: r.assignedStaffId ? String(r.assignedStaffId) : '',
+
         salesmanName: r.assignedStaffName || '',
+
         customerCount: r.customerCount != null ? r.customerCount : ((r.customerIds || []).length),
+
         customerIds: (r.customerIds || []).map(String),
+
         createdAt: r.createdAt || '',
+
         isActive:r.isActive ?? true,
+
         status: r.status || (r.isActive ?? true ? 'ACTIVE' : 'INACTIVE'),
+
       })).sort((a, b) => {
+
         const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+
         const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+
         if (timeB && timeA && timeB !== timeA) return timeB - timeA;
+
         if (timeB && !timeA) return 1;
+
         if (!timeB && timeA) return -1;
+
         return Number(b.id || 0) - Number(a.id || 0);
+
       });
+
       setRoutes(normalizedRoutes);
 
+
+
       const fetchedVehicles = vehRes.data?.data || vehRes.data || [];
+
       const sortedVehicles = [...fetchedVehicles].sort((a, b) => {
+
         const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+
         const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+
         if (timeB && timeA && timeB !== timeA) return timeB - timeA;
+
         if (timeB && !timeA) return 1;
+
         if (!timeB && timeA) return -1;
+
         return Number(b.id || 0) - Number(a.id || 0);
+
       });
+
       setVehicles(sortedVehicles);
+
       setSummary(sumRes.data?.data || null);
 
+
+
       const wList = whRes.data?.data || whRes.data || [];
+
       setWarehouses(Array.isArray(wList) ? wList : []);
 
+
+
       const cList = custRes.data?.data || custRes.data || [];
+
       setCustomers(Array.isArray(cList) ? cList : []);
+
     } catch (err) {
+
       console.error('Error fetching delivery data:', err);
+
       showToast('Failed to load delivery data', 'error');
+
     } finally {
+
       await staffRequest;setLoading(false);
+
     }
+
   }, [loadStaff]);
 
+
+
   useEffect(() => {
+
     fetchData();
+
   }, [fetchData]);
+
+
 
   useDataSync(fetchData, ['erp:data_changed', 'erp:delivery_updated']);
 
+
+
   // Fetch pending invoices when opening Create Trip Modal
+
   const loadPendingInvoices = async () => {
+
     try {
+
       const res = await deliveryApi.getPendingInvoices();
+
       setPendingInvoices(res.data?.data || res.data || []);
+
     } catch (err) {
+
       console.error('Failed to load pending invoices:', err);
+
       showToast('Could not load invoices for delivery', 'error');
+
     }
+
   };
 
-  const handleOpenCreateTrip = () => {
+
+
+  const handleOpenCreateTrip = (deliveryType = 'DELIVERY') => {
+
     loadPendingInvoices();
+
     setNewTripForm({
+
+      deliveryType: deliveryType === 'PICKUP' ? 'PICKUP' : 'DELIVERY',
+
+      pickupName: '', pickupNic: '', pickupVehicleNumber: '',
+
       warehouseId: warehouses[0]?.id || '',
+
       routeId: routes[0]?.id || '',
-      vehicleId: vehicles.find(v => v.status === 'AVAILABLE')?.id || vehicles[0]?.id || '',
+
+      vehicleId: vehicles.find(v => v.isActive!==false && !v.deliveryAssigned && v.status === 'AVAILABLE')?.id || '',
+
       driverId: employees[0]?.id || '',
-      assistantStaffId: employees[1]?.id || employees[0]?.id || '',
+
+      assistantStaffId: employees[1]?.id || '',
+
       scheduledDate: formatBusinessDate(),
+
       departureTime: '',
+
       selectedInvoiceIds: [],
+
       specialInvoiceIds: [],
+
       startOdometer: '',
+
       notes: '',
+
     });
+
     setShowCreateTripModal(true);
+
   };
+
+
 
   // Submit Create Delivery Trip
+
   const handleCreateDeliveryTrip = async (e, options = {}) => {
+
     if (e && e.preventDefault) e.preventDefault();
+
     const isDraft = Boolean(options?.isDraft);
 
-    if (isDraft) {
-      const hasAny = Boolean(
-        newTripForm.warehouseId ||
-        newTripForm.routeId ||
-        newTripForm.vehicleId ||
-        newTripForm.driverId ||
-        newTripForm.assistantStaffId ||
-        newTripForm.scheduledDate ||
-        (newTripForm.notes && newTripForm.notes.trim()) ||
-        newTripForm.startOdometer ||
-        newTripForm.departureTime ||
-        (newTripForm.selectedInvoiceIds && newTripForm.selectedInvoiceIds.length > 0)
-      );
-      if (!hasAny) {
-        showToast('Please fill at least one field to save a delivery draft', 'warning');
-        return;
-      }
-    } else {
-      if (!newTripForm.driverId || !newTripForm.assistantStaffId) {
-        showToast('Please assign two staff members (Driver and Assistant)', 'error');
-        return;
-      }
-      if (String(newTripForm.driverId) === String(newTripForm.assistantStaffId)) {
-        showToast('Primary driver and assistant must be two different staff members', 'error');
-        return;
-      }
-      if (!newTripForm.selectedInvoiceIds || newTripForm.selectedInvoiceIds.length === 0) {
-        showToast('Please select at least one sales invoice to load for delivery', 'error');
-        return;
-      }
+    const pickup = newTripForm.deliveryType === 'PICKUP';
+
+    if (pickup && !isDraft) {
+
+      const errors = pickupErrors(newTripForm);
+
+      if (Object.keys(errors).length) {showToast(Object.values(errors)[0], 'error');return;}
+
     }
 
+
+
+    if (isDraft) {
+
+      const hasAny = Boolean(
+
+        newTripForm.warehouseId ||
+
+        newTripForm.routeId ||
+
+        newTripForm.vehicleId ||
+
+        newTripForm.driverId ||
+
+        newTripForm.assistantStaffId ||
+
+        newTripForm.scheduledDate ||
+
+        (newTripForm.notes && newTripForm.notes.trim()) ||
+
+        newTripForm.startOdometer ||
+
+        newTripForm.departureTime ||
+
+        (newTripForm.selectedInvoiceIds && newTripForm.selectedInvoiceIds.length > 0)
+
+      );
+
+      if (!hasAny) {
+
+        showToast('Please fill at least one field to save a delivery draft', 'warning');
+
+        return;
+
+      }
+
+    } else if (!pickup) {
+
+      if (!newTripForm.driverId || !newTripForm.assistantStaffId) {
+
+        showToast('Please assign two staff members (Driver and Assistant)', 'error');
+
+        return;
+
+      }
+
+      if (String(newTripForm.driverId) === String(newTripForm.assistantStaffId)) {
+
+        showToast('Primary driver and assistant must be two different staff members', 'error');
+
+        return;
+
+      }
+
+      if (!newTripForm.selectedInvoiceIds || newTripForm.selectedInvoiceIds.length === 0) {
+
+        showToast('Please select at least one sales invoice to load for delivery', 'error');
+
+        return;
+
+      }
+
+    }
+
+
+
     if(tripBusy)return;
+
     setTripBusy(true);
+
     try {
+
       const payload = {
-        warehouseId: newTripForm.warehouseId ? Number(newTripForm.warehouseId) : null,
-        routeId: newTripForm.routeId ? Number(newTripForm.routeId) : null,
-        vehicleId: newTripForm.vehicleId ? Number(newTripForm.vehicleId) : null,
-        driverId: newTripForm.driverId ? Number(newTripForm.driverId) : null,
-        assistantStaffId: newTripForm.assistantStaffId ? Number(newTripForm.assistantStaffId) : null,
-        scheduledDate: newTripForm.scheduledDate || null,
-        departureTime: newTripForm.departureTime || null,
+
+        deliveryType: pickup ? 'PICKUP' : 'DELIVERY',
+
+        pickupName: pickup ? String(newTripForm.pickupName || '').trim() : null,
+
+        pickupNic: pickup ? String(newTripForm.pickupNic || '').trim().toUpperCase() : null,
+
+        pickupVehicleNumber: pickup ? String(newTripForm.pickupVehicleNumber || '').trim().toUpperCase() : null,
+
+        warehouseId: !pickup && newTripForm.warehouseId ? Number(newTripForm.warehouseId) : null,
+
+        routeId: !pickup && newTripForm.routeId ? Number(newTripForm.routeId) : null,
+
+        vehicleId: !pickup && newTripForm.vehicleId ? Number(newTripForm.vehicleId) : null,
+
+        driverId: !pickup && newTripForm.driverId ? Number(newTripForm.driverId) : null,
+
+        assistantStaffId: !pickup && newTripForm.assistantStaffId ? Number(newTripForm.assistantStaffId) : null,
+
+        scheduledDate: pickup ? null : newTripForm.scheduledDate || null,
+
+        departureTime: pickup ? null : newTripForm.departureTime || null,
+
         invoiceIds: (newTripForm.selectedInvoiceIds || []).map(Number),
+        rejectedReturnIds: pickup ? [] : (newTripForm.rejectedReturnIds || []).map(Number),
+
         specialInvoiceIds: (options?.specialInvoiceIds || newTripForm.specialInvoiceIds || []).map(Number),
-        startOdometer: newTripForm.startOdometer ? Number(newTripForm.startOdometer) : null,
+
+        startOdometer: !pickup && newTripForm.startOdometer ? Number(newTripForm.startOdometer) : null,
+
         notes: newTripForm.notes,
+
         isDraft,
+
       };
 
+
+
       const res = await deliveryApi.create(payload);
+
       const createdTrip = res.data?.data || res.data;
+
       if (createdTrip && createdTrip.id) {
+
         setDeliveries((prev) => [createdTrip, ...prev.filter((d) => d.id !== createdTrip.id)]);
+
       }
-      showToast(isDraft ? 'Delivery draft saved successfully!' : 'Delivery trip created & invoices loaded successfully!', 'success');
+
+      showToast(isDraft ? 'Delivery draft saved successfully!' : pickup ? 'Pickup confirmed. Selected invoices marked as collected.' : 'Delivery trip created & invoices loaded successfully!', 'success');
+
       setShowCreateTripModal(false);
+
       fetchData();
+
     } catch (err) {
+
       console.error('Error creating delivery trip:', err);
+
       const msg = err.response?.data?.message || err.message || 'Failed to create trip';
+
       showToast(msg, 'error');
+
     } finally {setTripBusy(false);}
+
   };
+
+
 
   // Dispatch Action ("When it goes")
+
   const handleOpenDispatch = (trip) => {
+
     setSelectedTrip(trip);
+
     setDispatchForm({
+
       departureTime: new Date().toISOString().slice(0, 16),
+
       notes: trip.notes || '',
+
     });
+
     setShowDispatchModal(true);
+
   };
+
+
 
   const handleConfirmDispatch = async () => {
+
     if (!selectedTrip) return;
+
     if (!dispatchForm.departureTime) {
+
       showToast('Please enter the departure time', 'error');
+
       return;
+
     }
+
     if (tripBusy) return;
+
     setTripBusy(true);
+
     try {
+
       await deliveryApi.dispatch(selectedTrip.id, {
+
         departureTime: dispatchForm.departureTime ? `${dispatchForm.departureTime}:00` : null,
+
         notes: dispatchForm.notes || null,
+
       });
+
       showToast(`Trip ${selectedTrip.deliveryNumber} dispatched on route!`, 'success');
+
       setSelectedTrip(previous => ({
+
         ...previous,
+
         status: 'IN_TRANSIT',
+
         departureTime: dispatchForm.departureTime,
+
         notes: dispatchForm.notes || previous.notes,
+
         invoices: (previous.invoices || []).map(invoice => ({ ...invoice, deliveryStatus: 'OUT_FOR_DELIVERY' })),
+
       }));
+
       setShowDispatchModal(false);
+
       fetchData();
+
     } catch (err) {
+
       showToast(err.response?.data?.message || 'Dispatch failed', 'error');
+
     } finally {
+
       setTripBusy(false);
+
     }
+
   };
+
+
 
   // Reschedule Action ("If they didn't go, ask reason and reschedule")
+
   const handleOpenReschedule = (trip) => {
+
     setSelectedTrip(trip);
+
     setRescheduleForm({
+
       newScheduledDate: trip.scheduledDate || formatBusinessDate(),
+
       reason: '',
+
       notes: '',
+
     });
+
     setShowRescheduleModal(true);
+
   };
+
+
 
   const handleConfirmReschedule = async () => {
+
     if (!selectedTrip) return;
+
     if (!rescheduleForm.newScheduledDate) {
+
       showToast('Please select a new scheduled date', 'error');
+
       return;
+
     }
+
     if (!rescheduleForm.reason?.trim()) {
+
       showToast('Please enter a reason for rescheduling', 'error');
+
       return;
+
     }
+
     if (tripBusy) return;
+
     setTripBusy(true);
+
     try {
+
       const response = await deliveryApi.reschedule(selectedTrip.id, {
+
         newScheduledDate: rescheduleForm.newScheduledDate,
+
         reason: rescheduleForm.reason.trim(),
+
         notes: rescheduleForm.notes?.trim() || null,
+
       });
+
       const updated = response.data?.data || response.data;
+
       showToast(`Trip ${selectedTrip.deliveryNumber} rescheduled to ${rescheduleForm.newScheduledDate}`, 'info');
+
       setSelectedTrip(previous => ({
+
         ...previous,
+
         ...(updated || {}),
+
         status: 'RESCHEDULED',
+
         scheduledDate: rescheduleForm.newScheduledDate,
+
         rescheduledDate: rescheduleForm.newScheduledDate,
+
         rescheduleReason: rescheduleForm.reason.trim(),
+
         notes: rescheduleForm.notes?.trim() || previous.notes,
+
       }));
+
       setShowRescheduleModal(false);
+
       fetchData();
+
     } catch (err) {
+
       showToast(err.response?.data?.message || 'Rescheduling failed', 'error');
+
     } finally {
+
       setTripBusy(false);
+
     }
+
   };
+
+
 
   // Complete Action ("When it returns & deliver")
-  const handleOpenComplete = (trip) => {
-    setSelectedTrip(trip);
-    setCompleteForm({
-      returnTime: new Date().toISOString().slice(0, 16),
-      endOdometer: trip.endOdometer || '',
-      notes: '',
-    });
-    setShowCompleteModal(true);
+
+  const handleOpenComplete = async (trip) => {
+
+    if(tripBusy)return;setTripBusy(true);setCompletionError('');
+
+    try{const response=await deliveryApi.getReconciliation(trip.id);const preview=response.data?.data || response.data;setSelectedTrip(preview.trip);setCompletionPreview(preview);setShowCompleteModal(true);}
+
+    catch(error){showToast(error.response?.data?.message || error.message || 'Unable to load trip invoices.','error');}
+
+    finally{setTripBusy(false);}
+
   };
 
-  const handleConfirmComplete = async () => {
-    if (!selectedTrip) return;
-    if(tripBusy)return;
-    setTripBusy(true);
-    try {
-      await deliveryApi.complete(selectedTrip.id, {
-        returnTime: completeForm.returnTime ? `${completeForm.returnTime}:00` : null,
-        endOdometer: completeForm.endOdometer ? Number(completeForm.endOdometer) : null,
-        notes: completeForm.notes,
-      });
-      showToast(`Trip ${selectedTrip.deliveryNumber} completed! All invoices marked delivered.`, 'success');
-      setSelectedTrip(previous=>({...previous,status:'DELIVERED',returnTime:completeForm.returnTime,endOdometer:completeForm.endOdometer!==''?Number(completeForm.endOdometer):previous.endOdometer,invoices:(previous.invoices || []).map(invoice=>({...invoice,deliveryStatus:'DELIVERED'}))}));
-      setShowCompleteModal(false);
-      fetchData();
-    } catch (err) {
-      showToast(err.response?.data?.message || 'Completion failed', 'error');
-    } finally {setTripBusy(false);}
+  const handleConfirmComplete = async (payload) => {
+
+    if(!selectedTrip || tripBusy)return;setTripBusy(true);setCompletionError('');
+
+    try{
+
+      const response=await deliveryApi.complete(selectedTrip.id,payload);const updated=response.data?.data || response.data;
+
+      setSelectedTrip(updated);setShowCompleteModal(false);setCompletionPreview(null);fetchData();
+
+      window.dispatchEvent(new Event('erp:sales_updated'));window.dispatchEvent(new Event('erp:payments_updated'));
+
+      showToast(`Trip ${updated.deliveryNumber} delivered. Collections saved.`,'success');
+
+    }catch(error){setCompletionError(error.response?.data?.message || error.message || 'Unable to complete trip. No changes were saved.');}
+
+    finally{setTripBusy(false);}
+
   };
+
+
 
   // Cancel Action
+
   const handleOpenCancel = (trip) => {
+
     setSelectedTrip(trip);
+
     setCancelForm({ cancellationReason: '' });
+
     setShowCancelModal(true);
+
   };
+
+
 
   const handleConfirmCancel = async () => {
+
     if (!selectedTrip) return;
+
     if (!cancelForm.cancellationReason.trim()) {
+
       showToast('Please provide a reason for cancelling this delivery', 'error');
+
       return;
+
     }
+
     if(tripBusy)return;
+
     setTripBusy(true);
+
     try {
+
       await deliveryApi.cancel(selectedTrip.id, {
+
         cancellationReason: cancelForm.cancellationReason,
+
       });
+
       showToast(`Trip ${selectedTrip.deliveryNumber} cancelled. Invoices restored to pending.`, 'info');
+
       setSelectedTrip(previous=>({...previous,status:'CANCELLED',invoices:(previous.invoices || []).map(invoice=>({...invoice,deliveryStatus:'PENDING'}))}));
+
       setShowCancelModal(false);
+
       fetchData();
+
     } catch (err) {
+
       showToast(err.response?.data?.message || 'Cancellation failed', 'error');
+
     } finally {setTripBusy(false);}
+
   };
 
+
+
   // -------------------------------------------------------------
+
   // Route / Group Management Actions (matching CustomersHub System)
+
   // -------------------------------------------------------------
+
   const isCustomerActive = (c) => Boolean(c?.isActive ?? c?.active ?? true);
 
+
+
   // Filtered Routes based on route search term
+
   const filteredRoutes = useMemo(() => {
+
     const q = routeSearchTerm.trim().toLowerCase();
+
     if (!q) return routes;
+
     return routes.filter((r) => {
+
       const assignedStaff = employees.find((s) => String(s.id) === String(r.assignedStaffId || r.salesmanId));
+
       const repName = (r.assignedStaffName || r.salesmanName || assignedStaff?.fullName || assignedStaff?.name || '').toLowerCase();
+
       const name = (r.routeName || r.name || '').toLowerCase();
+
       const code = (r.routeCode || '').toLowerCase();
+
       const desc = (r.description || '').toLowerCase();
+
       const area = (r.area || '').toLowerCase();
+
       const days = (r.deliveryDays || '').toLowerCase();
+
       return name.includes(q) || code.includes(q) || repName.includes(q) || desc.includes(q) || area.includes(q) || days.includes(q);
+
     });
+
   }, [routes, routeSearchTerm, employees]);
 
+
+
   // Assigned customers memo for Route View
+
   const assignedCustomerList = useMemo(() => {
+
     if (!selectedRoute && !isCreatingRoute) return [];
+
     const selectedSet = new Set((routeEditForm.selectedCustomerIds || []).map((id) => String(id)));
+
     let list = customers.filter((c) => selectedSet.has(String(c.id)));
+
     if (customerSearchInRoute.trim()) {
+
       const q = customerSearchInRoute.trim().toLowerCase();
+
       list = list.filter(
+
         (c) =>
+
           (c.name && c.name.toLowerCase().includes(q)) ||
+
           (c.code && c.code.toLowerCase().includes(q)) ||
+
           (c.customerCode && c.customerCode.toLowerCase().includes(q)) ||
+
           (c.phone && c.phone.toLowerCase().includes(q)) ||
+
           (c.contactPerson && c.contactPerson.toLowerCase().includes(q)) ||
+
           (c.address && c.address.toLowerCase().includes(q))
+
       );
+
     }
+
     return list;
+
   }, [customers, routeEditForm.selectedCustomerIds, customerSearchInRoute, selectedRoute, isCreatingRoute]);
 
+
+
   // Available customers for Assign Customer popup
+
   const availableCustomersToAssign = useMemo(() => {
+
     if (!showAssignCustomerModal) return [];
+
     const q = assignCustomerSearch.trim().toLowerCase();
+
     if (!q) return customers;
+
     return customers.filter(
+
       (c) =>
+
         (c.name && c.name.toLowerCase().includes(q)) ||
+
         (c.code && c.code.toLowerCase().includes(q)) ||
+
         (c.customerCode && c.customerCode.toLowerCase().includes(q)) ||
+
         (c.phone && c.phone.toLowerCase().includes(q)) ||
+
         (c.contactPerson && c.contactPerson.toLowerCase().includes(q)) ||
+
         (c.address && c.address.toLowerCase().includes(q))
+
     );
+
   }, [customers, assignCustomerSearch, showAssignCustomerModal]);
 
+
+
   const handleOpenRouteView = (route) => {
+
     setSelectedRoute(route);
+
     setIsCreatingRoute(false);
+
     setRouteEditForm({
+
       id: route.id,
+
       name: route.routeName || route.name || '',
+
       routeCode: route.routeCode || '',
+
       description: route.description || '',
+
       area: route.area || '',
+
       deliveryDays: route.deliveryDays || 'Monday, Wednesday, Friday',
+
       assignedStaffId: route.assignedStaffId ? String(route.assignedStaffId) : '',
+
       selectedCustomerIds: (route.customerIds || []).map(String),
+
     });
+
     setCustomerSearchInRoute('');
+
     setShowAssignCustomerModal(false);
+
     setAssignCustomerSearch('');
+
   };
+
+
 
   const handleOpenCreateRouteView = () => {
+
     setSelectedRoute(null);
+
     setIsCreatingRoute(true);
+
     setRouteEditForm({
+
       id: null,
+
       name: '',
+
       routeCode: '',
+
       description: '',
+
       area: '',
+
       deliveryDays: 'Monday, Wednesday, Friday',
+
       assignedStaffId: '',
+
       selectedCustomerIds: [],
+
     });
+
     setCustomerSearchInRoute('');
+
     setShowAssignCustomerModal(false);
+
     setAssignCustomerSearch('');
+
   };
+
+
 
   const handleCloseRouteView = () => {
+
     setSelectedRoute(null);
+
     setIsCreatingRoute(false);
+
     setCustomerSearchInRoute('');
+
     setShowAssignCustomerModal(false);
+
     setAssignCustomerSearch('');
+
   };
 
+
+
   const handleSaveRouteView = async (e, options = {}) => {
+
     if (e && e.preventDefault) e.preventDefault();
+
     if (!isCreatingRoute && !canEditDelivery) {
+
       showToast('Permission denied: Only authorized staff can edit existing delivery routes.', 'error');
+
       return;
-    }
-    const isDraft = Boolean(options?.isDraft);
-    if (isDraft) {
-      const hasAny = Boolean(
-        routeEditForm.name.trim() ||
-        (routeEditForm.routeCode && routeEditForm.routeCode.trim()) ||
-        (routeEditForm.description && routeEditForm.description.trim()) ||
-        (routeEditForm.area && routeEditForm.area.trim()) ||
-        routeEditForm.assignedStaffId ||
-        (routeEditForm.selectedCustomerIds && routeEditForm.selectedCustomerIds.length > 0)
-      );
-      if (!hasAny) {
-        showToast('Please fill at least one field to save a route draft', 'warning');
-        return;
-      }
-    } else {
-      if (!routeEditForm.name.trim()) {
-        showToast('Delivery route name is required', 'error');
-        return;
-      }
+
     }
 
+    const isDraft = Boolean(options?.isDraft);
+
+    if (isDraft) {
+
+      const hasAny = Boolean(
+
+        routeEditForm.name.trim() ||
+
+        (routeEditForm.routeCode && routeEditForm.routeCode.trim()) ||
+
+        (routeEditForm.description && routeEditForm.description.trim()) ||
+
+        (routeEditForm.area && routeEditForm.area.trim()) ||
+
+        routeEditForm.assignedStaffId ||
+
+        (routeEditForm.selectedCustomerIds && routeEditForm.selectedCustomerIds.length > 0)
+
+      );
+
+      if (!hasAny) {
+
+        showToast('Please fill at least one field to save a route draft', 'warning');
+
+        return;
+
+      }
+
+    } else {
+
+      if (!routeEditForm.name.trim()) {
+
+        showToast('Delivery route name is required', 'error');
+
+        return;
+
+      }
+
+    }
+
+
+
     const assignedStaff = employees.find((em) => String(em.id) === String(routeEditForm.assignedStaffId));
+
     const staffName = assignedStaff?.fullName || assignedStaff?.name || '';
+
     const staffIdNum = routeEditForm.assignedStaffId ? Number(routeEditForm.assignedStaffId) : null;
+
     const customerIdsNum = (routeEditForm.selectedCustomerIds || []).map((id) => Number(id)).filter(Boolean);
+
+
 
     const routeNameVal = routeEditForm.name.trim() || (isDraft ? (routeEditForm.routeCode?.trim() ? `Draft Route ${routeEditForm.routeCode.trim()}` : 'Draft Route') : '');
 
+
+
     const payload = {
+
       routeName: routeNameVal,
+
       name: routeNameVal,
+
       routeCode: routeEditForm.routeCode ? routeEditForm.routeCode.trim() : undefined,
+
       description: routeEditForm.description ? routeEditForm.description.trim() : '',
+
       area: routeEditForm.area ? routeEditForm.area.trim() : '',
+
       deliveryDays: routeEditForm.deliveryDays ? routeEditForm.deliveryDays.trim() : (selectedRoute?.deliveryDays || ''),
+
       assignedStaffId: staffIdNum,
+
       customerIds: customerIdsNum,
+
       isDraft,
+
       status: isDraft ? 'DRAFT' : (selectedRoute?.status || 'ACTIVE'),
+
       isActive: !isDraft,
+
     };
 
+
+
     try {
+
       if (isCreatingRoute) {
+
         const res = await deliveryRouteApi.create(payload);
+
         const created = res.data?.data || res.data || res;
+
         const normalized = {
+
           id: created.id,
+
           name: created.routeName || created.name,
+
           routeName: created.routeName || created.name,
+
           routeCode: created.routeCode || '',
+
           description: created.description || '',
+
           area: created.area || routeEditForm.area,
+
           deliveryDays: created.deliveryDays || routeEditForm.deliveryDays,
+
           assignedStaffId: created.assignedStaffId ? String(created.assignedStaffId) : (staffIdNum ? String(staffIdNum) : ''),
+
           assignedStaffName: created.assignedStaffName || staffName,
+
           salesmanId: created.assignedStaffId ? String(created.assignedStaffId) : (staffIdNum ? String(staffIdNum) : ''),
+
           salesmanName: created.assignedStaffName || staffName,
+
           status: created.status || (isDraft ? 'DRAFT' : 'ACTIVE'),
+
           isActive: created.isActive ?? !isDraft,
+
           customerCount: created.customerCount != null ? created.customerCount : customerIdsNum.length,
+
           customerIds: (created.customerIds || customerIdsNum).map(String),
+
           createdAt: created.createdAt || new Date().toISOString(),
+
         };
+
         setRoutes((prev) => [...prev, normalized]);
+
         showToast(isDraft ? `Delivery route draft "${normalized.name}" saved successfully!` : `Delivery route "${normalized.name}" created successfully!`, 'success');
+
         handleCloseRouteView();
+
       } else if (selectedRoute) {
+
         const res = await deliveryRouteApi.update(selectedRoute.id, payload);
+
         const updated = res.data?.data || res.data || res;
+
         const normalized = {
+
           id: updated.id,
+
           name: updated.routeName || updated.name,
+
           routeName: updated.routeName || updated.name,
+
           routeCode: updated.routeCode || '',
+
           description: updated.description || '',
+
           area: updated.area || routeEditForm.area,
+
           deliveryDays: updated.deliveryDays || routeEditForm.deliveryDays,
+
           assignedStaffId: updated.assignedStaffId ? String(updated.assignedStaffId) : (staffIdNum ? String(staffIdNum) : ''),
+
           assignedStaffName: updated.assignedStaffName || staffName,
+
           salesmanId: updated.assignedStaffId ? String(updated.assignedStaffId) : (staffIdNum ? String(staffIdNum) : ''),
+
           salesmanName: updated.assignedStaffName || staffName,
+
           customerCount: updated.customerCount != null ? updated.customerCount : customerIdsNum.length,
+
           customerIds: (updated.customerIds || customerIdsNum).map(String),
+
           createdAt: selectedRoute.createdAt || new Date().toISOString(),
+
         };
+
         setRoutes((prev) => prev.map((r) => (r.id === selectedRoute.id ? normalized : r)));
+
         showToast(`Delivery route "${normalized.name}" updated successfully!`, 'success');
+
       }
+
       handleCloseRouteView();
+
       fetchData();
+
     } catch (err) {
+
       showToast('Error saving delivery route: ' + (err.response?.data?.message || err.message), 'error');
+
     }
+
   };
+
+
 
   const handleExportRoutesCSV = () => {
+
     if (routes.length === 0) {
+
       showToast('No delivery routes to export', 'error');
+
       return;
+
     }
+
     const headers = ['Route Name', 'Route Code', 'Assigned Staff', 'Area', 'Delivery Days', 'Total Customers', 'Description'];
+
     const rows = (filteredRoutes.length > 0 ? filteredRoutes : routes).map((r) => {
+
       const assignedStaff = employees.find((e) => String(e.id) === String(r.assignedStaffId || r.salesmanId));
+
       const staffName = r.assignedStaffName || assignedStaff?.fullName || assignedStaff?.name || 'Unassigned';
+
       const count = r.customerIds?.length || r.customerCount || 0;
+
       return [
+
         `"${(r.routeName || r.name || '').replace(/"/g, '""')}"`,
+
         `"${(r.routeCode || '').replace(/"/g, '""')}"`,
+
         `"${staffName.replace(/"/g, '""')}"`,
+
         `"${(r.area || '').replace(/"/g, '""')}"`,
+
         `"${(r.deliveryDays || '').replace(/"/g, '""')}"`,
+
         count,
+
         `"${(r.description || '').replace(/"/g, '""')}"`,
+
       ];
+
     });
+
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+
     const url = URL.createObjectURL(blob);
+
     const link = document.createElement('a');
+
     link.href = url;
+
     link.setAttribute('download', `delivery_routes_${new Date().toISOString().slice(0, 10)}.csv`);
+
     document.body.appendChild(link);
+
     link.click();
+
     document.body.removeChild(link);
+
     showToast('Delivery routes exported to CSV', 'success');
+
   };
+
+
 
   // Compatibility aliases
+
   const handleOpenCreateRoute = () => handleOpenCreateRouteView();
+
   const handleOpenEditRoute = (r) => handleOpenRouteView(r);
+
   const handleSaveRoute = handleSaveRouteView;
 
+
+
   // Vehicle Management
+
   const handleOpenCreateVehicle = () => {
+
     setVehicleForm({
+
       id: null,
+
       vehicleNumber: '',
+
       model: '',
+
       vehicleType: '',
+
       capacityKg: '',
+
       assignedStaffId: '',
+
       notes: '',
+
     });
+
     setShowVehicleModal(true);
+
   };
+
+
 
   const handleSaveVehicle = async (e, draft = vehicleForm.status === 'DRAFT') => {
+
     e.preventDefault();
+
     if (!draft && (!String(vehicleForm.vehicleNumber || '').trim() || !String(vehicleForm.model || '').trim())) {
+
       showToast('Vehicle plate number and model are required', 'error');
+
       return;
+
     }
+
     if(!draft && !vehicleForm.vehicleType){showToast('Select a vehicle type.','error');return;}
+
     if(!draft && !vehicleForm.assignedStaffId){showToast('Select the staff member responsible for this vehicle.','error');return;}
+
     if(vehicleBusy)return;
+
     setVehicleBusy(true);
+
     try {
+
       const payload = {
+
         vehicleNumber: String(vehicleForm.vehicleNumber || '').trim().toUpperCase(),
+
         model: String(vehicleForm.model || '').trim(),
+
         vehicleType: vehicleForm.vehicleType,
+
         capacityKg: vehicleForm.capacityKg ? Number(vehicleForm.capacityKg) : null,
+
         assignedStaffId: vehicleForm.assignedStaffId ? Number(vehicleForm.assignedStaffId) : null,
+
         draft,
+
         notes: vehicleForm.notes,
+
       };
+
       let saved = null;
+
       if (vehicleForm.id) {
+
         const response = await vehicleApi.update(vehicleForm.id, payload);
+
         saved = response.data?.data || response.data;
+
         showToast('Vehicle updated successfully', 'success');
+
       } else {
+
         const response = await vehicleApi.create(payload);
+
         saved = response.data?.data || response.data;
+
         showToast('Vehicle added successfully', 'success');
+
       }
+
       setShowVehicleModal(false);
+
       if (saved && saved.id) {
+
         setVehicles(prev => [saved, ...prev.filter(v => v.id !== saved.id)]);
+
       }
+
       fetchData();
+
     } catch (err) {
+
       showToast(err.response?.data?.message || 'Failed to save vehicle', 'error');
+
     } finally {setVehicleBusy(false);}
+
   };
+
+
 
   const handleOpenVehicleStatusChange = (vehicle) => {
+
+    if (vehicle.status === 'DRAFT' || vehicle.deliveryAssigned) return;
+
     const current = vehicle.status || 'AVAILABLE';
+
     const validTargets = ['AVAILABLE', 'IN_SERVICE', 'IN_GARAGE'].filter(s => s !== current);
+
     const defaultTarget = current === 'AVAILABLE' ? 'IN_SERVICE' : validTargets[0] || 'AVAILABLE';
+
     setVehicleStatusTransition({
+
       type: 'Vehicle',
+
       number: vehicle.vehicleNumber || `Vehicle draft #${vehicle.id}`,
+
       current,
+
       target: defaultTarget,
+
       vehicle,
+
     });
+
     setVehicleStatusReason('');
+
   };
+
+
 
   const handleConfirmVehicleStatusChange = async () => {
+
     if (!vehicleStatusTransition || vehicleStatusBusy || !vehicleStatusReason.trim()) return;
+
     setVehicleStatusBusy(true);
+
     try {
+
       const vehicleId = vehicleStatusTransition.vehicle.id;
+
       const newStatus = vehicleStatusTransition.target;
+
       const response = await vehicleApi.changeStatus(vehicleId, newStatus, vehicleStatusReason.trim());
+
       const updated = response.data?.data || response.data;
+
       setVehicles(prev => {
+
         const existing = prev.find(v => v.id === vehicleId) || {};
+
         const merged = { ...existing, ...updated, status: newStatus };
+
         return [merged, ...prev.filter(v => v.id !== vehicleId)];
+
       });
+
       if (viewingVehicle && viewingVehicle.id === vehicleId) {
+
         setViewingVehicle(prev => ({ ...prev, ...updated, status: newStatus }));
+
       }
+
       showToast('Vehicle status updated successfully', 'success');
+
       setVehicleStatusTransition(null);
+
     } catch (err) {
+
       showToast(err.response?.data?.message || err.message || 'Failed to update vehicle status', 'error');
+
     } finally {
+
       setVehicleStatusBusy(false);
+
     }
+
   };
+
+
 
   // Filtered deliveries list
+
   const filteredDeliveries = useMemo(() => {
+
     return deliveries.filter((d) => {
+
       const matchSearch =
+
         !searchTerm ||
+
         d.deliveryNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+
         d.vehicleNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+
+        d.pickupName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+
+        (d.deliveryType==='PICKUP' && 'pickup'.includes(searchTerm.toLowerCase())) ||
+
         d.driverName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+
         d.assistantStaffName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+
         d.routeName?.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const matchStatus = statusFilter === 'ALL' || d.status === statusFilter;
-      const matchRoute = routeFilter === 'ALL' || String(d.routeId) === String(routeFilter);
 
-      return matchSearch && matchStatus && matchRoute && matchesDateRange(d.scheduledDate || d.createdAt,deliveryFrom,deliveryTo);
+
+      const matchStatus = statusFilter === 'ALL' || (statusFilter === 'PICKUP' ? d.deliveryType === 'PICKUP' : d.status === statusFilter);
+
+
+
+      return matchSearch && matchStatus && matchesDateRange(d.scheduledDate || d.createdAt,deliveryFrom,deliveryTo);
+
     }).sort((a, b) => {
+
       const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+
       const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+
       if (timeB && timeA && timeB !== timeA) return timeB - timeA;
+
       if (timeB && !timeA) return 1;
+
       if (!timeB && timeA) return -1;
+
       return Number(b.id || 0) - Number(a.id || 0);
+
     });
-  }, [deliveries, searchTerm, statusFilter, routeFilter,deliveryFrom,deliveryTo]);
+
+  }, [deliveries, searchTerm, statusFilter,deliveryFrom,deliveryTo]);
+
+
 
   // Helpers
+
   const formatDuration = (mins) => {
+
     if (!mins && mins !== 0) return '—';
+
     const h = Math.floor(mins / 60);
+
     const m = mins % 60;
+
     if (h === 0) return `${m}m`;
+
     return `${h}h ${m}m`;
+
   };
+
+
 
   const formatTimeStr = (isoStr) => {
+
     if (!isoStr) return '—';
+
     try {
+
       const d = new Date(isoStr);
+
       return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
     } catch {
+
       return isoStr;
+
     }
+
   };
 
-  const invoiceColumns = [
-    {
-      label: 'Invoice number',
-      value: row => {
-        const isSpecial = (selectedTrip?.specialInvoiceIds || []).map(String).includes(String(row.id));
-        return isSpecial ? `${row.invoiceNumber} (Special)` : row.invoiceNumber;
-      },
-      render: row => {
-        const isSpecial = (selectedTrip?.specialInvoiceIds || []).map(String).includes(String(row.id));
-        return (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
-              {row.invoiceNumber}
-            </span>
-            {isSpecial && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  background: '#fef3c7',
-                  color: '#92400e',
-                  border: '1px solid #fde68a',
-                  borderRadius: '9999px',
-                  padding: '1px 6px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  lineHeight: '14px',
-                }}
-              >
-                ⚡ Special Invoice
-              </span>
-            )}
-          </div>
-        );
-      }
-    },
-    { label: 'Customer', value: row => row.customerName },
-    { label: 'Address', value: row => row.address || row.customerAddress || '—' },
-    { label: 'Amount (LKR)', value: row => Number(row.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
-    { label: 'Status', value: row => row.deliveryStatus || selectedTrip?.status || '—' }
+
+
+  const [viewingDeliveryInvoice,setViewingDeliveryInvoice]=useState(null);
+
+  const viewDeliveryInvoice=async row=>{
+
+    try{const res=await salesApi.getById(row.publicId || row.id);setViewingDeliveryInvoice({...row,...(res.data?.data || res.data)});return;}catch{}
+
+    if(Array.isArray(row.items)){setViewingDeliveryInvoice(row);return;}
+
+    try{const response=await deliveryApi.getById(selectedTrip.id);const trip=response.data?.data || response.data;const invoice=(trip.invoices || []).find(item=>String(item.id)===String(row.id));if(!invoice)throw new Error('Invoice is no longer on this delivery');setViewingDeliveryInvoice(invoice);}catch(error){showToast(error.response?.data?.message || error.message || 'Could not load invoice products.','error');}
+
+  };
+
+  const invoiceProductColumns=[
+
+    {label:'Product ID / Name',value:line=>`${line.productSku || line.productId} · ${line.productName}`},
+
+    {label:'Qty',numeric:true,value:line=>line.quantity},
+
+    {label:'Unit Price (LKR)',numeric:true,value:line=>Number(line.unitPrice || 0).toLocaleString(undefined,{minimumFractionDigits:2})},
+
+    {label:'POS Discount',numeric:true,value:line=>`${Number(line.discountRate || 0)}% + LKR ${Number(line.discountAmount || 0).toFixed(2)}`},
+
+    {label:'Line Net (LKR)',numeric:true,value:line=>Number(line.totalPrice ?? line.subtotal ?? 0).toLocaleString(undefined,{minimumFractionDigits:2})}
+
   ];
-  const printTrip=trip=>{const escape=value=>String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));const driverDisplay=[trip.driverName,trip.driverPhone?`📞 ${trip.driverPhone}`:null].filter(Boolean).join(' · ');const assistantDisplay=[trip.assistantStaffName,trip.assistantStaffPhone?`📞 ${trip.assistantStaffPhone}`:null].filter(Boolean).join(' · ');const meta=[['Delivery number',trip.deliveryNumber],['Route',trip.routeName],['Vehicle',trip.vehicleNumber],['Driver',driverDisplay],['Assistant',assistantDisplay],['Scheduled date',trip.scheduledDate],...(trip.status==='RESCHEDULED'||trip.rescheduleReason?[['Rescheduled date',trip.rescheduledDate||trip.scheduledDate],['Reschedule reason',trip.rescheduleReason]]:[]),...(trip.status==='CANCELLED'||trip.cancellationReason?[['Cancellation reason',trip.cancellationReason]]:[]),['Remarks',trip.notes]];printA4Report({title:'Delivery Manifest',metaItems:meta.map(([label,value])=>({label,value:escape(value)})),columns:invoiceColumns.map(column=>({header:column.label,accessor:row=>escape(column.value(row))})),data:trip.invoices || [],summaryItems:[{label:'Total (LKR)',value:Number(trip.totalAmount || 0).toLocaleString(undefined,{minimumFractionDigits:2})}]});};
+
+  const invoiceColumns = [
+
+    {
+
+      label: 'Invoice number',
+
+      value: row => {
+
+        const isSpecial = (selectedTrip?.specialInvoiceIds || []).map(String).includes(String(row.id));
+
+        return isSpecial ? `${row.invoiceNumber} (Special)` : row.invoiceNumber;
+
+      },
+
+      render: row => {
+
+        const isSpecial = (selectedTrip?.specialInvoiceIds || []).map(String).includes(String(row.id));
+
+        return (
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+
+            <button type="button" className="delivery-invoice-products-link" aria-label={`View products on invoice ${row.invoiceNumber}`} onClick={event=>{event.stopPropagation();viewDeliveryInvoice(row);}}>{row.invoiceNumber}</button>
+
+            {isSpecial && (
+
+              <StatusBadge status="URGENT" label="Urgent Invoice"/>
+
+            )}
+
+          </div>
+
+        );
+
+      }
+
+    },
+
+    { label: 'Customer', value: row => row.customerName },
+
+    { label: 'Address', value: row => row.address || row.customerAddress || '—' },
+
+    { label: 'Amount (LKR)', value: row => Number(row.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
+
+    { label: 'Status', value: row => row.deliveryStatus || selectedTrip?.status || '—' }
+
+  ];
+
+  const printTrip = trip => {
+
+    const escape = value => String(value ?? '—').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+
+    const pickup = trip.deliveryType === 'PICKUP';
+
+    const driverDisplay = [trip.driverName, trip.driverPhone].filter(Boolean).join(' · ');
+
+    const assistantDisplay = [trip.assistantStaffName, trip.assistantStaffPhone].filter(Boolean).join(' · ');
+
+    const meta = pickup ? [
+
+      ['Pickup number',trip.deliveryNumber], ['Method','Customer pickup'],
+
+      ['Pickup person',trip.pickupName], ['NIC',trip.pickupNic], ['Vehicle',trip.vehicleNumber],
+
+      ['Collected at',String(trip.pickupCollectedAt || '').replace('T',' ')], ['Remarks',trip.notes],
+
+    ] : [
+
+      ['Delivery number',trip.deliveryNumber], ['Route',trip.routeName], ['Vehicle',trip.vehicleNumber],
+
+      ['Driver',driverDisplay], ['Assistant',assistantDisplay], ['Scheduled date',trip.scheduledDate],
+
+      ...(trip.status==='RESCHEDULED' || trip.rescheduleReason ? [['Rescheduled date',trip.rescheduledDate || trip.scheduledDate],['Reschedule reason',trip.rescheduleReason]] : []),
+
+      ...(trip.status==='CANCELLED' || trip.cancellationReason ? [['Cancellation reason',trip.cancellationReason]] : []),
+
+      ['Remarks',trip.notes],
+
+    ];
+
+    printA4Report({title:pickup?'Pickup Receipt':'Delivery Manifest',metaItems:meta.map(([label,value])=>({label,value:escape(value)})),columns:invoiceColumns.map(column=>({header:column.label,accessor:row=>escape(column.value(row))})),data:trip.invoices || [],summaryItems:[{label:'Total (LKR)',value:Number(trip.totalAmount || 0).toLocaleString(undefined,{minimumFractionDigits:2})}]});
+
+  };
+
   const loadTrip=async(row,print=false)=>{try{const response=await deliveryApi.getById(row.id);const trip=response.data?.data || response.data || row;if(print)printTrip(trip);else {setSelectedTrip(trip);setShowManifestModal(true);}}catch(error){showToast(error.message || 'Could not load delivery','error');}};
-  if(showVehicleModal)return <div className="delivery-theme purchasing-no-shadows" style={{display:'flex',flex:1,minHeight:0}}><DeliveryVehicleWorkspace employees={employees} staffLoading={staffLoading} staffError={staffError} onRetryStaff={loadStaff} form={vehicleForm} setForm={setVehicleForm} busy={vehicleBusy} onClose={()=>setShowVehicleModal(false)} onSave={handleSaveVehicle}/></div>;
-  if(showCreateTripModal)return <div className="delivery-theme purchasing-no-shadows" style={{display:'flex',flex:1,minHeight:0}}><DeliveryWorkspace form={newTripForm} setForm={setNewTripForm} warehouses={warehouses} routes={routes} vehicles={vehicles} employees={employees} customers={customers} invoices={pendingInvoices} busy={tripBusy} onClose={()=>setShowCreateTripModal(false)} onSave={handleCreateDeliveryTrip}/></div>;
+
+  if(showVehicleModal)return <div className="delivery-theme purchasing-no-shadows erp-page" data-focused="true" style={{display:'flex',flex:1,minHeight:0,minWidth:0,height:'100%',boxSizing:'border-box',overflow:'hidden'}}><DeliveryVehicleWorkspace employees={employees} staffLoading={staffLoading} staffError={staffError} onRetryStaff={loadStaff} form={vehicleForm} setForm={setVehicleForm} busy={vehicleBusy} onClose={()=>setShowVehicleModal(false)} onSave={handleSaveVehicle}/></div>;
+
+  if(showCreateTripModal)return <div className="delivery-theme purchasing-no-shadows erp-page" data-focused="true" style={{display:'flex',flex:1,minHeight:0,minWidth:0,height:'100%',boxSizing:'border-box',overflow:'hidden'}}><DeliveryWorkspace form={newTripForm} setForm={setNewTripForm} warehouses={warehouses} routes={routes} vehicles={vehicles} employees={employees} customers={customers} invoices={pendingInvoices} busy={tripBusy} onClose={()=>setShowCreateTripModal(false)} onSave={handleCreateDeliveryTrip}/></div>;
+
+
+
+  const isRouteFocus = currentTab === 'routes' && isRouteWorkspaceOpen;
+
+
 
   return (
-    <div className={`delivery-theme ${currentTab==='routes'?'':'inventory-theme '}purchasing-no-shadows erp-page`}
+
+    <div className={`delivery-theme ${currentTab==='routes'?'':'inventory-theme '}purchasing-no-shadows erp-page ${isRouteFocus ? 'delivery-route-focus' : ''}`} data-focused={isRouteFocus}
+
       style={{
-        padding: '24px 32px',
+
+        padding: isRouteFocus ? 'var(--erp-page-padding)' : '24px 32px',
+
         flex: 1,
+
         height: '100%',
+
         maxHeight: '100%',
+
         minHeight: 0,
+
         width: '100%',
+
         maxWidth: '100%',
+
         boxSizing: 'border-box',
+
         backgroundColor: '#f8fafc',
+
         fontFamily: "var(--font-sans, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif)",
+
         display: 'flex',
+
         flexDirection: 'column',
+
         overflow: 'hidden',
+
       }}
+
     >
+
       {/* Page Header (Fixed / Sticky to Desktop Screen - Matching CustomersHub) */}
-      <div className="erp-page-header"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          flexShrink: 0,
-        }}
-      >
-        <div>
-          <h1 className="erp-page-title"
 
-          >
-            Delivery Management
-          </h1>
-          <p className="erp-page-description">
-            Dispatch warehouse orders, assign delivery staff and vehicles, plan delivery routes, and track vehicle trips.
-          </p>
+      {!isRouteFocus && (
+
+        <div className="erp-page-header"
+
+          style={{
+
+            display: 'flex',
+
+            justifyContent: 'space-between',
+
+            flexShrink: 0,
+
+          }}
+
+        >
+
+          <div>
+
+            <h1 className="erp-page-title"
+
+
+
+            >
+
+              Delivery Management
+
+            </h1>
+
+            <p className="erp-page-description">
+
+              Dispatch warehouse orders, assign delivery staff and vehicles, plan delivery routes, and track vehicle trips.
+
+            </p>
+
+          </div>
+
+
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+
+            {(
+
+              <button disabled={!canWriteTab(user,'delivery','deliveries')} className="erp-button erp-button-primary"
+
+                type="button"
+
+                onClick={handleOpenCreateTrip}
+
+                style={{
+
+                  padding: '9px 18px',
+
+                  display: 'inline-flex',
+
+                  alignItems: 'center',
+
+                  gap: '8px',
+
+                  cursor: 'pointer',
+
+                }}
+
+              >
+
+                <Plus size={17} /> New Delivery
+
+              </button>
+
+            )}
+
+
+
+            {<button type="button" className="erp-button erp-button-primary" disabled={!canWriteTab(user,'delivery','deliveries')} onClick={()=>handleOpenCreateTrip('PICKUP')}><CheckCircle2 size={17}/> Pickup</button>}          </div>
+
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {currentTab !== 'vehicles' && (
-            <button disabled={!canWriteTab(user,'delivery','deliveries')} className="erp-button erp-button-primary"
-              type="button"
-              onClick={handleOpenCreateTrip}
-              style={{
-                padding: '9px 18px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                cursor: 'pointer',
-              }}
-            >
-              <Plus size={17} /> New Delivery
-            </button>
-          )}
+      )}
 
-          {currentTab === 'vehicles' && (
-            <button disabled={!canWriteTab(user,'delivery',currentTab)} className="erp-button erp-button-primary"
-              type="button"
-              onClick={handleOpenCreateVehicle}
-              style={{
-                padding: '9px 18px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                cursor: 'pointer',
-              }}
-            >
-              <Plus size={17} /> New Vehicle
-            </button>
-          )}
-        </div>
-      </div>
+
 
       {/* Subtabs Bar (Underline Style matching CustomersHub - Fixed / Sticky) */}
-      <ErpTabs module="delivery"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          borderBottom: '1px solid #e2e8f0',
-          flexShrink: 0,
-        }}
-      >
-        <ErpTab tabId="deliveries" data-active={currentTab === 'deliveries'} aria-pressed={currentTab === 'deliveries'}
-          type="button"
-          onClick={() => setCurrentTab('deliveries')}
+
+      {!isRouteFocus && (
+
+        <ErpTabs module="delivery"
+
+          style={{
+
+            display: 'flex',
+
+            alignItems: 'center',
+
+            borderBottom: '1px solid #e2e8f0',
+
+            flexShrink: 0,
+
+          }}
 
         >
-          <Truck size={16} /> Delivery Trips
-        </ErpTab>
 
-        <ErpTab tabId="routes" data-active={currentTab === 'routes'} aria-pressed={currentTab === 'routes'}
-          type="button"
-          onClick={() => setCurrentTab('routes')}
+          <ErpTab tabId="deliveries" data-active={currentTab === 'deliveries'} aria-pressed={currentTab === 'deliveries'}
 
-        >
-          <Navigation size={16} /> Delivery Routes
-        </ErpTab>
+            type="button"
 
-        <ErpTab tabId="vehicles" data-active={currentTab === 'vehicles'} aria-pressed={currentTab === 'vehicles'}
-          type="button"
-          onClick={() => setCurrentTab('vehicles')}
+            onClick={() => setCurrentTab('deliveries')}
 
-        >
-          <Gauge size={16} /> Vehicles
-        </ErpTab>
 
-      </ErpTabs>
 
-      {currentTab==='deliveries' && <DeliveryDirectory title="Delivery Trips" rows={filteredDeliveries} query={searchTerm} onQuery={setSearchTerm} loading={loading} onRefresh={fetchData} onView={row=>loadTrip(row)} onPrint={row=>loadTrip(row,true)} columns={[{label:'Delivery number',code:true,value:row=>row.deliveryNumber},{label:'Route',value:row=>row.routeName},{label:'Vehicle',value:row=>row.vehicleNumber},{label:'Driver / assistant',value:row=>[row.driverName,row.assistantStaffName].filter(Boolean).join(' / ')},{label:'Invoices',value:row=>row.totalInvoicesCount ?? 0},{label:'Date',value:row=>row.scheduledDate},{label:'Status',status:true,value:row=>row.status},{label:'Remarks',value:row=>row.notes}]} filters={<><FilterSelect aria-label="Delivery status" title="Filter deliveries by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option>{['DRAFT','SCHEDULED','RESCHEDULED','IN_TRANSIT','DELIVERED','CANCELLED'].map(status=><option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}</FilterSelect><FilterSelect className="inventory-full-label-filter" aria-label="Delivery route filter" title="Filter deliveries by route" value={routeFilter} style={{width:'auto'}} onChange={event=>setRouteFilter(event.target.value)}><option value="ALL">All Routes</option>{routes.map(route=><option key={route.id} value={route.id}>{route.routeName}</option>)}</FilterSelect><DateRangePicker documentType="Delivery" from={deliveryFrom} to={deliveryTo} onChange={(from,to)=>{setDeliveryFrom(from);setDeliveryTo(to);}}/></>}/> }
+          >
 
-      {currentTab==='routes' && <CustomersHub activeSubTab="groups" deliveryMode/>}
-      {currentTab==='vehicles' && <DeliveryDirectory title="Vehicles" rows={vehicles.filter(row=>{
+            <Truck size={16} /> Delivery Trips
+
+          </ErpTab>
+
+
+
+          <ErpTab tabId="routes" data-active={currentTab === 'routes'} aria-pressed={currentTab === 'routes'}
+
+            type="button"
+
+            onClick={() => setCurrentTab('routes')}
+
+
+
+          >
+
+            <Navigation size={16} /> Delivery Routes
+
+          </ErpTab>
+
+
+
+          <ErpTab tabId="vehicles" data-active={currentTab === 'vehicles'} aria-pressed={currentTab === 'vehicles'}
+
+            type="button"
+
+            onClick={() => setCurrentTab('vehicles')}
+
+
+
+          >
+
+            <Gauge size={16} /> Vehicles
+
+          </ErpTab>
+
+
+
+        </ErpTabs>
+
+      )}
+
+
+
+      {currentTab==='deliveries' && <>{deliveryWorkflow && <header className="delivery-workflow-header"><div><h2>{deliveryWorkflow==='dispatch'?'Dispatch Delivery':'Complete Delivery'}</h2><p>{deliveryWorkflow==='dispatch'?'Select a scheduled delivery to confirm departure.':'Select an in-transit delivery to review invoices and payments.'}</p></div><button type="button" className="erp-button" disabled={tripBusy} onClick={()=>setDeliveryWorkflow(null)}><X size={16}/>Back to deliveries</button></header>}<DeliveryDirectory className="delivery-trips-directory" title={deliveryWorkflow==='dispatch'?'Deliveries to dispatch':deliveryWorkflow==='complete'?'Deliveries to complete':'Delivery Trips'} toolbarActions={canEditDelivery && !deliveryWorkflow && <div className="delivery-toolbar-workflows"><button type="button" className="erp-button delivery-dispatch-button" disabled={loading || tripBusy} onClick={()=>{setWorkflowQuery('');setDeliveryWorkflow('dispatch');}}><Navigation size={15}/>Dispatch Delivery</button><button type="button" className="erp-button delivery-complete-button" disabled={loading || tripBusy} onClick={()=>{setWorkflowQuery('');setDeliveryWorkflow('complete');}}><CheckCircle2 size={15}/>Complete Delivery</button></div>} rows={deliveryWorkflow ? deliveries.filter(trip=>trip.deliveryType!=='PICKUP' && (deliveryWorkflow==='dispatch'?['SCHEDULED','RESCHEDULED'].includes(trip.status):trip.status==='IN_TRANSIT') && [trip.deliveryNumber,trip.routeName,trip.vehicleNumber,trip.driverName,trip.assistantStaffName,trip.notes].some(value=>String(value || '').toLowerCase().includes(workflowQuery.trim().toLowerCase()))) : filteredDeliveries} query={deliveryWorkflow?workflowQuery:searchTerm} onQuery={deliveryWorkflow?setWorkflowQuery:setSearchTerm} loading={loading} onRefresh={fetchData} onView={row=>{if(tripBusy)return;if(deliveryWorkflow==='dispatch')handleOpenDispatch(row);else if(deliveryWorkflow==='complete')handleOpenComplete(row);else loadTrip(row);}} onPrint={row=>loadTrip(row,true)} columns={[{label:'Delivery number',code:true,value:row=>row.deliveryNumber},{label:'Route',value:row=>row.routeName},{label:'Vehicle',value:row=>row.vehicleNumber},{label:'Delivery / pickup contact',value:row=>row.deliveryType==='PICKUP'?row.pickupName:[row.driverName,row.assistantStaffName].filter(Boolean).join(' / ')},{label:'Date',value:row=>row.scheduledDate},{label:'Status',value:row=><StatusBadge status={row.status} label={row.deliveryType==='PICKUP' && row.status==='DELIVERED' ? 'Pickup' : undefined}/>},{label:'Remarks',value:row=>row.notes}]} filters={!deliveryWorkflow && <><DateRangePicker documentType="Delivery" from={deliveryFrom} to={deliveryTo} onChange={(from,to)=>{setDeliveryFrom(from);setDeliveryTo(to);}}/><FilterSelect searchable={false} aria-label="Delivery status" title="Filter deliveries by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="PICKUP">Pickup</option>{['DRAFT','SCHEDULED','RESCHEDULED','IN_TRANSIT','DELIVERED','CANCELLED'].map(status=><option key={status} value={status}>{status.toLowerCase().split('_').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' ')}</option>)}</FilterSelect></>}/></> }
+
+
+
+      {currentTab==='routes' && (
+
+        <CustomersHub
+
+          activeSubTab="groups"
+
+          deliveryMode
+
+          onWorkspaceChange={setIsRouteWorkspaceOpen}
+
+        />
+
+      )}
+
+      {currentTab==='vehicles' && <DeliveryDirectory title="Vehicles" toolbarActions={<button type="button" className="erp-button erp-button-primary" disabled={!canWriteTab(user,'delivery','vehicles')} onClick={handleOpenCreateVehicle}><Plus size={17}/>New Vehicle</button>} rows={vehicles.filter(row=>{
+
         const matchesSearch = [row.vehicleNumber,row.model,row.vehicleType,row.assignedStaffName,row.assignedStaffEmployeeCode,row.notes].some(value=>String(value || '').toLowerCase().includes(vehicleSearch.toLowerCase()));
+
         const matchesStatus = vehicleStatusFilter === 'ALL' || row.status === vehicleStatusFilter;
+
         return matchesSearch && matchesStatus;
-      })} query={vehicleSearch} onQuery={setVehicleSearch} loading={loading} onRefresh={fetchData} filters={<FilterSelect aria-label="Vehicle status" title="Filter vehicles by status" value={vehicleStatusFilter} onChange={event=>setVehicleStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="AVAILABLE">Available</option><option value="IN_GARAGE">In Garage</option><option value="IN_SERVICE">In Service</option><option value="DRAFT">Draft</option></FilterSelect>} columns={[{label:'Plate number',code:true,value:row=>row.vehicleNumber || `Vehicle draft #${row.id}`},{label:'Vehicle model',value:row=>row.model},{label:'Type',value:row=>row.vehicleType},{label:'Responsible staff',value:row=>[row.assignedStaffName,row.assignedStaffEmployeeCode].filter(Boolean).join(' / ') || 'Unassigned'},{label:'Capacity (kg)',value:row=>row.capacityKg},{label:'Status',status:true,value:row=>row.status},{label:'Remarks',value:row=>row.notes}]} canEdit={canEditDelivery} onDelete={row=>vehicleDeletion.requestDeletion({...row,name:row.vehicleNumber || `Vehicle draft #${row.id}`})} onView={setViewingVehicle} onEdit={row=>{setVehicleForm({...row,capacityKg:row.capacityKg ?? '',notes:row.notes || ''});setShowVehicleModal(true);}}/>}
+
+      })} query={vehicleSearch} onQuery={setVehicleSearch} loading={loading} onRefresh={fetchData} filters={<FilterSelect aria-label="Vehicle status" title="Filter vehicles by status" value={vehicleStatusFilter} onChange={event=>setVehicleStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On Delivery</option><option value="IN_GARAGE">In Garage</option><option value="IN_SERVICE">In Service</option><option value="DRAFT">Draft</option></FilterSelect>} columns={[{label:'Plate number',code:true,value:row=>row.vehicleNumber || `Vehicle draft #${row.id}`},{label:'Vehicle model',value:row=>row.model},{label:'Type',value:row=>row.vehicleType},{label:'Responsible staff',value:row=>[row.assignedStaffName,row.assignedStaffEmployeeCode].filter(Boolean).join(' / ') || 'Unassigned'},{label:'Capacity (kg)',value:row=>row.capacityKg},{label:'Status',status:true,value:row=>row.status},{label:'Remarks',value:row=>row.notes}]} canEdit={canEditDelivery} onDelete={row=>vehicleDeletion.requestDeletion({...row,name:row.vehicleNumber || `Vehicle draft #${row.id}`})} onView={setViewingVehicle} onEdit={row=>{setVehicleForm({...row,capacityKg:row.capacityKg ?? '',notes:row.notes || ''});setShowVehicleModal(true);}}/>}
+
+
 
       {showDispatchModal && selectedTrip && <DeliveryActionDialog mode="dispatch" trip={selectedTrip} form={dispatchForm} setForm={setDispatchForm} busy={tripBusy} onClose={()=>setShowDispatchModal(false)} onConfirm={handleConfirmDispatch}/>}
+
       {showRescheduleModal && selectedTrip && <DeliveryActionDialog mode="reschedule" trip={selectedTrip} form={rescheduleForm} setForm={setRescheduleForm} busy={tripBusy} onClose={()=>setShowRescheduleModal(false)} onConfirm={handleConfirmReschedule}/>}
-      {showCompleteModal && selectedTrip && <DeliveryActionDialog mode="complete" trip={selectedTrip} form={completeForm} setForm={setCompleteForm} busy={tripBusy} onClose={()=>setShowCompleteModal(false)} onConfirm={handleConfirmComplete}/>}
+
+      {showCompleteModal && completionPreview && <DeliveryCompletionWorkspace key={completionPreview.trip.id} preview={completionPreview} user={user} busy={tripBusy} error={completionError} onClose={()=>{if(!tripBusy){setShowCompleteModal(false);setCompletionPreview(null);}}} onSubmit={handleConfirmComplete}/>}
+
       {showCancelModal && selectedTrip && <DeliveryActionDialog mode="cancel" trip={selectedTrip} form={cancelForm} setForm={setCancelForm} busy={tripBusy} onClose={()=>setShowCancelModal(false)} onConfirm={handleConfirmCancel}/>}
 
-      {showManifestModal && selectedTrip && <PurchaseInspectionModal type="Delivery" number={selectedTrip.deliveryNumber} status={selectedTrip.status} rows={selectedTrip.invoices || []} columns={invoiceColumns} tableToolbar tableSearchPlaceholder="Search invoice or customer..." tableSearchLabel="Search delivery invoices" emptyMessage="No matching invoices found." onPrint={()=>printTrip(selectedTrip)} onClose={()=>setShowManifestModal(false)} details={[{label:'Route',value:selectedTrip.routeName},{label:'Warehouse',value:selectedTrip.warehouseName},{label:'Vehicle',value:selectedTrip.vehicleNumber},{label:'Driver',value:selectedTrip.driverName?[selectedTrip.driverName,selectedTrip.driverPhone?`📞 ${selectedTrip.driverPhone}`:null].filter(Boolean).join(' · '):'—'},{label:'Assistant',value:selectedTrip.assistantStaffName?[selectedTrip.assistantStaffName,selectedTrip.assistantStaffPhone?`📞 ${selectedTrip.assistantStaffPhone}`:null].filter(Boolean).join(' · '):'—'},{label:'Scheduled date',value:selectedTrip.scheduledDate},...(selectedTrip.status==='RESCHEDULED'||selectedTrip.rescheduleReason?[{label:'Rescheduled date',value:selectedTrip.rescheduledDate||selectedTrip.scheduledDate},{label:'Reschedule reason',value:selectedTrip.rescheduleReason,wide:true}]:[]),...(selectedTrip.status==='CANCELLED'||selectedTrip.cancellationReason?[{label:'Cancellation reason',value:selectedTrip.cancellationReason,wide:true}]:[]),{label:'Total (LKR)',value:Number(selectedTrip.totalAmount || 0).toLocaleString(undefined,{minimumFractionDigits:2})},...(selectedTrip.departureTime?[{label:'Departure',value:formatTimeStr(selectedTrip.departureTime)}]:[]),...(selectedTrip.returnTime?[{label:'Return',value:formatTimeStr(selectedTrip.returnTime)}]:[]),{label:'Remarks',value:selectedTrip.notes}]} detailActions={canEditDelivery ? [...(['SCHEDULED','RESCHEDULED'].includes(selectedTrip.status)?[{label:'Dispatch Delivery',icon:Navigation,tone:'success',onClick:()=>handleOpenDispatch(selectedTrip)},{label:'Reschedule Delivery',icon:CalendarClock,tone:'warning',onClick:()=>handleOpenReschedule(selectedTrip)}]:[]),...(selectedTrip.status==='IN_TRANSIT'?[{label:'Complete Delivery',icon:CheckCircle2,tone:'success',onClick:()=>handleOpenComplete(selectedTrip)}]:[]),...(['SCHEDULED','RESCHEDULED','IN_TRANSIT'].includes(selectedTrip.status)?[{label:'Cancel Delivery',icon:X,tone:'danger',onClick:()=>handleOpenCancel(selectedTrip)}]:[])] : []}/>}
+
+
+      {showManifestModal && selectedTrip && !viewingDeliveryInvoice && <PurchaseInspectionModal type="Delivery" number={selectedTrip.deliveryNumber} status={selectedTrip.status} rows={selectedTrip.invoices || []} columns={invoiceColumns} onRowClick={viewDeliveryInvoice} tableToolbar tableSearchPlaceholder="Search invoice or customer..." tableSearchLabel="Search delivery invoices" emptyMessage="No matching invoices found." onPrint={()=>printTrip(selectedTrip)} onClose={()=>setShowManifestModal(false)} details={[...(selectedTrip.deliveryType==='PICKUP'?[{label:'Method',value:'Customer pickup'},{label:'Pickup person',value:selectedTrip.pickupName},{label:'NIC',value:selectedTrip.pickupNic},{label:'Collected at',value:String(selectedTrip.pickupCollectedAt || '').replace('T',' ')}]:[]),...(selectedTrip.deliveryType==='PICKUP'?[]:[{label:'Route',value:selectedTrip.routeName}]),{label:'Warehouse',value:selectedTrip.warehouseName},{label:'Vehicle',value:selectedTrip.vehicleNumber},...(selectedTrip.deliveryType==='PICKUP'?[]:[{label:'Driver',value:selectedTrip.driverName?[selectedTrip.driverName,selectedTrip.driverPhone?`📞 ${selectedTrip.driverPhone}`:null].filter(Boolean).join(' · '):'—'},{label:'Assistant',value:selectedTrip.assistantStaffName?[selectedTrip.assistantStaffName,selectedTrip.assistantStaffPhone?`📞 ${selectedTrip.assistantStaffPhone}`:null].filter(Boolean).join(' · '):'—'},{label:'Scheduled date',value:selectedTrip.scheduledDate}]),...(selectedTrip.status==='RESCHEDULED'||selectedTrip.rescheduleReason?[{label:'Rescheduled date',value:selectedTrip.rescheduledDate||selectedTrip.scheduledDate},{label:'Reschedule reason',value:selectedTrip.rescheduleReason,wide:true}]:[]),...(selectedTrip.status==='CANCELLED'||selectedTrip.cancellationReason?[{label:'Cancellation reason',value:selectedTrip.cancellationReason,wide:true}]:[]),{label:'Total (LKR)',value:Number(selectedTrip.totalAmount || 0).toLocaleString(undefined,{minimumFractionDigits:2})},...(selectedTrip.departureTime?[{label:'Departure',value:formatTimeStr(selectedTrip.departureTime)}]:[]),...(selectedTrip.returnTime?[{label:'Return',value:formatTimeStr(selectedTrip.returnTime)}]:[]),...(selectedTrip.rejectedReturns?.length?[{label:'Rejected goods to hand back',wide:true,value:selectedTrip.rejectedReturns.map(record=>`${record.customerName} · ${record.returnNumber} · ${record.invoiceNumber}: ${record.items.map(item=>`${item.productName} × ${item.quantity}`).join(', ')}`).join(' | ')}]:[]),{label:'Remarks',value:selectedTrip.notes}]} detailActions={canEditDelivery ? [...(['SCHEDULED','RESCHEDULED'].includes(selectedTrip.status)?[{label:'Reschedule Delivery',icon:CalendarClock,tone:'warning',onClick:()=>handleOpenReschedule(selectedTrip)}]:[]),...(['SCHEDULED','RESCHEDULED','IN_TRANSIT'].includes(selectedTrip.status)?[{label:'Cancel Delivery',icon:X,tone:'danger',onClick:()=>handleOpenCancel(selectedTrip)}]:[])] : []}/>}
+
+      {viewingDeliveryInvoice && <InvoiceViewModal invoice={viewingDeliveryInvoice} onClose={()=>setViewingDeliveryInvoice(null)}/>}
+
       {vehicleDeletion.deletionDialog}
+
       {viewingVehicle && <VehicleDetailsModal onDelete={()=>vehicleDeletion.requestDeletion({...viewingVehicle,name:viewingVehicle.vehicleNumber || `Vehicle draft #${viewingVehicle.id}`})} vehicle={viewingVehicle} canManage={canEditDelivery} onClose={()=>setViewingVehicle(null)} onEdit={()=>{setVehicleForm({...viewingVehicle,capacityKg:viewingVehicle.capacityKg ?? '',notes:viewingVehicle.notes || ''});setViewingVehicle(null);setShowVehicleModal(true);}} onChangeStatus={()=>handleOpenVehicleStatusChange(viewingVehicle)}/>}
+
       {vehicleStatusTransition && <PurchasingStatusDialog
+
         title="Change Vehicle Status"
+
         confirmLabel="Save changes"
+
         closeLabel="Cancel"
+
         pending={vehicleStatusTransition}
+
         targetOptions={['AVAILABLE','IN_SERVICE','IN_GARAGE'].filter(s => s !== (vehicleStatusTransition.current || vehicleStatusTransition.vehicle?.status))}
+
         onTargetChange={newTarget=>setVehicleStatusTransition(prev=>({...prev,target:newTarget}))}
+
         reason={vehicleStatusReason}
+
         onReasonChange={setVehicleStatusReason}
+
         reasonPlaceholder="Explain why this vehicle status needs to change..."
+
         busy={vehicleStatusBusy}
+
         onClose={()=>!vehicleStatusBusy && setVehicleStatusTransition(null)}
+
         onConfirm={handleConfirmVehicleStatusChange}
+
       />}
 
+
+
       {viewingRoute && <PurchaseInspectionModal type="Route" number={viewingRoute.routeCode || viewingRoute.routeName} status={viewingRoute.status || (viewingRoute.isActive?'ACTIVE':'INACTIVE')} tableToolbar tableSearchPlaceholder="Search customer code or name..." tableSearchLabel="Search route customers" emptyMessage="No matching customers found." rows={customers.filter(customer=>(viewingRoute.customerIds || []).map(String).includes(String(customer.id)) || String(customer.routeId)===String(viewingRoute.id))} columns={[{label:'Customer code',value:row=>row.customerCode || row.code},{label:'Customer',value:row=>row.name || row.customerName},{label:'Phone',value:row=>row.phone},{label:'Address',value:row=>row.address}]} onClose={()=>setViewingRoute(null)} details={[{label:'Route',value:viewingRoute.routeName},{label:'Area',value:viewingRoute.area},{label:'Assigned staff',value:viewingRoute.assignedStaffName},{label:'Remarks',value:viewingRoute.description}]} detailActions={canEditDelivery?[{label:'Edit Route',icon:Edit2,onClick:()=>{handleOpenRouteView(viewingRoute);setViewingRoute(null);}}]:[]}/>}
+
       {/* MODAL 6: DELIVERY ROUTE VIEW POPUP (SPLIT 2 COLUMNS)          */}
+
       {/* ------------------------------------------------------------- */}
+
       {(selectedRoute || isCreatingRoute) && (
+
         <div
+
           className="modal-backdrop delivery-dialog"
+
           style={{ padding: '12px', zIndex: 1100, overflowY: 'auto' }}
+
         >
+
           <div
+
             className="glass-modal"
+
             style={{
+
               width: '100%',
+
               maxWidth: '1040px',
+
               backgroundColor: '#ffffff',
+
               borderRadius: '12px',
+
               border: '1px solid #cbd5e1',
+
               boxShadow: '0 20px 35px -8px rgba(15, 23, 42, 0.2), 0 10px 15px -6px rgba(15, 23, 42, 0.08)',
+
               height: 'min(640px, 86vh)',
+
               display: 'flex',
+
               flexDirection: 'column',
+
               overflow: 'hidden',
+
             }}
+
             onClick={(e) => e.stopPropagation()}
+
           >
+
             {/* Modal Header */}
+
             <div
+
               style={{
+
                 padding: '14px 22px',
+
                 borderBottom: '1px solid #e2e8f0',
+
                 display: 'flex',
+
                 justifyContent: 'space-between',
+
                 alignItems: 'center',
+
                 backgroundColor: '#ffffff',
+
                 flexShrink: 0,
+
               }}
+
             >
+
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+
                 <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', fontWeight: 700, color: '#0f172a' }}>
+
                   {isCreatingRoute ? 'New Delivery Route' : `Manage Delivery Route: ${routeEditForm.name}`}
+
                 </h3>
+
                 <span
+
                   style={{
+
                     fontSize: 'var(--erp-text-caption)',
+
                     fontWeight: 600,
+
                     backgroundColor: '#f0f9ff',
+
                     color: '#0284c7',
+
                     border: '1px solid #bae6fd',
+
                     padding: '2px 8px',
+
                     borderRadius: '9999px',
+
                   }}
+
                 >
+
                   {routeEditForm.selectedCustomerIds.length} Assigned
+
                 </span>
+
               </div>
+
               <button
+
                 type="button"
+
                 onClick={handleCloseRouteView}
+
                 style={{
+
                   background: 'transparent',
+
                   border: 'none',
+
                   cursor: 'pointer',
+
                   color: '#64748b',
+
                   padding: '4px',
+
                   display: 'flex',
+
                   alignItems: 'center',
+
                   justifyContent: 'center',
+
                 }}
+
                 title="Close"
+
               >
+
                 <X size={20} />
+
               </button>
+
             </div>
 
+
+
             {/* Modal Body: Split into Two Columns */}
+
             <div
+
               style={{
+
                 display: 'grid',
+
                 gridTemplateColumns: 'minmax(280px, 340px) 1fr',
+
                 gap: '20px',
+
                 padding: '18px 22px',
+
                 overflow: 'hidden',
+
                 flex: 1,
+
                 minHeight: 0,
+
               }}
+
             >
+
               {/* LEFT COLUMN: Text Fields & Settings (Sticky/Fixed - No Scroll) */}
+
               <div
+
                 style={{
+
                   display: 'flex',
+
                   flexDirection: 'column',
+
                   gap: '14px',
+
                   overflowY: 'auto',
+
                 }}
+
               >
+
                 <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px' }}>
+
                   <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-button)', color: '#0f172a', marginBottom: '14px' }}>
+
                     Delivery Route Details
+
                   </div>
+
+
 
                   {/* Route Code Input */}
+
                   <div style={{ marginBottom: '14px' }}>
+
                     <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+
                       Route Code
+
                     </label>
+
                     <input className="erp-field"
+
                       type="text"
+
                       placeholder="e.g. DR-001"
+
                       value={routeEditForm.routeCode}
+
                       onChange={(e) => setRouteEditForm({ ...routeEditForm, routeCode: e.target.value })}
+
                       style={{
+
                         width: '100%',
+
                         height: '38px',
+
                         padding: '0 12px',
+
                         border: '1px solid #cbd5e1',
+
                         backgroundColor: '#ffffff',
+
                         boxSizing: 'border-box',
+
                       }}
+
                     />
+
                   </div>
+
+
 
                   {/* Route Name Input */}
+
                   <div style={{ marginBottom: '14px' }}>
+
                     <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+
                       Route Name *
+
                     </label>
+
                     <input className="erp-field"
+
                       type="text"
+
                       placeholder="e.g. Colombo Western Corridor"
+
                       value={routeEditForm.name}
+
                       onChange={(e) => setRouteEditForm({ ...routeEditForm, name: e.target.value })}
+
                       style={{
+
                         width: '100%',
+
                         height: '38px',
+
                         padding: '0 12px',
+
                         border: '1px solid #cbd5e1',
+
                         backgroundColor: '#ffffff',
+
                         boxSizing: 'border-box',
+
                       }}
+
                     />
+
                   </div>
+
+
 
                   {/* Responsible Staff Dropdown */}
+
                   <div style={{ marginBottom: '14px' }}>
+
                     <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+
                       Assigned Staff Member / Driver
+
                     </label>
+
                     <FilterSelect variant="field"
+
                       aria-label="Assigned route staff" value={routeEditForm.assignedStaffId}
+
                       onChange={(e) => setRouteEditForm({ ...routeEditForm, assignedStaffId: e.target.value })}
+
                       style={{
+
                         width: '100%',
+
                         height: '38px',
+
                         padding: '0 28px 0 12px',
+
                         borderRadius: '6px',
+
                         border: '1px solid #cbd5e1',
+
                         fontSize: 'var(--erp-text-button)',
+
                         backgroundColor: '#ffffff',
+
                         boxSizing: 'border-box',
+
                         appearance: 'none',
+
                         backgroundImage: `url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E")`,
+
                         backgroundRepeat: 'no-repeat',
+
                         backgroundPosition: 'right 10px center',
+
                       }}
+
                     >
+
                       <option value="">None (Unassigned)</option>
+
                       {employees.map((s) => (
+
                         <option key={s.id} value={s.id}>
+
                           {s.fullName || s.name} {s.role ? `— ${s.role}` : (s.employeeCode ? `(${s.employeeCode})` : '')}
+
                         </option>
+
                       ))}
+
                     </FilterSelect>
+
                   </div>
 
+
+
                   {/* Area / Territory */}
+
                   <div style={{ marginBottom: '14px' }}>
+
                     <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+
                       Territory / Area
+
                     </label>
+
                     <input className="erp-field"
+
                       type="text"
+
                       placeholder="e.g. Western Province / Colombo 01-15"
+
                       value={routeEditForm.area}
+
                       onChange={(e) => setRouteEditForm({ ...routeEditForm, area: e.target.value })}
+
                       style={{
+
                         width: '100%',
+
                         height: '38px',
+
                         padding: '0 12px',
+
                         border: '1px solid #cbd5e1',
+
                         backgroundColor: '#ffffff',
+
                         boxSizing: 'border-box',
+
                       }}
+
                     />
+
                   </div>
+
+
+
 
 
                   {/* Description Input */}
+
                   <div>
+
                     <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+
                       Route Description / Notes
+
                     </label>
+
                     <textarea className="erp-field"
+
                       rows="3"
+
                       placeholder="e.g. Daily wholesale distribution to supermarkets and convenience stores"
+
                       value={routeEditForm.description}
+
                       onChange={(e) => setRouteEditForm({ ...routeEditForm, description: e.target.value })}
+
                       style={{
+
                         width: '100%',
+
                         padding: '8px 12px',
+
                         border: '1px solid #cbd5e1',
+
                         backgroundColor: '#ffffff',
+
                         boxSizing: 'border-box',
+
                         resize: 'vertical',
+
                       }}
+
                     />
+
                   </div>
+
                 </div>
+
               </div>
+
+
 
               {/* RIGHT COLUMN: Assigned Customers Table & Workspace */}
+
               <div
+
                 style={{
+
                   display: 'flex',
+
                   flexDirection: 'column',
+
                   gap: '10px',
+
                   minHeight: 0,
+
                   height: '100%',
+
                 }}
+
               >
+
                 {/* Top Row: Small Route Summary on Table Side & Assign Customer Button */}
+
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+
                   {/* Small Route Summary */}
+
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+
                     <span style={{ fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155' }}>
+
                       Route Summary:
+
                     </span>
+
                     <span
+
                       style={{
+
                         fontSize: 'var(--erp-text-caption)',
+
                         fontWeight: 700,
+
                         backgroundColor: '#f0f9ff',
+
                         color: '#0284c7',
+
                         padding: '2px 8px',
+
                         borderRadius: '9999px',
+
                         border: '1px solid #bae6fd',
+
                       }}
+
                     >
+
                       {routeEditForm.selectedCustomerIds.length} Assigned Customer{routeEditForm.selectedCustomerIds.length === 1 ? '' : 's'}
+
                     </span>
+
                   </div>
+
+
 
                   {/* Assign Customer Button (Opens Small Popup) */}
+
                   <button className="erp-button erp-button-primary"
+
                     type="button"
+
                     onClick={() => {
+
                       setShowAssignCustomerModal(true);
+
                       setAssignCustomerSearch('');
+
                     }}
+
                     style={{
+
                       display: 'inline-flex',
+
                       alignItems: 'center',
+
                       gap: '6px',
+
                       padding: '0 14px',
+
                       height: '34px',
+
                       cursor: 'pointer',
+
                       transition: 'background-color 0.15s ease',
+
                       whiteSpace: 'nowrap',
+
                     }}
+
                     onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
+
                     onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
+
                   >
+
                     <Plus size={14} /> Assign Customer
+
                   </button>
+
                 </div>
+
+
 
                 {/* Table Side Search with Small Icon */}
+
                 <div style={{ position: 'relative', width: '100%' }}>
+
                   <Search
+
                     size={14}
+
                     style={{
+
                       position: 'absolute',
+
                       left: '10px',
+
                       top: '10px',
+
                       color: '#94a3b8',
+
                       pointerEvents: 'none',
+
                     }}
+
                   />
+
                   <input className="erp-field"
+
                     type="text"
+
                     placeholder="Search assigned customers..."
+
                     value={customerSearchInRoute}
+
                     onChange={(e) => setCustomerSearchInRoute(e.target.value)}
+
                     style={{
+
                       width: '100%',
+
                       height: '34px',
+
                       padding: '0 28px 0 30px',
+
                       border: '1px solid #cbd5e1',
+
                       backgroundColor: '#ffffff',
+
                       boxSizing: 'border-box',
+
                     }}
+
                   />
+
                   {customerSearchInRoute && (
+
                     <button
+
                       type="button"
+
                       onClick={() => setCustomerSearchInRoute('')}
+
                       style={{
+
                         position: 'absolute',
+
                         right: '8px',
+
                         top: '8px',
+
                         background: 'transparent',
+
                         border: 'none',
+
                         cursor: 'pointer',
+
                         color: '#94a3b8',
+
                         padding: 0,
+
                       }}
+
                     >
+
                       <X size={14} />
+
                     </button>
+
                   )}
+
                 </div>
+
+
 
                 {/* Assigned Customers Table Container */}
+
                 <div className="erp-table-frame"
+
                   style={{
+
                     border: '1px solid #e2e8f0',
+
                     borderRadius: '8px',
+
                     overflow: 'hidden',
+
                     backgroundColor: '#ffffff',
+
                     flex: 1,
+
                     minHeight: 0,
+
                     display: 'flex',
+
                     flexDirection: 'column',
+
                   }}
+
                 >
+
                   <div className="erp-table-scroll" style={{ flex: 1, overflowY: 'auto' }}>
+
                     <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--erp-text-body)' }}>
+
                       <thead style={{ position: 'sticky', top: 0, zIndex: 2, backgroundColor: '#f8fafc' }}>
+
                         <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#475569', textAlign: 'left' }}>
+
                           <th className="erp-table-heading">Customer</th>
+
                           <th className="erp-table-heading">Contact / Phone</th>
+
                           <th className="erp-table-heading">Status</th>
+
                           <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right' }}>Action</th>
+
                         </tr>
+
                       </thead>
+
                       <tbody>
+
                         {assignedCustomerList.length === 0 ? (
+
                           <tr>
+
                             <td className="erp-table-cell" colSpan="4" style={{ textAlign: 'center', color: '#94a3b8' }}>
+
                               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+
                                 <Users size={28} color="#cbd5e1" />
+
                                 <div style={{ fontWeight: 600, color: '#475569', fontSize: 'var(--erp-text-field)' }}>
+
                                   {customerSearchInRoute ? 'No matching assigned customers found' : 'No customers assigned yet'}
+
                                 </div>
+
                                 <div style={{ fontSize: 'var(--erp-text-small)', color: '#94a3b8' }}>
+
                                   {customerSearchInRoute
+
                                     ? 'Try adjusting your search query above.'
+
                                     : 'Click the "Assign Customer" button above to search and add customers to this route.'}
+
                                 </div>
+
                               </div>
+
                             </td>
+
                           </tr>
+
                         ) : (
+
                           assignedCustomerList.map((c) => (
+
                             <tr
+
                               key={c.id}
+
                               style={{ borderBottom: '1px solid #f1f5f9' }}
+
                               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
+
                               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+
                             >
+
                               <td className="erp-table-cell">
+
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+
                                   <div
+
                                     style={{
+
                                       width: '26px',
+
                                       height: '26px',
+
                                       borderRadius: '50%',
+
                                       backgroundColor: '#e0f2fe',
+
                                       color: '#0284c7',
+
                                       border: '1px solid #bae6fd',
+
                                       display: 'flex',
+
                                       alignItems: 'center',
+
                                       justifyContent: 'center',
+
                                       fontWeight: 600,
+
                                       fontSize: 'var(--erp-text-caption)',
+
                                     }}
+
                                   >
+
                                     {(c.name || 'C').slice(0, 1).toUpperCase()}
+
                                   </div>
+
                                   <div>
+
                                     <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.name}</div>
+
                                     <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', fontFamily: 'monospace' }}>
+
                                       {c.code || c.customerCode}
+
                                     </div>
+
                                   </div>
+
                                 </div>
+
                               </td>
+
                               <td className="erp-table-cell" style={{ color: '#334155' }}>
+
                                 <div>{c.contactPerson || '—'}</div>
+
                                 {c.phone && <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>{c.phone}</div>}
+
                               </td>
+
                               <td className="erp-table-cell">
+
                                 <StatusBadge status={isCustomerActive(c) ? 'Active' : 'Inactive'} />
+
                               </td>
+
                               <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
+
                                 <button data-tone="danger" aria-label="Remove customer from route" className="erp-button erp-table-icon-action"
+
                                   type="button"
+
                                   onClick={() => {
+
                                     setRouteEditForm({
+
                                       ...routeEditForm,
+
                                       selectedCustomerIds: routeEditForm.selectedCustomerIds.filter((id) => id !== String(c.id)),
+
                                     });
+
                                   }}
+
                                   style={{
+
                                     border: 'none',
+
                                     backgroundColor: 'transparent',
+
                                     color: '#dc2626',
+
                                     cursor: 'pointer',
+
                                     padding: '3px 6px',
+
                                   }}
+
                                   title="Remove customer from route"
+
                                 ><Trash2 size={13}/></button>
+
                               </td>
+
                             </tr>
+
                           ))
+
                         )}
+
                       </tbody>
+
                     </table>
+
                   </div>
+
                 </div>
+
               </div>
+
             </div>
+
+
 
             {/* Modal Footer */}
+
             <div
+
               style={{
+
                 padding: '12px 22px',
+
                 borderTop: '1px solid #e2e8f0',
+
                 backgroundColor: '#ffffff',
+
                 display: 'flex',
+
                 justifyContent: 'flex-end',
+
                 gap: '10px',
+
                 flexShrink: 0,
+
               }}
+
             >
+
               <button className="erp-button"
+
                 type="button"
+
                 onClick={handleCloseRouteView}
+
                 style={{
+
                   padding: '8px 18px',
+
                   border: '1px solid #cbd5e1',
+
                   backgroundColor: '#ffffff',
+
                   color: '#475569',
+
                   cursor: 'pointer',
+
                 }}
+
               >
+
                 Cancel
+
               </button>
+
               {isCreatingRoute && (
+
                 <button
+
                   type="button"
+
                   onClick={(e) => handleSaveRouteView(e, { isDraft: true })}
+
                   style={{
+
                     display: 'inline-flex',
+
                     alignItems: 'center',
+
                     gap: '6px',
+
                     padding: '8px 18px',
+
                     borderRadius: '6px',
+
                     border: '1px solid #cbd5e1',
+
                     backgroundColor: '#f8fafc',
+
                     color: '#334155',
+
                     fontSize: 'var(--erp-text-field)',
+
                     fontWeight: 600,
+
                     cursor: 'pointer',
+
                     transition: 'all 0.15s ease',
+
                   }}
+
                   onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f1f5f9'; }}
+
                   onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#f8fafc'; }}
+
                 >
+
                   Save as Draft
+
                 </button>
+
               )}
+
               <button
+
                 type="button"
+
                 onClick={handleSaveRouteView}
+
                 disabled={!isCreatingRoute && !canEditDelivery}
+
                 title={!isCreatingRoute && !canEditDelivery ? 'Only authorized staff can edit routes' : ''}
+
                 style={{
+
                   display: 'inline-flex',
+
                   alignItems: 'center',
+
                   gap: '6px',
+
                   padding: '8px 20px',
+
                   borderRadius: '6px',
+
                   border: 'none',
+
                   backgroundColor: !isCreatingRoute && !canEditDelivery ? '#94a3b8' : '#0284c7',
+
                   color: '#ffffff',
+
                   fontSize: 'var(--erp-text-field)',
+
                   fontWeight: 600,
+
                   cursor: !isCreatingRoute && !canEditDelivery ? 'not-allowed' : 'pointer',
+
                   boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)',
+
                   transition: 'background-color 0.15s ease',
+
                 }}
+
                 onMouseEnter={(e) => {
+
                   if (isCreatingRoute || canEditDelivery) e.currentTarget.style.backgroundColor = '#0369a1';
+
                 }}
+
                 onMouseLeave={(e) => {
+
                   if (isCreatingRoute || canEditDelivery) e.currentTarget.style.backgroundColor = '#0284c7';
+
                 }}
+
               >
+
                 <Check size={16} />
+
                 {isCreatingRoute ? 'Save New Delivery Route' : (!canEditDelivery ? 'View Only (Restricted)' : 'Update Delivery Route')}
+
               </button>
+
             </div>
+
           </div>
+
         </div>
+
       )}
 
+
+
       {/* ------------------------------------------------------------- */}
+
       {/* SMALL POPUP: Search & Assign Customers to Route               */}
+
       {/* ------------------------------------------------------------- */}
+
       {showAssignCustomerModal && (
+
         <div
+
           className="modal-backdrop delivery-dialog"
+
           style={{ padding: '12px', zIndex: 1150, backgroundColor: 'rgba(15, 23, 42, 0.55)', overflowY: 'auto' }}
+
         >
+
           <div
+
             className="glass-modal"
+
             style={{
+
               width: '100%',
+
               maxWidth: '520px',
+
               backgroundColor: '#ffffff',
+
               borderRadius: '12px',
+
               border: '1px solid #cbd5e1',
+
               boxShadow: '0 20px 35px -8px rgba(15, 23, 42, 0.25), 0 10px 15px -6px rgba(15, 23, 42, 0.1)',
+
               maxHeight: '80vh',
+
               display: 'flex',
+
               flexDirection: 'column',
+
               overflow: 'hidden',
+
             }}
+
             onClick={(e) => e.stopPropagation()}
+
           >
+
             {/* Header */}
+
             <div
+
               style={{
+
                 padding: '14px 18px',
+
                 borderBottom: '1px solid #e2e8f0',
+
                 display: 'flex',
+
                 justifyContent: 'space-between',
+
                 alignItems: 'center',
+
               }}
+
             >
+
               <div>
+
                 <h4 style={{ margin: 0, fontSize: 'var(--erp-text-nav)', fontWeight: 700, color: '#0f172a' }}>
+
                   Assign Customers to Route
+
                 </h4>
+
                 <p style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small)', color: '#64748b' }}>
+
                   Search and add customers to {routeEditForm.name || 'this delivery route'}.
+
                 </p>
+
               </div>
+
               <button
+
                 type="button"
+
                 onClick={() => setShowAssignCustomerModal(false)}
+
                 style={{
+
                   background: 'transparent',
+
                   border: 'none',
+
                   cursor: 'pointer',
+
                   color: '#64748b',
+
                   padding: '4px',
+
                 }}
+
                 title="Close"
+
               >
+
                 <X size={18} />
+
               </button>
+
             </div>
+
+
 
             {/* Search Input */}
+
             <div style={{ padding: '12px 18px', borderBottom: '1px solid #f1f5f9', backgroundColor: '#f8fafc' }}>
+
               <div style={{ position: 'relative' }}>
+
                 <Search
+
                   size={14}
+
                   style={{
+
                     position: 'absolute',
+
                     left: '10px',
+
                     top: '10px',
+
                     color: '#94a3b8',
+
                     pointerEvents: 'none',
+
                   }}
+
                 />
+
                 <input className="erp-field"
+
                   type="text"
+
                   placeholder="Search by name, code, phone, address..."
+
                   value={assignCustomerSearch}
+
                   onChange={(e) => setAssignCustomerSearch(e.target.value)}
+
                   autoFocus
+
                   style={{
+
                     width: '100%',
+
                     height: '34px',
+
                     padding: '0 28px 0 32px',
+
                     border: '1px solid #cbd5e1',
+
                     backgroundColor: '#ffffff',
+
                     boxSizing: 'border-box',
+
                   }}
+
                 />
+
                 {assignCustomerSearch && (
+
                   <button
+
                     type="button"
+
                     onClick={() => setAssignCustomerSearch('')}
+
                     style={{
+
                       position: 'absolute',
+
                       right: '8px',
+
                       top: '8px',
+
                       background: 'transparent',
+
                       border: 'none',
+
                       cursor: 'pointer',
+
                       color: '#94a3b8',
+
                       padding: 0,
+
                     }}
+
                   >
+
                     <X size={13} />
+
                   </button>
+
                 )}
+
               </div>
+
             </div>
+
+
 
             {/* Customers List */}
+
             <div style={{ flex: 1, overflowY: 'auto', padding: '6px 12px', maxHeight: '360px' }}>
+
               {availableCustomersToAssign.length === 0 ? (
+
                 <div style={{ padding: '30px 16px', textAlign: 'center', color: '#94a3b8', fontSize: 'var(--erp-text-body)' }}>
+
                   No matching customers found.
+
                 </div>
+
               ) : (
+
                 availableCustomersToAssign.map((c) => {
+
                   const isAssigned = routeEditForm.selectedCustomerIds.includes(String(c.id));
+
                   const otherRoutes = routes.filter(
+
                     (r) => r.id !== (selectedRoute?.id) && r.customerIds && r.customerIds.includes(String(c.id))
+
                   );
+
+
 
                   return (
+
                     <div
+
                       key={c.id}
+
                       onClick={() => {
+
                         if (isAssigned) {
+
                           setRouteEditForm({
+
                             ...routeEditForm,
+
                             selectedCustomerIds: routeEditForm.selectedCustomerIds.filter((id) => id !== String(c.id)),
+
                           });
+
                         } else {
+
                           setRouteEditForm({
+
                             ...routeEditForm,
+
                             selectedCustomerIds: [...routeEditForm.selectedCustomerIds, String(c.id)],
+
                           });
+
                         }
+
                       }}
+
                       style={{
+
                         display: 'flex',
+
                         alignItems: 'center',
+
                         justifyContent: 'space-between',
+
                         padding: '8px 10px',
+
                         borderRadius: '6px',
+
                         borderBottom: '1px solid #f1f5f9',
+
                         cursor: 'pointer',
+
                         backgroundColor: isAssigned ? '#f0fdf4' : 'transparent',
+
                         transition: 'background-color 0.15s ease',
+
                       }}
+
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = isAssigned ? '#dcfce7' : '#f8fafc')}
+
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = isAssigned ? '#f0fdf4' : 'transparent')}
+
                     >
+
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+
                         <div
+
                           style={{
+
                             width: '26px',
+
                             height: '26px',
+
                             borderRadius: '50%',
+
                             backgroundColor: '#e0f2fe',
+
                             color: '#0284c7',
+
                             border: '1px solid #bae6fd',
+
                             display: 'flex',
+
                             alignItems: 'center',
+
                             justifyContent: 'center',
+
                             fontWeight: 600,
+
                             fontSize: 'var(--erp-text-caption)',
+
                             flexShrink: 0,
+
                           }}
+
                         >
+
                           {(c.name || 'C').slice(0, 1).toUpperCase()}
+
                         </div>
+
                         <div style={{ minWidth: 0, flex: 1 }}>
+
                           <div style={{ fontWeight: 600, fontSize: 'var(--erp-text-body)', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+
                             {c.name}
+
                           </div>
+
                           <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+
                             <span>{c.code || c.customerCode}</span>
+
                             {otherRoutes.length > 0 && (
+
                               <span style={{ color: '#1d4ed8', backgroundColor: '#eff6ff', border: '1px solid #dbeafe', padding: '1px 6px', borderRadius: '4px', fontSize: 'var(--erp-text-caption)', fontWeight: 500 }}>
+
                                 Also in: {otherRoutes.map((r) => r.routeName || r.name).join(', ')}
+
                               </span>
+
                             )}
+
                           </div>
+
                         </div>
+
                       </div>
 
+
+
                       {isAssigned && (
+
                         <span
+
                           style={{
+
                             marginLeft: '10px',
+
                             display: 'inline-flex',
+
                             alignItems: 'center',
+
                             gap: '4px',
+
                             padding: '4px 10px',
+
                             borderRadius: '5px',
+
                             fontSize: 'var(--erp-text-caption)',
+
                             fontWeight: 600,
+
                             border: '1px solid #bbf7d0',
+
                             backgroundColor: '#f0fdf4',
+
                             color: '#15803d',
+
                             flexShrink: 0,
+
                           }}
+
                         >
+
                           <Check size={12} /> Assigned
+
                         </span>
+
                       )}
+
                     </div>
+
                   );
+
                 })
+
               )}
+
             </div>
+
+
 
             {/* Footer */}
+
             <div
+
               style={{
+
                 padding: '10px 18px',
+
                 borderTop: '1px solid #e2e8f0',
+
                 display: 'flex',
+
                 justifyContent: 'space-between',
+
                 alignItems: 'center',
+
                 backgroundColor: '#ffffff',
+
               }}
+
             >
+
               <span style={{ fontSize: 'var(--erp-text-small)', color: '#64748b' }}>
+
                 <strong style={{ color: '#0f172a' }}>{routeEditForm.selectedCustomerIds.length}</strong> customer{routeEditForm.selectedCustomerIds.length === 1 ? '' : 's'} in route
+
               </span>
+
               <button className="erp-button erp-button-primary"
+
                 type="button"
+
                 onClick={() => setShowAssignCustomerModal(false)}
+
                 style={{
+
                   padding: '6px 18px',
+
                   cursor: 'pointer',
+
                   transition: 'background-color 0.15s ease',
+
                 }}
+
                 onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
+
                 onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
+
               >
+
                 Done
+
               </button>
+
             </div>
+
           </div>
+
         </div>
+
       )}
 
+
+
     </div>
+
   );
+
 }
+

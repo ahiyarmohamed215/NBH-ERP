@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
@@ -260,7 +261,7 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
         }
         const remove=form.querySelector('[aria-label="Remove item 1"]');
         await act(async()=>remove.click());
-        await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+        await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
         assert.equal(form.querySelectorAll('tbody tr').length,0);
       }
       const back=[...form.querySelectorAll('button')].find(button=>/Back to/.test(button.textContent));

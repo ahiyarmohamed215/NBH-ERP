@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
@@ -123,7 +124,7 @@ test('GRN directory prints and intake accepts products with different destinatio
     await act(async()=>document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
     assert.equal(document.querySelector('[role="alertdialog"]'),null);assert.equal(host.querySelectorAll('tbody tr').length,2);
     await act(async()=>host.querySelector('[aria-label="Remove item 2"]').click());
-    await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+    await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
     assert.equal(host.querySelectorAll('tbody tr').length, 1);
     const save = [...host.querySelectorAll('button')].find((button) => /Save (as )?Draft/.test(button.textContent));
     await act(async () => save.click());

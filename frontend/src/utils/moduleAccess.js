@@ -11,7 +11,7 @@ const readAliases={
   CUSTOMER_TARGET_VIEW:['CUSTOMER_TARGET_MANAGE','CUSTOMER_MANAGE'],
   INVENTORY_VIEW:['INVENTORY_MANAGE','INVENTORY_ADJUST'], GRN_VIEW:['GRN_PROCESS'], GTN_VIEW:['GTN_PROCESS'], PRN_VIEW:['PRN_PROCESS'],
   SALES_VIEW:['SALES_VIEW_ALL','SALES_CREATE','SALES_EDIT'],
-  QUOTATION_VIEW:['QUOTATION_MANAGE','SALES_CREATE','SALES_VIEW_ALL'],
+  QUOTATION_VIEW:['QUOTATION_MANAGE','SALES_CREATE','SALES_VIEW_ALL','SALES_VIEW','SALES_EDIT'],
   PAYMENT_VIEW:['PAYMENT_CREATE'], DELIVERY_VIEW:['DELIVERY_MANAGE'],
 };
 export function hasPermission(user,permission){
@@ -29,15 +29,16 @@ export const DEFAULT_MODULE_TABS={
   delivery:'deliveries',
   payments:'payments',
   reports:'customer-reports',
+  'help-support':'support',
 };
 
 export const moduleTabs={
   dashboard:{'':['DASHBOARD_VIEW','REPORT_VIEW','INVENTORY_VIEW']},
   customers:{list:['CUSTOMER_VIEW'],groups:['CUSTOMER_VIEW'],history:['CUSTOMER_VIEW'],targets:['CUSTOMER_TARGET_VIEW']},
-  employees:{list:['USER_VIEW'],'pending-approvals':['USER_MANAGE'],roles:['ROLE_VIEW']},
+  employees:{list:['USER_VIEW'],'pending-approvals':['USER_MANAGE'],'password-resets':['USER_VIEW'],roles:['ROLE_VIEW']},
   inventory:{'inventory-list':['INVENTORY_VIEW'],adjustments:['INVENTORY_VIEW','INVENTORY_ADJUST'],'pos-quotas':['INVENTORY_VIEW'],products:['PRODUCT_VIEW'],warehouses:['WAREHOUSE_VIEW'],brands:['BRAND_VIEW','PRODUCT_VIEW'],categories:['CATEGORY_VIEW','PRODUCT_VIEW']},
   purchasing:{suppliers:['SUPPLIER_VIEW'],grn:['GRN_VIEW'],gtn:['GTN_VIEW'],prn:['PRN_VIEW'],'purchase-orders':['SUPPLIER_VIEW','SUPPLIER_MANAGE','PURCHASE_MANAGE']},
-  invoicing:{sales:['SALES_VIEW'],'hold-bills':['SALES_CREATE','SALES_EDIT'],'held-history':['SALES_VIEW'],refunds:['SALES_RETURN'],quotations:['QUOTATION_VIEW'],pos:['SALES_CREATE']},
+  invoicing:{sales:['SALES_VIEW'],'hold-bills':['SALES_CREATE','SALES_EDIT'],refunds:['SALES_RETURN'],quotations:['QUOTATION_VIEW','SALES_VIEW'],pos:['SALES_CREATE']},
   payments:{payments:['PAYMENT_VIEW'],'advance-payments':['PAYMENT_VIEW'],refunds:['PAYMENT_VIEW'],'outstanding-payments':['SALES_VIEW','PAYMENT_CREATE']},
   delivery:{deliveries:['DELIVERY_VIEW'],routes:['DELIVERY_VIEW'],vehicles:['DELIVERY_VIEW']},
   reports:{'customer-reports':['REPORT_VIEW'],'sales-reports':['REPORT_VIEW'],'inventory-reports':['REPORT_VIEW'],'purchase-reports':['REPORT_VIEW'],'day-summary':['REPORT_VIEW','AUDIT_VIEW']},

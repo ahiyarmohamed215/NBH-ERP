@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React,{act} from 'react';
@@ -26,7 +27,7 @@ test('profile opens a global bin with type filtering and isolated restore and pe
   await act(async()=>host.querySelector('[aria-label="Restore PRODUCT PRODUCT-1"]').click());assert.deepEqual(restored,{type:'PRODUCT',id:1});assert.equal(rows.length,7);
   await act(async()=>host.querySelector('[aria-label="Recycle bin record type"]').click());await act(async()=>document.querySelector('[role="option"][data-value="ALL"]').click());
   await act(async()=>host.querySelector('[aria-label="Permanently delete CUSTOMER CUSTOMER-1"]').click());assert.equal(purged,undefined);
-  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Delete permanently').click());assert.deepEqual(purged,{type:'CUSTOMER',id:1});assert.equal(rows.length,6);assert.ok(rows.some(row=>row.type==='SUPPLIER'),'Same numeric IDs from other types remain intact');
+  await fillDeletionReason(window);await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Delete permanently').click());assert.deepEqual(purged,{type:'CUSTOMER',id:1});assert.equal(rows.length,6);assert.ok(rows.some(row=>row.type==='SUPPLIER'),'Same numeric IDs from other types remain intact');
   const {default:Supplier}=await server.ssrLoadModule('/src/components/SupplierDetailsModal.jsx');
   for(const status of ['DRAFT','ACTIVE','INACTIVE']) {
    await render(React.createElement(Supplier,{supplier:{id:2,supplierCode:'SUPP-2',status,name:null},canManage:true,onClose(){},onEdit(){},onPrint(){},onStatusChange(){},onDelete(){}}));

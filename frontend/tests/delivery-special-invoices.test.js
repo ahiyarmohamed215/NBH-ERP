@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
 
-test('delivery workspace removes select-all button, provides Add Special Invoice modal, marks special invoices prominently, and passes specialInvoiceIds', async () => {
+test('delivery workspace removes select-all button, provides Urgent Invoices modal, marks special invoices prominently, and passes specialInvoiceIds', async () => {
   const window = new Window();
   Object.assign(globalThis, {
     window,
@@ -105,30 +105,30 @@ test('delivery workspace removes select-all button, provides Add Special Invoice
     const tableHeaderCheckbox = host.querySelector('.delivery-items table thead input[type="checkbox"]');
     assert.equal(tableHeaderCheckbox, null, 'Select all checkbox must be removed from delivery table header');
 
-    // 3. Verify that "Add Special Invoice" button exists
-    const addSpecialBtn = host.querySelector('button[aria-label="Add special invoice"]');
-    assert.ok(addSpecialBtn, 'Add Special Invoice button must exist in toolbar');
-    assert.match(addSpecialBtn.textContent, /Add Special Invoice/);
+    // 3. Verify that "Urgent Invoices" button exists
+    const addSpecialBtn = host.querySelector('button[aria-label="Urgent Invoices"]');
+    assert.ok(addSpecialBtn, 'Urgent Invoices button must exist in toolbar');
+    assert.match(addSpecialBtn.textContent, /Urgent Invoices/);
 
-    // 4. Click "Add Special Invoice" to open the modal
+    // 4. Click "Urgent Invoices" to open the modal
     await act(async () => {
       addSpecialBtn.click();
     });
 
-    const modal = host.querySelector('[role="dialog"][aria-label="Add Special Invoices Modal"]');
-    assert.ok(modal, 'Special Invoices Modal must open on button click');
-    assert.match(modal.textContent, /Add Special Invoice/);
+    const modal = host.querySelector('[role="dialog"][aria-label="Add Urgent Invoices Modal"]');
+    assert.ok(modal, 'Urgent Invoices Modal must open on button click');
+    assert.match(modal.textContent, /Urgent Invoices/);
 
     // 5. In modal, find invoice INV-201 and add it as special
-    const addSpecialItemBtn = modal.querySelector('button[aria-label="Add special invoice INV-201"]');
-    assert.ok(addSpecialItemBtn, 'Add special invoice button for INV-201 must exist in modal');
+    const addSpecialItemBtn = modal.querySelector('button[aria-label="Add urgent invoice INV-201"]');
+    assert.ok(addSpecialItemBtn, 'Urgent Invoices button for INV-201 must exist in modal');
 
     await act(async () => {
       addSpecialItemBtn.click();
     });
 
     // Verify special counter updated
-    assert.match(modal.textContent, /1 special invoice.*added/i);
+    assert.match(modal.textContent, /1 urgent invoice.*added/i);
 
     // 6. Close the modal
     const doneBtn = Array.from(modal.querySelectorAll('button')).find(b => b.textContent.trim() === 'Done');
@@ -168,10 +168,10 @@ test('delivery workspace removes select-all button, provides Add Special Invoice
       );
     });
 
-    // 7. Verify INV-201 is now loaded in the table and marked with Special Invoice badge
+    // 7. Verify INV-201 is now loaded in the table and marked with Urgent Invoice badge
     const tableText = host.querySelector('.delivery-items table')?.textContent;
     assert.ok(tableText.includes('INV-201'), 'INV-201 must be loaded in the delivery items table');
-    assert.ok(tableText.includes('Special Invoice'), '⚡ Special Invoice badge must be displayed');
+    assert.ok(tableText.includes('Urgent Invoice'), '⚡ Urgent Invoice badge must be displayed');
 
     // 8. Submit form and verify specialInvoiceIds is sent in payload
     const form = host.querySelector('form.delivery-workspace');

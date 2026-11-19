@@ -1,3 +1,4 @@
+import {useReasonedRemoval} from '../hooks/usePurchaseItemRemoval';
 import {useDataSync} from '../hooks/useDataSync';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
@@ -222,9 +223,6 @@ export default function CustomerTargetsTab({
   };
 
   const handleDelete = async (target) => {
-    if (!window.confirm(`Are you sure you want to deactivate target "${target.name}" (${target.targetCode})?`)) {
-      return;
-    }
     try {
       await customerTargetApi.delete(target.id);
       if (addToast) addToast(`Target ${target.targetCode} deactivated`, 'success');
@@ -233,6 +231,9 @@ export default function CustomerTargetsTab({
       if (addToast) addToast('Error deactivating target: ' + (err.message || 'Error'), 'error');
     }
   };
+
+  const {requestRemoval:requestTargetRemoval,removalDialog:targetRemovalDialog}=useReasonedRemoval({onRemove:handleDelete,title:'Deactivate target?',description:'Deactivate this customer target?',confirmLabel:'Deactivate target',reasonLabel:'target'});
+  const {requestRemoval:requestTierRemoval,removalDialog:tierRemovalDialog}=useReasonedRemoval({onRemove:tier=>handleRemoveTier(tier.index),title:'Remove tier?',description:'Remove this tier from the target?',confirmLabel:'Remove tier',reasonLabel:'tier'});
 
   // Add / remove / update tiers
   const handleAddTier = () => {
@@ -913,7 +914,7 @@ export default function CustomerTargetsTab({
 
                         <button
                           type="button"
-                          onClick={() => handleDelete(target)}
+                          onClick={() => requestTargetRemoval(target)}
                           style={{
                             height: '28px',
                             width: '28px',
@@ -1701,7 +1702,7 @@ export default function CustomerTargetsTab({
                       <div style={{ paddingTop: '12px' }}>
                         <button
                           type="button"
-                          onClick={() => handleRemoveTier(idx)}
+                          onClick={() => requestTierRemoval({index:idx,name:`Tier ${idx+1}`})}
                           style={{
                             background: 'none',
                             border: 'none',
@@ -1979,6 +1980,8 @@ export default function CustomerTargetsTab({
           </div>
         </div>
       )}
+      {targetRemovalDialog}
+      {tierRemovalDialog}
     </div>
   );
 }

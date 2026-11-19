@@ -143,8 +143,8 @@ test('delivery route and delivery trip drafts work with single-field entry, and 
       );
     });
 
-    const createRouteBtn = [...host.querySelectorAll('button')].find(b => b.textContent.includes('Create Delivery Route'));
-    assert.ok(createRouteBtn, 'Create Delivery Route button must exist');
+    const createRouteBtn = [...host.querySelectorAll('button')].find(b => b.textContent.includes('New Delivery Route') || b.textContent.includes('Create Delivery Route'));
+    assert.ok(createRouteBtn, 'New Delivery Route button must exist');
     await act(async () => {
       createRouteBtn.click();
     });

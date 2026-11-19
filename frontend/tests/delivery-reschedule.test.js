@@ -126,7 +126,7 @@ test('delivery phone display, rescheduling workflow, and dispatching without odo
       statusBtn.click();
     });
     await new Promise((r) => setTimeout(r, 50));
-    const rescheduleOption = Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.includes('RESCHEDULED'));
+    const rescheduleOption = Array.from(document.querySelectorAll('[role="option"]')).find(o => o.getAttribute('data-value')==='RESCHEDULED');
     assert.ok(rescheduleOption, 'Status filter popup should include RESCHEDULED option');
     await act(async () => {
       statusBtn.click(); // close popup
@@ -138,6 +138,7 @@ test('delivery phone display, rescheduling workflow, and dispatching without odo
     assert.ok(tripRow, 'Trip row in table should exist');
 
     await act(async () => {
+      assert.equal(tripRow.querySelector('.delivery-change-status'),null);
       tripRow.click();
     });
     await new Promise((r) => setTimeout(r, 100));

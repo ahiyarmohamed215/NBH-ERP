@@ -1,5 +1,14 @@
+import InvoiceViewModal from '../components/InvoiceViewModal';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
+import InvoiceDetailsSummary from '../components/InvoiceDetailsSummary';
+import InvoiceTotals from '../components/InvoiceTotals';
+import InvoiceFilters,{InvoiceFilterTags} from '../components/InvoiceFilters';
+import './InvoicePresentation.css';
+import {invoiceDocumentStatus,invoiceDeliveryBadge} from '../utils/invoicePaymentDisplay';
+import {documentDate,documentDateTime} from '../utils/documentDateTime';
+import {printInvoiceDocument} from '../utils/invoicePrint';
 import { executeA4Print } from '../utils/customerPrintTemplates.js';
-import {canWriteTab,hasPermission} from '../utils/moduleAccess';
+import {hasPermission} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import {Edit2} from 'lucide-react';
@@ -11,7 +20,7 @@ import { printA4Report } from '../utils/printReport';
 
 import { formatBusinessDate } from '../utils/invoiceMapping';
 import { invoiceTotal } from '../utils/invoiceMapping';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { salesApi, salesReturnApi, pdfApi, customerApi, paymentApi, quotationApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -20,8 +29,9 @@ import PosView from './PosView';
 import OnholdBillEditor from './OnholdBillEditor';
 import HeldBillDetails from '../components/HeldBillDetails';
 import OnholdBillsTable from '../components/OnholdBillsTable';
-import HeldInvoiceDialog from '../components/HeldInvoiceDialog';
+import {heldInvoiceCreationOptions} from '../utils/heldInvoiceCreation';
 import MergedHeldBills from '../components/MergedHeldBills';
+import InvoiceWarehouseBreakdown from '../components/InvoiceWarehouseBreakdown';
 import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
 import {printHeldWarehouseSheets} from '../utils/heldWarehousePrint';
 import SalesReturnsView from './SalesReturnsView';
@@ -55,13 +65,14 @@ import {
   Truck,
   Send,
   Edit3,
+  Ban,
   CheckSquare,
   Layers,
   ClipboardCheck,
   Check,
 } from 'lucide-react';
 
-export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange }) {
+export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, routeParams = {}, onNavigate, setDocumentLabel }) {
   const { addToast } = useToast();
   const { user } = useAuth();
   const {requestStatusChange,statusChangeDialog}=usePurchasingStatusChange();
@@ -72,18 +83,26 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
   // sales, hold bills, sales return, quotation
   const INVOICING_TABS = [
     { id: 'sales', label: 'Sales Invoices', icon: FileText },
-    { id: 'held-history', label: 'Held Bills', icon: Clock },
     { id: 'hold-bills', label: 'Onhold Bills', icon: PauseCircle },
     { id: 'refunds', label: 'Sales Returns', icon: RotateCcw },
     { id: 'quotations', label: 'Quotations', icon: FileText },
   ];
 
-  const [currentTab, setCurrentTab] = useModuleTab('invoicing',activeSubTab,'sales',user);
+  const normalizeSubTab = (tab) => {
+    if (!tab || tab === 'invoices' || tab === 'sales-invoices') return 'sales';
+    if (tab === 'held-history' || tab === 'held') return 'hold-bills';
+    if (tab === 'quotation') return 'quotations'; if (tab === 'sales-returns' || tab === 'returns') return 'refunds';
+    return tab;
+  };
+
+  const [currentTab, setCurrentTab] = useModuleTab('invoicing', normalizeSubTab(activeSubTab), 'sales', user);
 
   useEffect(() => {
     if (activeSubTab) {
-      setSelectedHeldIds([]);setHeldStatusFilter('ALL');setEditingOnhold(null);
-      setCurrentTab(activeSubTab);
+      setSelectedHeldIds([]);
+      setHeldStatusFilter('ALL');
+      setEditingOnhold(null);
+      setCurrentTab(normalizeSubTab(activeSubTab));
     }
   }, [activeSubTab]);
 
@@ -98,18 +117,59 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
   // -------------------------------------------------------------
   // TAB 3: SALES (Commercial Invoices - Matching Screenshot)
   // -------------------------------------------------------------
+  const [salesReturnFocused,setSalesReturnFocused]=useState(false);
+  const [quotationFocused,setQuotationFocused]=useState(false);
+  const [onholdInvoiceFocused,setOnholdInvoiceFocused]=useState(false);
+  const [startInvoiceSelection,setStartInvoiceSelection]=useState(false);
+  const [initialInvoiceCustomer,setInitialInvoiceCustomer]=useState('');
+  const handleOnholdWorkspaceChange=useCallback(focused=>{setOnholdInvoiceFocused(focused);if(!focused){setStartInvoiceSelection(false);setInitialInvoiceCustomer('');}},[]);
   const [invoices, setInvoices] = useState([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
 
   // Filters matching screenshot
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [filterPaymentMethod, setFilterPaymentMethod] = useState('ALL');
+  const [filterInvoicePayment,setFilterInvoicePayment]=useState('ALL');
+  const [filterDeliveryStatus,setFilterDeliveryStatus]=useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const invoiceFilters=[
+    {key:'status',label:'Invoice Status',ariaLabel:'Invoice status',value:filterStatus,onChange:setFilterStatus,options:[['ALL','All Statuses'],['CREATED','Created'],['CANCELLED','Cancelled']]},
+    {key:'delivery',label:'Delivery Status',ariaLabel:'Invoice delivery status',value:filterDeliveryStatus,onChange:setFilterDeliveryStatus,options:[['ALL','All Delivery Statuses'],['PENDING','Pending'],['SCHEDULED','Scheduled'],['RESCHEDULED','Rescheduled'],['IN_TRANSIT','In Transit'],['DELIVERED','Delivered'],['PICKUP','Pickup'],['CANCELLED','Cancelled']]},
+    {key:'payment',label:'Payment Status',ariaLabel:'Invoice payment status',value:filterInvoicePayment,onChange:setFilterInvoicePayment,options:[['ALL','All Payment Statuses'],['PENDING','Pending'],['PARTIAL','Partially Paid'],['PAID','Paid']]},
+  ];
+  const clearInvoiceFilters=()=>{setFilterStatus('ALL');setFilterDeliveryStatus('ALL');setFilterInvoicePayment('ALL');setStartDate('');setEndDate('');setSearchQuery('');};
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [editingInvoice, setEditingInvoice] = useState(null);
   const [savingEditedInvoice, setSavingEditedInvoice] = useState(false);
+
+  const handleCloseInvoiceModal = useCallback(() => {
+    setSelectedInvoice(null);
+    if (routeParams?.publicId && onNavigate) {
+      onNavigate('invoicing', 'sales');
+    }
+  }, [routeParams?.publicId, onNavigate]);
+
+  // Deep-link resolution for :publicId
+  useEffect(() => {
+    if (routeParams?.publicId) {
+      salesApi.getById(routeParams.publicId)
+        .then((res) => {
+          const inv = res.data?.data || res.data;
+          if (inv) setSelectedInvoice(inv);
+        })
+        .catch((err) => {
+          console.warn('Failed to load invoice by public identifier:', err);
+        });
+    }
+  }, [routeParams?.publicId]);
+
+  // Update document label for Breadcrumbs and dynamic title
+  useEffect(() => {
+    if (selectedInvoice?.invoiceNumber) {
+      setDocumentLabel?.(selectedInvoice.invoiceNumber);
+    }
+  }, [selectedInvoice, setDocumentLabel]);
 
   // Memoized line items for selected invoice preview (ensures items are always shown)
   const selectedInvoiceItems = useMemo(() => {
@@ -126,13 +186,10 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
     invoiceNumber: true,
     customer: true,
     date: true,
-    paymentType: true,
-    paymentMethod: true,
     status: true,
+    payment: true,
     delivery: true,
     total: true,
-    paid: true,
-    balance: true,
   });
 
   // Load live invoices from backend
@@ -140,22 +197,34 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
     if(!hasPermission(user,'SALES_VIEW')){setInvoices([]);return;}
     try {
       setLoadingInvoices(true);
-      const res = await salesApi.search({ size: 100 });
+      const res = await salesApi.search({ size: 100, sort: 'createdAt,desc' });
       const liveList = res.data?.content || res.data || [];
       const formattedLive = liveList.map((inv) => ({
         id: String(inv.id),
+        publicId: inv.publicId || null,
         invoiceNumber: inv.invoiceNumber,
+        createdAt: inv.createdAt,
         customerName: inv.customerName || (inv.customer ? inv.customer.name : 'Walk-in'),
         customerId: inv.customerId || (inv.customer ? inv.customer.id : null),
+        customerCode: inv.customerCode,customerAddress:inv.customerAddress,customerPhone:inv.customerPhone,createdBy:inv.createdBy,createdByName:inv.createdByName,customerDeliveryRouteName:inv.customerDeliveryRouteName,
         deliveryStatus: inv.deliveryStatus || 'PENDING',
+        deliveryTripStatus:inv.deliveryTripStatus,deliveryType:inv.deliveryType,
         deliveryNumber: inv.deliveryNumber || null,
         deliveryRouteName: inv.deliveryRouteName || null,
         invoiceDate: inv.invoiceDate ? inv.invoiceDate.split('T')[0] : '',
-        displayDate: inv.invoiceDate ? new Date(inv.invoiceDate).toLocaleDateString() : '',
+        displayDate: documentDateTime(inv.createdAt || inv.invoiceDate),
         paymentType: inv.paymentType || (Number(inv.balanceAmount || 0) === 0 ? 'Full Payment' : 'Installment'),
-        paymentMethod: inv.paymentMethod || 'Cash',
+        paymentMethod: inv.paymentMethod || '',
         paymentStatus: inv.paymentStatus || (Number(inv.balanceAmount || 0)===0?'PAID':Number(inv.paidAmount || 0)>0?'PARTIAL':'PENDING'),
         totalAmount: invoiceTotal(inv),
+        netTotal: inv.netTotal,
+        returnedAmount: inv.returnedAmount,
+        deferredReturnCreditAmount: inv.deferredReturnCreditAmount,
+        appliedSalesReturns: inv.appliedSalesReturns || [],
+        customerOutstandingBalance: inv.customerOutstandingBalance,
+        previousOutstandingBalance: inv.previousOutstandingBalance,
+        customerAdvanceBalance: inv.customerAdvanceBalance,
+        advanceAppliedAmount: inv.advanceAppliedAmount,
         paidAmount: Number(inv.paidAmount || 0),
         balanceAmount: Number(inv.balanceAmount || 0),
         status: inv.status || (Number(inv.balanceAmount || 0) === 0 ? 'PAID' : 'PARTIAL'),
@@ -163,6 +232,9 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
         items: inv.items || inv.invoiceItems || inv.lines || [],
         sourceHeldNumbers: inv.sourceHeldNumbers || [],
         sourceHeldBills: inv.sourceHeldBills || [],
+        warehouseSections: inv.warehouseSections || [],
+        overallDiscountAmount: inv.overallDiscountAmount,
+        cashDiscountAmount: inv.cashDiscountAmount,
         packing: inv.packing,
         notes: inv.notes || '',
       }));
@@ -180,11 +252,9 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
 
   useDataSync(loadBackendInvoices, ['erp:data_changed', 'erp:sales_updated']);
 
-  const quotationRef = useRef(null);
 
   // Payments filtering & export
   const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
-  const [paymentMethodFilter, setPaymentMethodFilter] = useState('ALL');
 
   // Advance Payments filtering & export
   const [advanceSearchQuery, setAdvanceSearchQuery] = useState('');
@@ -199,28 +269,28 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       metaItems: [
         { label: 'Search', value: escapeText(searchQuery) || 'All Invoices' },
         { label: 'Status', value: filterStatus === 'ALL' ? 'All' : filterStatus },
-        { label: 'Payment Method', value: filterPaymentMethod === 'ALL' ? 'All' : filterPaymentMethod },
+        { label: 'Payment Status', value: filterInvoicePayment==='ALL'?'All':filterInvoicePayment },
+        { label: 'Delivery Status', value: filterDeliveryStatus==='ALL'?'All':filterDeliveryStatus.replaceAll('_',' ') },
         { label: 'Date Range', value: (startDate || endDate) ? `${startDate || 'Start'} to ${endDate || 'End'}` : 'All Dates' },
       ],
       columns: [
         { header: 'Invoice #', accessor: 'number' },
         { header: 'Customer', accessor: 'customer' },
         { header: 'Date', accessor: 'date' },
-        { header: 'Payment Method', accessor: 'method' },
         { header: 'Total (LKR)', accessor: 'total', align: 'right' },
         { header: 'Paid (LKR)', accessor: 'paid', align: 'right' },
         { header: 'Balance (LKR)', accessor: 'balance', align: 'right' },
         { header: 'Status', accessor: 'status' },
+        { header: 'Payment Status', accessor: 'paymentStatus' },
       ],
       data: filteredInvoices.map((inv) => ({
         number: escapeText(inv.invoiceNumber),
         customer: escapeText(inv.customerName),
         date: escapeText(inv.displayDate || inv.invoiceDate),
-        method: escapeText(inv.paymentMethod || 'Cash'),
         total: Number(invoiceTotal(inv)).toFixed(2),
         paid: Number(inv.paidAmount || 0).toFixed(2),
         balance: Number(inv.balanceAmount || 0).toFixed(2),
-        status: escapeText(inv.status || inv.paymentStatus),
+        status: escapeText(invoiceDocumentStatus(inv)),paymentStatus:escapeText(invoiceDocumentStatus(inv)==='CANCELLED'?'—':inv.paymentStatus || 'PENDING'),
       })),
     });
   };
@@ -229,18 +299,14 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
   const filteredInvoices = useMemo(() => {
     return invoices.filter((inv) => {
       if (filterStatus !== 'ALL') {
-        const match = inv.status === filterStatus || inv.paymentStatus === filterStatus;
+        const match = invoiceDocumentStatus(inv) === filterStatus;
         if (!match) return false;
       }
 
-      if (filterPaymentMethod !== 'ALL') {
-        const normFilter = filterPaymentMethod.toUpperCase().replace(/\s+/g, '_');
-        const methodNorm = (inv.paymentMethod || '').toUpperCase().replace(/\s+/g, '_');
-        const typeNorm = (inv.paymentType || '').toUpperCase().replace(/\s+/g, '_');
-        if (methodNorm !== normFilter && typeNorm !== normFilter) {
-          return false;
-        }
-      }
+      const delivery=invoiceDeliveryBadge(inv);
+      const deliveryStatus=delivery.label==='Pickup'?'PICKUP':delivery.status==='OUT_FOR_DELIVERY'?'IN_TRANSIT':delivery.status;
+      if(filterDeliveryStatus!=='ALL' && deliveryStatus!==filterDeliveryStatus)return false;
+      if(filterInvoicePayment!=='ALL' && (invoiceDocumentStatus(inv)==='CANCELLED' || inv.paymentStatus!==filterInvoicePayment))return false;
 
       if (startDate || endDate) {
         if (!matchesDateRange(inv.invoiceDate, startDate, endDate)) {
@@ -252,29 +318,28 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
         const q = searchQuery.toLowerCase();
         const num = (inv.invoiceNumber || '').toLowerCase();
         const cust = (inv.customerName || '').toLowerCase();
-        const method = (inv.paymentMethod || '').toLowerCase();
-        if (!num.includes(q) && !cust.includes(q) && !method.includes(q)) {
+        if (!num.includes(q) && !cust.includes(q)) {
           return false;
         }
       }
 
       return true;
-    });
-  }, [invoices, filterStatus, filterPaymentMethod, startDate, endDate, searchQuery]);
+    }).sort((a,b)=>String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id),undefined,{numeric:true}));
+  }, [invoices, filterStatus, filterInvoicePayment, filterDeliveryStatus, startDate, endDate, searchQuery]);
 
   // CSV Export matching top-right button in screenshot
   const handleExportCSV = () => {
-    const headers = ['Invoice #', 'Customer', 'Delivery', 'Date', 'Payment Method', 'Total', 'Paid', 'Balance', 'Status'];
+    const headers = ['Invoice #', 'Customer', 'Delivery', 'Date', 'Total', 'Paid', 'Balance', 'Status', 'Payment Status'];
     const rows = filteredInvoices.map((inv) => [
       inv.invoiceNumber,
       `"${inv.customerName}"`,
       inv.deliveryStatus,
       inv.displayDate || inv.invoiceDate,
-      inv.paymentMethod || 'Cash',
       inv.totalAmount,
       inv.paidAmount,
       inv.balanceAmount,
-      inv.status || inv.paymentStatus,
+      invoiceDocumentStatus(inv),
+      invoiceDocumentStatus(inv)==='CANCELLED'?'—':inv.paymentStatus || 'PENDING',
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -294,7 +359,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       return;
     }
     try {
-      if (inv.id && !inv.id.startsWith('inv-')) {
+      if (inv.id && !String(inv.id).startsWith('inv-')) {
         await salesApi.void(inv.id, 'Voided from Invoicing Hub');
       }
       addToast(`Invoice ${inv.invoiceNumber} voided successfully!`, 'success');
@@ -329,6 +394,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                   notes: fresh.notes ?? prev.notes ?? '',
                   items: (Array.isArray(fresh.items) && fresh.items.length > 0 ? fresh.items : prev.items) || [],
                   packing: fresh.packing || prev.packing,
+                  deliveryStatus:fresh.deliveryStatus ?? prev.deliveryStatus,deliveryTripStatus:fresh.deliveryTripStatus ?? prev.deliveryTripStatus,deliveryType:fresh.deliveryType ?? prev.deliveryType,
                   sourceHeldBills: fresh.sourceHeldBills || prev.sourceHeldBills,
                   sourceHeldNumbers: fresh.sourceHeldNumbers || prev.sourceHeldNumbers,
                 }
@@ -387,13 +453,13 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       .join('');
 
     const isHeld = !inv.invoiceNumber || inv.status === 'YET_TO_PRINT' || inv.status === 'SENT_TO_WAREHOUSE' || inv.status === 'HELD';
-    const displayStatus = inv.status === 'YET_TO_PRINT' ? 'SENT TO WAREHOUSE' : (inv.status || (isHeld ? 'SENT TO WAREHOUSE' : 'PAID')).replace(/_/g, ' ');
+    const displayStatus = isHeld?(inv.status === 'YET_TO_PRINT'?'SENT TO WAREHOUSE':String(inv.status || 'SENT TO WAREHOUSE').replaceAll('_',' ')):invoiceDocumentStatus(inv);
     const isWarehouseStatus = displayStatus === 'SENT TO WAREHOUSE';
 
     const statusColor =
-      inv.status === 'PAID' ? '#16a34a' : isWarehouseStatus ? '#0369a1' : inv.status === 'PARTIAL' ? '#d97706' : '#dc2626';
+      displayStatus === 'CREATED' ? '#16a34a' : isWarehouseStatus ? '#0369a1' : inv.status === 'PARTIAL' ? '#d97706' : '#dc2626';
     const statusBg =
-      inv.status === 'PAID' ? '#dcfce7' : isWarehouseStatus ? '#e0f2fe' : inv.status === 'PARTIAL' ? '#fef3c7' : '#fee2e2';
+      displayStatus === 'CREATED' ? '#dcfce7' : isWarehouseStatus ? '#e0f2fe' : inv.status === 'PARTIAL' ? '#fef3c7' : '#fee2e2';
 
     return `
       <!DOCTYPE html>
@@ -568,8 +634,6 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
               <div class="meta-col">
                 <div class="meta-label">${isHeld ? 'Customer:' : 'Billed To:'}</div>
                 <div class="customer-title">${inv.customerName || 'Walk-in Customer'}</div>
-                <div style="color: #475569;">Payment Type: <strong>${inv.paymentType || 'Full Payment'}</strong></div>
-                <div style="color: #475569; margin-top: 2px;">Payment Method: <strong>${inv.paymentMethod || 'Cash'}</strong></div>
               </div>
               <div class="meta-col" style="text-align: right;">
                 <div class="meta-label">${isHeld ? 'Bill Reference:' : 'Invoice Details:'}</div>
@@ -623,10 +687,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                   <td>NET TOTAL:</td>
                   <td style="text-align: right; font-family: monospace;">LKR ${(Number(inv.totalAmount) || 0).toFixed(2)}</td>
                 </tr>
-                <tr>
-                  <td style="color: #16a34a; font-weight: 600;">Amount Settled:</td>
-                  <td style="text-align: right; color: #16a34a; font-weight: bold; font-family: monospace;">LKR ${(Number(inv.paidAmount) || 0).toFixed(2)}</td>
-                </tr>
+
                 <tr>
                   <td style="color: ${Number(inv.balanceAmount) > 0 ? '#dc2626' : '#64748b'}; font-weight: 700;">Balance Due:</td>
                   <td style="text-align: right; color: ${Number(inv.balanceAmount) > 0 ? '#dc2626' : '#64748b'}; font-weight: 800; font-family: monospace;">LKR ${(Number(inv.balanceAmount) || 0).toFixed(2)}</td>
@@ -645,16 +706,23 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
     `;
   };
 
-  const handlePrintInvoice = (inv) => {
-    if (inv?.id && !inv.id.startsWith('inv-')) {
-      pdfApi.printInvoice(inv.id);
-    } else {
-      executeA4Print(generateInvoicePrintHtml(inv), inv.invoiceNumber || 'Invoice');
-    }
+  const handlePrintInvoice = async (inv) => {
+    try {
+      let invoice=inv;
+      if(inv?.id && !String(inv.id).startsWith('inv-')){
+        const response=await salesApi.getById(inv.id);invoice={...inv,...(response.data?.data || response.data)};
+      }
+      if(invoice.warehouseSections?.length){
+        const ids=[...new Set(invoice.warehouseSections.filter(section=>!section.createdAt).map(section=>section.billId))];
+        const dates=Object.fromEntries(await Promise.all(ids.map(async id=>{const response=await salesApi.getById(id);const bill=response.data?.data || response.data;return [id,bill.createdAt || bill.invoiceDate];})));
+        invoice={...invoice,warehouseSections:invoice.warehouseSections.map(section=>({...section,createdAt:section.createdAt || dates[section.billId]}))};
+      }
+      if(!printInvoiceDocument(invoice))throw new Error('Unable to open invoice print. Please allow printing and try again.');
+    } catch(error){addToast(error.response?.data?.message || error.message || 'Unable to print invoice.','error');}
   };
 
   const handleDownloadInvoicePdf = (inv) => {
-    if (inv?.id && !inv.id.startsWith('inv-')) {
+    if (inv?.id && !String(inv.id).startsWith('inv-')) {
       pdfApi.downloadInvoice(inv.id, inv.invoiceNumber);
       addToast(`Downloading PDF for Invoice ${inv.invoiceNumber}...`, 'success');
     } else {
@@ -667,16 +735,16 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
   // HELD BILLS DATA & WORKFLOW ACTIONS (100% Backend REST API)
   // -------------------------------------------------------------
   const [heldBills, setHeldBills] = useState([]);
-  const heldRequest=useRef(0),heldScope=useRef('');
+  const heldRequest=useRef(0),heldScope=useRef(''),heldLoadedScope=useRef(null);
 
   const [heldOwnerScope,setHeldOwnerScope]=useState('mine');
   const [creatingMergedInvoice,setCreatingMergedInvoice]=useState(false);
   const [heldWorkspace,setHeldWorkspace]=useState(null);
+  const [warehouseReviewQueue,setWarehouseReviewQueue]=useState(false);
   const [loadingHeldBills, setLoadingHeldBills] = useState(false);
   const [heldSearchQuery, setHeldSearchQuery] = useState('');
   const [heldStatusFilter, setHeldStatusFilter] = useState('ALL');
-  const showPosOnhold=currentTab==='held-history';
-  heldScope.current=`${currentTab}:${heldOwnerScope}:${heldSearchQuery}`;
+  heldScope.current=`${heldOwnerScope}:${heldSearchQuery}`;
   const [selectedHeldDetail, setSelectedHeldDetail] = useState(null);
   const [editingOnhold,setEditingOnhold]=useState(null);
   const [printingOnholdId,setPrintingOnholdId]=useState(null);
@@ -684,18 +752,17 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
 
   // Workflow states: selection, warehouse adjustment, and dispatch note
   const [selectedHeldIds, setSelectedHeldIds] = useState([]);
-  const [dispatchNoteData, setDispatchNoteData] = useState(null);
-  const [heldMergeError,setHeldMergeError]=useState('');
 
 
   const loadHeldBills = async () => {
     const request=++heldRequest.current,scope=heldScope.current;
+    heldLoadedScope.current=null;
     try {
       setLoadingHeldBills(true);
-      const res = await (showPosOnhold?salesApi.getHeldOriginals:salesApi.getHeldWorkspace)({scope:heldOwnerScope,query:heldSearchQuery,history:currentTab==='held-history'});
+      const res = await salesApi.getHeldWorkspace({scope:heldOwnerScope,query:heldSearchQuery});
       if(request!==heldRequest.current || scope!==heldScope.current)return;
       const workspace=res.data?.data || res.data;
-      setHeldWorkspace(workspace);setHeldBills(workspace?.bills || []);
+      setHeldWorkspace(workspace);setHeldBills(workspace?.bills || []);heldLoadedScope.current=scope;
     } catch (err) {
       if(request!==heldRequest.current || scope!==heldScope.current)return;
       console.error('Failed to load held bills:', err);
@@ -706,15 +773,47 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
   };
 
   useEffect(() => {
-    if(!['hold-bills','held-history'].includes(currentTab))return;
+    if(currentTab!=='hold-bills' || heldLoadedScope.current===heldScope.current)return;
     const timer=setTimeout(loadHeldBills,200);
     return()=>{clearTimeout(timer);};
   },[currentTab,heldOwnerScope,heldSearchQuery]);
-  useDataSync(() => ['hold-bills','held-history'].includes(currentTab) ? loadHeldBills() : undefined,
+  useDataSync(() => {heldLoadedScope.current=null;return currentTab==='hold-bills'?loadHeldBills():undefined;},
     ['erp:sales_updated'], [], ['sales']);
 
 
   
+  const isInvoicePendingDelivery = (inv) => {
+    if (!inv) return false;
+    if (invoiceDocumentStatus(inv) === 'CANCELLED') return false;
+    const badge = invoiceDeliveryBadge(inv);
+    const deliv = String(badge?.status || inv.deliveryTripStatus || inv.deliveryStatus || 'PENDING').toUpperCase();
+    return deliv === 'PENDING' || deliv === 'PENDING_DELIVERY';
+  };
+
+  const handleEditInvoiceInCreatePage = (inv) => {
+    if (!inv) return;
+    if (!isInvoicePendingDelivery(inv)) {
+      addToast('Only invoices with pending delivery can be edited.', 'warning');
+      return;
+    }
+    setSelectedInvoice(null);
+    setEditingInvoice(null);
+    const custId = inv.customerId || (inv.customer ? inv.customer.id : null);
+    setInitialInvoiceCustomer(custId ? String(custId) : (inv.customerName || ''));
+    handleTabClick('hold-bills');
+    setStartInvoiceSelection(true);
+    setWarehouseReviewQueue(false);
+    setHeldOwnerScope('all');
+    setHeldSearchQuery('');
+    setHeldStatusFilter('STOCK_ADJUSTED');
+  };
+
+  const handleCreateInvoiceFromSales=()=>{
+    setInitialInvoiceCustomer('');
+    handleTabClick('hold-bills');setStartInvoiceSelection(true);setWarehouseReviewQueue(false);
+    setHeldOwnerScope('all');setHeldSearchQuery('');setHeldStatusFilter('STOCK_ADJUSTED');
+  };
+
   // Workflow Action 1: Send bill to warehouse
   const handleSendToWarehouse = async (heldBill) => {
     try { await salesApi.sendHeld(heldBill.id, { expectedVersion:heldBill.recordVersion }); await loadHeldBills();
@@ -725,7 +824,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
   // Workflow Action 2: Open warehouse stock adjustment modal
   const handleOpenStockAdjustment = async heldBill => {
     try {const res=await salesApi.getById(heldBill.id);const fresh=res.data?.data || res.data;
-      if(fresh.status!=='SENT_TO_WAREHOUSE')throw new Error('Print every warehouse sheet before editing this onhold bill.');
+      if(!['SENT_TO_WAREHOUSE','STOCK_ADJUSTED'].includes(fresh.status) || fresh.mergedInvoiceId)throw new Error('Only sent or warehouse-reviewed bills that have not been invoiced can be edited.');
       setSelectedHeldDetail(null);setEditingOnhold(fresh);
     }catch(error){addToast(error.message,'error');}
   };
@@ -734,44 +833,42 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
     setPrintingOnholdId(bill.id);
     try{
       printHeldWarehouseSheets(bill);
-      try{await salesApi.printHeld(bill.id);}catch(_){}
+      if(!['CANCELLED','CANCELED','VOIDED','INVOICE_CANCELLED'].includes(bill.status)){
+        try{await salesApi.printHeld(bill.id);}catch(_){}
+      }
       await loadHeldBills();
       addToast('Warehouse sheets opened for printing.','success');
     }
     catch(error){addToast(error.message,'error');}finally{setPrintingOnholdId(null);}
   };
 
-  const handleCancelOnhold = bill => requestStatusChange({type:'Onhold Bill',number:bill.heldNumber,current:bill.status,target:'CANCELLED',
-    description:['MERGED','INVOICE_CREATED'].includes(bill.status)?'Remove this bill from its invoice and restore its sold stock. Payment and delivery must both be pending. Cancelling the last bill voids the invoice. Enter the reason.':'Cancel this saved bill and release its reserved stock. The original POS copy remains available. Enter the reason for cancellation.',
-    onConfirm:async reason=>{await salesApi.cancelHeld(bill.id,{reason,expectedVersion:bill.recordVersion});setSelectedHeldDetail(null);setSelectedHeldIds(ids=>ids.filter(id=>id!==bill.id));await Promise.all([loadHeldBills(),loadBackendInvoices()]);if(selectedInvoice){const res=await salesApi.getById(selectedInvoice.id);const fresh=res.data?.data || res.data;setSelectedInvoice(previous=>({...previous,...fresh,totalAmount:invoiceTotal(fresh)}));}addToast('Onhold bill cancelled. Stock and invoice totals updated.','success');}});
+  const handleCancelCommercialInvoice = invoice => requestStatusChange({type:'Invoice',number:invoice.invoiceNumber,current:invoiceDocumentStatus(invoice),target:'CANCELLED',
+    description:'Cancel this entire invoice and restore its sold stock and customer balance. Payments, return credits, returns, or delivery assignments must be reversed first where applicable. Enter the reason for cancellation.',
+    onConfirm:async reason=>{await salesApi.void(invoice.id,reason);setSelectedHeldDetail(null);setSelectedInvoice(null);setSelectedHeldIds([]);await Promise.all([loadHeldBills(),loadBackendInvoices()]);addToast('Invoice cancelled. Stock and customer balance updated.','success');}});
 
-  // Workflow Action 4: Merge multiple bills & open dispatch note
-  const openHeldMergePreview = async (ids) => {
-    try {
-      const response=await salesApi.previewHeldMerge(ids);
-      setHeldMergeError('');setDispatchNoteData(response.data?.data || response.data);
-    } catch(error) {addToast(error.message || 'Unable to prepare the selected held bills.','error');}
+  const handleCancelOnhold = async bill => {
+    if(bill.mergedInvoiceId || ['MERGED','INVOICE_CREATED','INVOICE_CANCELLED'].includes(bill.status)){
+      addToast('This onhold bill has already been invoiced and cannot be cancelled.','warning');return;
+    }
+    requestStatusChange({type:'Onhold Bill',number:bill.heldNumber,current:bill.status,target:'CANCELLED',
+      description:'Cancel this saved bill and release its reserved stock. The original POS copy remains available. Enter the reason for cancellation.',
+      onConfirm:async reason=>{await salesApi.cancelHeld(bill.id,{reason,expectedVersion:bill.recordVersion});setSelectedHeldDetail(null);setSelectedHeldIds(ids=>ids.filter(id=>id!==bill.id));await Promise.all([loadHeldBills(),loadBackendInvoices()]);addToast('Onhold bill cancelled. Stock updated.','success');}});
   };
-  const handleOpenMergeDispatchModal = () => openHeldMergePreview(selectedHeldIds);
-  const handleOpenSingleDispatchModal = (bill) => {setSelectedHeldIds([bill.id]);openHeldMergePreview([bill.id]);};
 
-  // Workflow Action 5: Confirm Dispatch Note, mark bills as Dispatched, create Commercial Invoice
-  const handleConfirmDispatch = async (packing) => {
-    if (!dispatchNoteData || creatingMergedInvoice) return;
+  const createInvoiceFromHeld = async (options={}) => {
+    if(creatingMergedInvoice || !selectedHeldIds.length)return;
     setCreatingMergedInvoice(true);
-    const targetIds = dispatchNoteData.sourceBillIds || [];
-
-    try {
-      const response=await salesApi.completeHeld(targetIds,dispatchNoteData.expectedVersions,packing);
+    try{
+      const previewResponse=await salesApi.previewHeldMerge(selectedHeldIds);
+      const preview=previewResponse.data?.data || previewResponse.data;
+      const response=await salesApi.completeHeld(preview.sourceBillIds || selectedHeldIds,preview.expectedVersions,preview.packing,heldInvoiceCreationOptions(preview,options));
       const created=(response.data?.data || response.data)?.[0];
       addToast(`Invoice ${created?.invoiceNumber || ''} created from the selected held bills. Assign its delivery in Delivery.`, 'success');
       setSelectedHeldIds([]);
-      setDispatchNoteData(null);
-      await Promise.all([loadHeldBills(), loadBackendInvoices()]);
+      await Promise.all([loadHeldBills(),loadBackendInvoices()]);
       setCurrentTab('sales');
-    } catch (err) {
-      setHeldMergeError(err.response?.data?.message || err.message || 'Unable to create invoice. Please try again.');
-    } finally {setCreatingMergedInvoice(false);}
+    }catch(error){addToast(error.response?.data?.message || error.message || 'Unable to create invoice. Please try again.','error');}
+    finally{setCreatingMergedInvoice(false);}
   };
 
   const filteredHeldBills = useMemo(() => {
@@ -833,18 +930,25 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
     return (
       <div style={{ flex: 1, minHeight: 0, height: '100vh', maxHeight: '100vh', overflow: 'hidden', backgroundColor: '#f8fafc' }}>
         <PosView
+          onNavigate={onNavigate}
           onExitPos={() => {
-            handleTabClick('sales');
+            handleTabClick('hold-bills');
           }}
         />
       </div>
     );
   }
 
+    const isDocumentFocused = Boolean(
+    (currentTab === 'hold-bills' && onholdInvoiceFocused) ||
+    (currentTab === 'quotations' && quotationFocused) ||
+    (currentTab === 'refunds' && salesReturnFocused)
+  );
+
   return (
-    <div className="erp-page"
+    <div className={`erp-page ${currentTab==='refunds' && salesReturnFocused?'sales-return-focus':''} ${currentTab==='hold-bills' && onholdInvoiceFocused?'onhold-invoice-focus':''} ${currentTab==='quotations' && quotationFocused?'quotation-form-focus':''}`} data-focused={isDocumentFocused}
       style={{
-        padding: '24px 32px',
+        padding: isDocumentFocused ? '12px' : '24px 32px',
         flex: 1,
         height: '100%',
         maxHeight: '100%',
@@ -858,6 +962,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
         overflow: 'hidden',
       }}
     >
+      {!isDocumentFocused && (
+        <>
       {/* Page Header (Fixed / Sticky at Top) - Matching InventoryHub / EmployeesHub */}
       <div className="erp-page-header"
         style={{
@@ -878,21 +984,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
         </div>
 
         {/* Action Button matching current active tab - Matching InventoryHub */}
-        {currentTab === 'quotations' ? (
-          <button disabled={!canWriteTab(user,'invoicing',currentTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={() => quotationRef.current?.openCreate?.()}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> New Quotation
-          </button>
-        ) : (
+          <div className="invoice-page-actions" style={{display:'flex',alignItems:'center',gap:'8px'}}>
           <button disabled={!hasPermission(user,'SALES_CREATE')} className="erp-button"
             type="button"
             onClick={() => handleTabClick('pos')}
@@ -909,7 +1001,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
           >
             <ShoppingCart size={17} /> Open POS
           </button>
-        )}
+          </div>
+
       </div>
 
       {/* Subtabs Bar (Underline Style matching InventoryHub - Fixed / Sticky) */}
@@ -938,6 +1031,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
           );
         })}
       </ErpTabs>
+        </>
+      )}
 
       {/* ------------------------------------------------------------- */}
       {/* TAB 3: SALES (Commercial Invoices - Standardized Inventory Structure) */}
@@ -945,7 +1040,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       {currentTab === 'sales' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
           {/* Search Bar & Action Controls (GRN Style Theme) */}
-          <div
+          <div className="invoice-directory-toolbar"
             style={{
               backgroundColor: '#ffffff',
               borderRadius: '8px',
@@ -976,7 +1071,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
               />
               <input className="erp-field"
                 type="text"
-                placeholder="Search by invoice number, customer, payment method..."
+                placeholder="Search by invoice number, customer..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -1021,67 +1116,16 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
               )}
             </div>
 
+            <button type="button" className="erp-button erp-button-primary invoice-toolbar-create" disabled={!hasPermission(user,'SALES_EDIT') || creatingMergedInvoice} onClick={handleCreateInvoiceFromSales}><Plus size={15}/>New Invoice</button>
+
             {/* Right Controls: Filters, Print, Refresh (GRN Theme) */}
             <div className="purchase-date-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
-              <DateRangePicker documentType="INVOICE" from={startDate} to={endDate} onChange={(from, to) => { setStartDate(from); setEndDate(to); }} />
+              <DateRangePicker documentType="Invoice" placeholder="Date Range" from={startDate} to={endDate} onChange={(from, to) => { setStartDate(from); setEndDate(to); }} />
 
-              <FilterSelect
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                style={{ width: '140px' }}
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="PAID">Paid</option>
-                <option value="PARTIAL">Partial</option>
-                <option value="PENDING">Pending</option>
-                <option value="COMPLETED">Completed</option>
-                <option value="VOIDED">Voided</option>
-                <option value="CANCELLED">Cancelled</option>
+              <FilterSelect value={filterStatus} onChange={event=>setFilterStatus(event.target.value)} className="invoice-full-label-filter" aria-label="Invoice status" searchable={false}>
+                {invoiceFilters.find(filter=>filter.key==='status').options.map(([value,label])=><option key={value} value={value}>{label}</option>)}
               </FilterSelect>
-
-              <FilterSelect
-                value={filterPaymentMethod}
-                onChange={(e) => setFilterPaymentMethod(e.target.value)}
-                style={{ width: '160px' }}
-              >
-                <option value="ALL">All Payment Methods</option>
-                <option value="CASH">Cash</option>
-                <option value="CARD">Card</option>
-                <option value="BANK_TRANSFER">Bank Transfer</option>
-                <option value="CHEQUE">Cheque</option>
-                <option value="ONLINE">Online</option>
-                <option value="CREDIT">Credit</option>
-              </FilterSelect>
-
-              {(filterStatus !== 'ALL' || filterPaymentMethod !== 'ALL' || searchQuery || startDate || endDate) && (
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => {
-                    setFilterStatus('ALL');
-                    setFilterPaymentMethod('ALL');
-                    setStartDate('');
-                    setEndDate('');
-                    setSearchQuery('');
-                  }}
-                  style={{
-                    height: '38px',
-                    padding: '0 12px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    boxSizing: 'border-box',
-                  }}
-                  title="Reset all filters to default"
-                >
-                  <X size={13} /> Reset
-                </button>
-              )}
+              <InvoiceFilters filters={invoiceFilters.filter(filter=>filter.key!=='status')} onClearAll={clearInvoiceFilters}/>
 
               <button
                 type="button"
@@ -1168,6 +1212,11 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
             </div>
           </div>
 
+          <InvoiceFilterTags filters={invoiceFilters} onClearAll={clearInvoiceFilters} extraFilters={[
+            ...(startDate || endDate?[{key:'date',label:`Date: ${startDate || 'Start'} – ${endDate || 'Today'}`,remove:()=>{setStartDate('');setEndDate('');}}]:[]),
+            ...(searchQuery?[{key:'search',label:`Search: ${searchQuery}`,remove:()=>setSearchQuery('')}]:[]),
+          ]}/>
+
           {/* Invoices Table Card (Fixed Table Frame, Sticky Header, Internal Scroll for Data Rows Only - GRN Theme) */}
           <div className="erp-table-frame"
             style={{
@@ -1186,7 +1235,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '920px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loadingInvoices && !filteredInvoices.length?' sales-table-is-empty':''}`} style={{ width: '100%', minWidth: '920px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     {visibleColumns.invoiceNumber && (
@@ -1199,39 +1248,25 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                         CUSTOMER
                       </th>
                     )}
+                    {visibleColumns.total && (
+                      <th className="erp-table-heading onhold-money" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                        VALUES
+                      </th>
+                    )}
                     {visibleColumns.date && (
                       <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                         DATE
                       </th>
                     )}
-                    {visibleColumns.paymentMethod && (
+                    {visibleColumns.payment && <th className="erp-table-heading">PAYMENT</th>}
+                    {visibleColumns.delivery && (
                       <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                        PAYMENT METHOD
-                      </th>
-                    )}
-                    {visibleColumns.total && (
-                      <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                        TOTAL
-                      </th>
-                    )}
-                    {visibleColumns.paid && (
-                      <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                        PAID
-                      </th>
-                    )}
-                    {visibleColumns.balance && (
-                      <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                        BALANCE
+                        DELIVERY
                       </th>
                     )}
                     {visibleColumns.status && (
                       <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                         STATUS
-                      </th>
-                    )}
-                    {visibleColumns.delivery && (
-                      <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                        DELIVERY
                       </th>
                     )}
                     <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -1242,24 +1277,24 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                 <tbody>
                   {loadingInvoices ? (
                     <tr>
-                      <td className="erp-table-cell" colSpan="10" style={{ textAlign: 'center', color: '#64748b' }}>
+                      <td className="erp-table-cell" colSpan={Object.values(visibleColumns).filter(Boolean).length+1} style={{ textAlign: 'center', color: '#64748b' }}>
                         Loading invoices...
                       </td>
                     </tr>
                   ) : filteredInvoices.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan="10" style={{ textAlign: 'center', color: '#64748b' }}>
-                        No invoices match the selected filter criteria.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState colSpan={Object.values(visibleColumns).filter(Boolean).length+1} title={invoices.length?'No Invoices Match Your Filters':'No Invoices Found'} description={invoices.length?'Try a different search or clear the filters to see more invoices.':'Click + New Invoice to create an invoice from warehouse-reviewed onhold bills.'}/>
                   ) : (
                     filteredInvoices.map((inv, idx) => (
                       <tr
                         key={inv.id || idx}
+                        tabIndex={0} onKeyDown={event=>{if(event.target===event.currentTarget && ['Enter',' '].includes(event.key)){event.preventDefault();event.currentTarget.click();}}}
                         onClick={async () => {
                           try {
-                            const res = await salesApi.getById(inv.id);
+                            const res = await salesApi.getById(inv.publicId || inv.id);
                             setSelectedInvoice({ ...inv, ...(res.data?.data || res.data) });
+                            if (onNavigate) {
+                              onNavigate('invoicing', 'sales', '', { publicId: inv.publicId || inv.id });
+                            }
                           } catch (e) {
                             addToast(e.message, 'error');
                           }
@@ -1284,99 +1319,53 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
 
                         {/* Customer */}
                         {visibleColumns.customer && (
-                          <td className="erp-table-cell" style={{ fontWeight: 600, color: '#0f172a' }}>
-                            {inv.customerName}
-                          </td>
-                        )}
-
-                        {/* Date */}
-                        {visibleColumns.date && (
-                          <td className="erp-table-cell erp-table-date" style={{ color: '#475569', whiteSpace: 'nowrap' }}>
-                            {inv.displayDate || inv.invoiceDate || '—'}
-                          </td>
-                        )}
-
-                        {/* Payment Method */}
-                        {visibleColumns.paymentMethod && (
-                          <td className="erp-table-cell" style={{ color: '#334155' }}>
-                            {inv.paymentMethod || 'Cash'}
+                          <td className="erp-table-cell invoice-customer-cell" style={{ fontWeight: 600, color: '#0f172a' }}>
+                            <span>{inv.customerName}</span>
+                            {inv.customerAddress && <small className="invoice-customer-address">{inv.customerAddress}</small>}
                           </td>
                         )}
 
                         {/* Total */}
                         {visibleColumns.total && (
-                          <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 700, color: '#0f172a', fontFamily: 'monospace' }}>
-                            LKR {Number(invoiceTotal(inv)).toFixed(2)}
+                          <td className="erp-table-cell onhold-money onhold-bill-total" style={{ textAlign: 'right' }}>
+                            LKR {Number(invoiceTotal(inv)).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                         )}
 
-                        {/* Paid */}
-                        {visibleColumns.paid && (
-                          <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 600, color: '#16a34a', fontFamily: 'monospace' }}>
-                            LKR {Number(inv.paidAmount || 0).toFixed(2)}
+
+
+                        {/* Date */}
+                        {visibleColumns.date && (
+                          <td className="erp-table-cell erp-table-date" style={{ color: '#475569', whiteSpace: 'nowrap' }}>
+                            {documentDate(inv.createdAt || inv.invoiceDate)}
                           </td>
                         )}
 
-                        {/* Balance */}
-                        {visibleColumns.balance && (
-                          <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 700, color: Number(inv.balanceAmount || 0) > 0 ? '#dc2626' : '#64748b', fontFamily: 'monospace' }}>
-                            LKR {Number(inv.balanceAmount || 0).toFixed(2)}
+                        {visibleColumns.payment && <td className="erp-table-cell">{invoiceDocumentStatus(inv)==='CANCELLED'?'—':<StatusBadge status={inv.paymentStatus || 'PENDING'} label={inv.paymentStatus==='PARTIAL'?'PARTIALLY PAID':undefined}/>}</td>}
+                        {/* Delivery Status */}
+                        {visibleColumns.delivery && (
+                          <td className="erp-table-cell">
+                            <StatusBadge {...invoiceDeliveryBadge(inv)}/>
                           </td>
                         )}
 
                         {/* Status */}
                         {visibleColumns.status && (
                           <td className="erp-table-cell">
-                            <StatusBadge status={inv.status || inv.paymentStatus || 'PENDING'} />
-                          </td>
-                        )}
-
-                        {/* Delivery Status */}
-                        {visibleColumns.delivery && (
-                          <td className="erp-table-cell">
-                            <StatusBadge status={inv.deliveryStatus || 'PENDING'} label={inv.deliveryStatus === 'OUT_FOR_DELIVERY' ? `ON ROUTE${inv.deliveryNumber ? ` (${inv.deliveryNumber})` : ''}` : inv.deliveryStatus === 'DELIVERED' ? 'DELIVERED' : 'PENDING DELIVERY'}/>
+                            <StatusBadge status={invoiceDocumentStatus(inv)}/>
                           </td>
                         )}
 
                         {/* Actions (GRN Theme) */}
                         <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
-                            <button aria-label="View Invoice" className="erp-table-icon-action"
-                              type="button"
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                try {
-                                  const res = await salesApi.getById(inv.id);
-                                  setSelectedInvoice({ ...inv, ...(res.data?.data || res.data) });
-                                } catch (err) {
-                                  addToast(err.message, 'error');
-                                }
-                              }}
-                              style={{
-                                width: '30px',
-                                height: '30px',
-                                background: '#ffffff',
-                                border: '1px solid #bae6fd',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                color: '#0284c7',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                transition: 'all 0.15s ease',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f0f9ff')}
-                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#ffffff')}
-                              title="View Invoice Details"
-                            >
-                              <Eye size={13} />
-                            </button>
-                            {canEditSales && (
+
+                            {canEditSales && isInvoicePendingDelivery(inv) && (
                               <button aria-label="Edit Invoice" className="erp-table-icon-action"
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleOpenEditInvoice(inv);
+                                  handleEditInvoiceInCreatePage(inv);
                                 }}
                                 style={{
                                   width: '30px',
@@ -1398,7 +1387,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                                 <Edit2 size={13} />
                               </button>
                             )}
-                            <button aria-label="Print Invoice PDF" className="erp-table-icon-action"
+                            <button aria-label="Print Invoice" className="erp-table-icon-action"
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1438,12 +1427,12 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       {/* ------------------------------------------------------------- */}
       {/* TAB: HOLD BILLS (Standardized Inventory Structure) */}
       {/* ------------------------------------------------------------- */}
-      {['hold-bills','held-history'].includes(currentTab) && <OnholdBillsTable bills={heldBills} loading={loadingHeldBills} user={user}
+      {(currentTab==='hold-bills') && <OnholdBillsTable bills={heldBills} loading={loadingHeldBills} user={user}
         scope={heldOwnerScope} onScopeChange={value=>{setHeldOwnerScope(value);setSelectedHeldIds([]);}}
         query={heldSearchQuery} onQueryChange={setHeldSearchQuery} status={heldStatusFilter} onStatusChange={setHeldStatusFilter}
         onRefresh={loadHeldBills} onView={setSelectedHeldDetail} onPrint={handlePrintOnhold} onEdit={handleOpenStockAdjustment} onCancel={handleCancelOnhold}
-        selected={selectedHeldIds} onSelect={setSelectedHeldIds} onMerge={handleOpenMergeDispatchModal} merging={creatingMergedInvoice}
-        archive={showPosOnhold} history={currentTab==='held-history'} workspace={heldWorkspace}
+        selected={selectedHeldIds} onSelect={setSelectedHeldIds} onMerge={createInvoiceFromHeld} merging={creatingMergedInvoice}
+        workspace={heldWorkspace} initialSelection={startInvoiceSelection} initialCustomer={initialInvoiceCustomer} onWorkspaceChange={handleOnholdWorkspaceChange} reviewQueue={warehouseReviewQueue} onReviewQueueChange={setWarehouseReviewQueue}
 />}
 
       {/* ------------------------------------------------------------- */}
@@ -1453,7 +1442,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       {/* ------------------------------------------------------------- */}
       {currentTab === 'refunds' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <SalesReturnsView embedded={true} />
+          <SalesReturnsView embedded={true} onWorkspaceChange={setSalesReturnFocused} />
         </div>
       )}
 
@@ -1464,7 +1453,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       {/* ------------------------------------------------------------- */}
       {currentTab === 'quotations' && (
         <QuotationView
-          ref={quotationRef}
+          onFormModeChange={setQuotationFocused}
           onConvertToInvoice={() => {
             loadBackendInvoices();
           }}
@@ -1550,207 +1539,25 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       {/* MODAL: View Invoice Details */}
       {/* ------------------------------------------------------------- */}
       {selectedInvoice && (
-        <div
-          className="modal-backdrop"
-          style={{ padding: '12px', zIndex: 1200, overflowY: 'auto' }}
-        >
-          <div
-            className="glass-modal"
-            style={{
-              width: '100%',
-              maxWidth: 'min(calc(780px + 3in), 96vw)',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: '28px',
-              borderRadius: '16px',
-              backgroundColor: '#ffffff',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header with Title and Close button */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', borderBottom: '2px solid #0284c7', paddingBottom: '16px' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: '#e0f2fe', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <FileText size={20} />
-                  </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#0f172a' }}>COMMERCIAL INVOICE</h3>
-                    <div style={{ fontSize: 'var(--erp-text-field)', color: '#0284c7', fontWeight: 700, fontFamily: 'monospace', marginTop: '2px' }}>
-                      {selectedInvoice.invoiceNumber}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <StatusBadge status={['VOIDED','CANCELLED'].includes(selectedInvoice.status)?selectedInvoice.status:selectedInvoice.paymentStatus || 'PENDING'} label={selectedInvoice.paymentStatus==='PENDING'?'PAYMENT PENDING':undefined}/>
-                <StatusBadge status={selectedInvoice.deliveryStatus || 'PENDING'} label={(!selectedInvoice.deliveryStatus || selectedInvoice.deliveryStatus==='PENDING')?'DELIVERY PENDING':undefined}/>
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvoice(null)}
-                  style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b' }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            {/* Invoice Meta Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', backgroundColor: '#f8fafc', padding: '16px 20px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '22px' }}>
-              <div>
-                <span style={{ fontSize: 'var(--erp-text-caption)', textTransform: 'uppercase', color: '#64748b', fontWeight: 700, letterSpacing: '0.5px' }}>Billed Customer</span>
-                <div style={{ fontWeight: 800, fontSize: 'var(--erp-text-nav)', color: '#0f172a', marginTop: '3px' }}>
-                  {selectedInvoice.customerName || 'Walk-in Customer'}
-                </div>
-                <div style={{ fontSize: 'var(--erp-text-body)', color: '#64748b', marginTop: '2px' }}>
-                  Payment: <strong style={{ color: '#334155' }}>{selectedInvoice.paymentType || 'Full Payment'} ({selectedInvoice.paymentMethod || 'Cash'})</strong>
-                </div>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--erp-text-caption)', textTransform: 'uppercase', color: '#64748b', fontWeight: 700, letterSpacing: '0.5px' }}>Invoice Date & Time</span>
-                <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav)', color: '#0f172a', marginTop: '3px' }}>
-                  {selectedInvoice.displayDate || selectedInvoice.invoiceDate || new Date().toLocaleDateString()}
-                </div>
-                <div style={{ fontSize: 'var(--erp-text-body)', color: '#64748b', marginTop: '2px' }}>
-                  Salesman: <strong style={{ color: '#334155' }}>{selectedInvoice.salesman || 'Sales Executive'}</strong>
-                </div>
-              </div>
-              {selectedInvoice.odnNumber && (
-                <div>
-                  <span style={{ fontSize: 'var(--erp-text-caption)', textTransform: 'uppercase', color: '#64748b', fontWeight: 700, letterSpacing: '0.5px' }}>Dispatch Reference</span>
-                  <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav)', color: '#0284c7', fontFamily: 'monospace', marginTop: '3px' }}>
-                    {selectedInvoice.odnNumber}
-                  </div>
-                  <div style={{ fontSize: 'var(--erp-text-body)', color: '#16a34a', fontWeight: 600, marginTop: '2px' }}>
-                    Dispatched & Delivered
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Line Items Table */}
-            <div style={{ marginBottom: '22px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <h4 style={{ margin: 0, fontSize: 'var(--erp-text-nav)', color: '#0f172a', fontWeight: 700 }}>
-                  INVOICED LINE ITEMS ({selectedInvoiceItems.length})
-                </h4>
-              </div>
-              <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
-                {selectedInvoice.packing && <p className="onhold-directory-help">Packing: Box {selectedInvoice.packing.boxes || 0} · Bag {selectedInvoice.packing.bags || 0} · P. Bag {selectedInvoice.packing.pBags || 0} · Others {selectedInvoice.packing.others || 0}</p>}
-                {selectedInvoice.sourceHeldBills?.length>0 ? <MergedHeldBills bills={selectedInvoice.sourceHeldBills} user={user} onView={async bill=>{try{const res=await salesApi.getById(bill.id);setSelectedHeldDetail(res.data?.data || res.data);}catch(e){addToast(e.message,'error');}}} onCancel={handleCancelOnhold}/> : selectedInvoice.sourceHeldNumbers?.length>0 && <p>Merged held bills: {selectedInvoice.sourceHeldNumbers.join(', ')}</p>}
-            <div className="erp-table-frame erp-table-scroll"><table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--erp-text-field)' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#f1f5f9', color: '#475569', textAlign: 'left', borderBottom: '1px solid #e2e8f0' }}>
-                      <th className="erp-table-heading" style={{ width: '38px', textAlign: 'center' }}>#</th>
-                      <th className="erp-table-heading" style={{ width: '130px' }}>SKU / CODE</th>
-                      <th className="erp-table-heading">PRODUCT / DESCRIPTION</th>
-                      <th className="erp-table-heading" style={{ width: '60px', textAlign: 'center' }}>QTY</th>
-                      <th className="erp-table-heading" style={{ width: '110px', textAlign: 'right' }}>UNIT PRICE</th>
-                      <th className="erp-table-heading" style={{ width: '120px', textAlign: 'right' }}>SUBTOTAL</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedInvoiceItems.map((item, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td className="erp-table-cell" style={{ textAlign: 'center', color: '#94a3b8' }}>{idx + 1}</td>
-                        <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 600, color: '#0284c7' }}>
-                          {item.code || item.productSku || item.sku || '-'}
-                        </td>
-                        <td className="erp-table-cell" style={{ fontWeight: 600, color: '#1e293b' }}>
-                          {item.name || item.productName || 'Product item'}
-                        </td>
-                        <td className="erp-table-cell" style={{ textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
-                          {item.quantity || 1}
-                        </td>
-                        <td className="erp-table-cell" style={{ textAlign: 'right', fontFamily: 'monospace', color: '#475569' }}>
-                          LKR {(Number(item.unitPrice) || 0).toFixed(2)}
-                        </td>
-                        <td className="erp-table-cell" style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#0f172a' }}>
-                          LKR {(Number(item.totalPrice || (item.quantity * item.unitPrice)) || 0).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table></div>
-              </div>
-            </div>
-
-            {/* Financial Summary */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '24px' }}>
-              <div style={{ width: '100%', maxWidth: '340px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px 18px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                  <span style={{ color: '#64748b' }}>Gross Total</span>
-                  <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#0f172a' }}>
-                    LKR {Number(selectedInvoice.totalAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                  <span style={{ color: '#16a34a', fontWeight: 600 }}>Amount Settled</span>
-                  <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#16a34a' }}>
-                    LKR {Number(selectedInvoice.paidAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0 0 0', marginTop: '6px', borderTop: '1px dashed #cbd5e1', fontSize: 'var(--erp-text-nav)' }}>
-                  <span style={{ color: Number(selectedInvoice.balanceAmount || 0) > 0 ? '#dc2626' : '#64748b', fontWeight: 700 }}>
-                    Balance Outstanding
-                  </span>
-                  <span style={{ fontWeight: 800, fontFamily: 'monospace', color: Number(selectedInvoice.balanceAmount || 0) > 0 ? '#dc2626' : '#64748b' }}>
-                    LKR {Number(selectedInvoice.balanceAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Actions: Edit, Print, Download PDF, and Close */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', borderTop: '1px solid #e2e8f0', paddingTop: '18px' }}>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-glass erp-button"
-                  onClick={() => {
-                    const invToEdit = { ...selectedInvoice };
-                    setSelectedInvoice(null);
-                    handleOpenEditInvoice(invToEdit);
-                  }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#0284c7' }}
-                  title="Edit invoice details"
-                >
-                  <Edit3 size={15} /> Edit
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-glass erp-button"
-                  onClick={() => handlePrintInvoice(selectedInvoice)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  title="Print invoice"
-                >
-                  <Printer size={15} /> Print
-                </button>
-
-                <button
-                  type="button"
-                  className="btn btn-glass erp-button"
-                  onClick={() => handleDownloadInvoicePdf(selectedInvoice)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#16a34a' }}
-                  title="Download invoice as PDF"
-                >
-                  <Download size={15} /> Download PDF
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary erp-button erp-button-primary"
-                onClick={() => setSelectedInvoice(null)}
-                style={{ borderColor: '#0284c7', padding: '7px 22px' }}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        <InvoiceViewModal
+          invoice={selectedInvoice}
+          onClose={handleCloseInvoiceModal}
+          onPrint={handlePrintInvoice}
+          canEdit={canEditSales && isInvoicePendingDelivery(selectedInvoice)}
+          onEdit={(inv) => {
+            handleEditInvoiceInCreatePage(inv || selectedInvoice);
+          }}
+          canVoid={hasPermission(user, 'SALES_VOID')}
+          onVoid={handleCancelCommercialInvoice}
+          onViewHeldDetail={async (bill) => {
+            try {
+              const res = await salesApi.getById(bill.id);
+              setSelectedHeldDetail(res.data?.data || res.data);
+            } catch (e) {
+              addToast(e.message, 'error');
+            }
+          }}
+        />
       )}
 
       {/* ------------------------------------------------------------- */}
@@ -1822,25 +1629,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                     <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: 800 }}>
                       Edit Invoice: <span className="erp-table-code" style={{ fontSize: '0.95rem' }}>{editingInvoice.invoiceNumber}</span>
                     </h3>
-                    <StatusBadge status={editingInvoice.status || 'PENDING'} />
-                    {editingInvoice.deliveryStatus && (
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          padding: '2px 8px',
-                          borderRadius: '9999px',
-                          fontSize: '0.72rem',
-                          fontWeight: 600,
-                          backgroundColor: editingInvoice.deliveryStatus === 'DELIVERED' ? '#dcfce7' : '#e0f2fe',
-                          color: editingInvoice.deliveryStatus === 'DELIVERED' ? '#166534' : '#0369a1',
-                          border: `1px solid ${editingInvoice.deliveryStatus === 'DELIVERED' ? '#86efac' : '#bae6fd'}`,
-                        }}
-                      >
-                        <Truck size={12} /> {editingInvoice.deliveryStatus.replaceAll('_', ' ')}
-                      </span>
-                    )}
+                    <StatusBadge status={invoiceDocumentStatus(editingInvoice)}/>
+                    <StatusBadge {...invoiceDeliveryBadge(editingInvoice)}/>
                   </div>
                   <span style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '2px', display: 'block' }}>
                     Issued on {editingInvoice.displayDate || editingInvoice.invoiceDate || 'Today'} · Sales Rep: {editingInvoice.salesman || 'Sales Staff'}
@@ -1917,22 +1707,18 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                     <strong style={{ fontSize: '0.92rem', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {editingInvoice.customerName || 'Walk-in Customer'}
                     </strong>
-                    <span style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
-                      Terms: <strong style={{ color: '#334155' }}>{editingInvoice.paymentType || 'Full Payment'}</strong>
-                    </span>
+
                   </div>
 
-                  {/* Card 2: Payment & Sales */}
+                  {/* Card 2: Sales Staff */}
                   <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#64748b', fontWeight: 700 }}>
-                      Payment Details
+                      Sales Staff
                     </span>
                     <strong style={{ fontSize: '0.92rem', color: '#0f172a' }}>
-                      {editingInvoice.paymentMethod || 'Cash'}
+                      {editingInvoice.salesman || 'Sales Staff'}
                     </strong>
-                    <span style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
-                      Salesman: <strong style={{ color: '#334155' }}>{editingInvoice.salesman || 'Sales Staff'}</strong>
-                    </span>
+
                   </div>
 
                   {/* Card 3: Financial Summary */}
@@ -2003,7 +1789,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
                     )}
                     {editingInvoice.packing && (
                       <div style={{ fontSize: '0.78rem', color: '#166534', fontWeight: 600 }}>
-                        Packing: Box {editingInvoice.packing.boxes || 0} · Bag {editingInvoice.packing.bags || 0} · P. Bag {editingInvoice.packing.pBags || 0} · Others {editingInvoice.packing.others || 0}
+                        Packing: Box {editingInvoice.packing.boxes || 0} · Bag {editingInvoice.packing.bags || 0} · P. Bag {editingInvoice.packing.pBags || 0} · Others {editingInvoice.packing.othersText || editingInvoice.packing.others || '—'}
                       </div>
                     )}
                   </div>
@@ -2168,7 +1954,6 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange })
       {/* MODAL: Warehouse Stock Adjustment */}
       {/* ------------------------------------------------------------- */}
       {/* ------------------------------------------------------------- */}
-      {dispatchNoteData && <HeldInvoiceDialog preview={dispatchNoteData} busy={creatingMergedInvoice} error={heldMergeError} onClose={()=>setDispatchNoteData(null)} onConfirm={handleConfirmDispatch}/>}
 
 
 

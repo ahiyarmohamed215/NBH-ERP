@@ -1,7 +1,14 @@
 .delivery-theme{padding:var(--erp-page-padding);background:var(--erp-canvas)}
+.modern-filter-options[aria-label="Delivery status options"],.modern-filter-options[aria-label="Sales return status options"],.modern-filter-options[aria-label*="Sales return"]{max-height:none;scrollbar-width:none;-ms-overflow-style:none}
+.modern-filter-options[aria-label="Delivery status options"]::-webkit-scrollbar,.modern-filter-options[aria-label="Sales return status options"]::-webkit-scrollbar,.modern-filter-options[aria-label*="Sales return"]::-webkit-scrollbar{display:none;width:0;height:0}
+:is(.delivery-theme,.delivery-workspace,.vehicle-workspace) input.erp-field[aria-invalid="true"]{border-color:#cbd5e1!important;background:#fff!important}
+:is(.delivery-theme,.delivery-workspace,.vehicle-workspace) input.erp-field[aria-invalid="true"]:focus{border-color:#0284c7!important;background:#fff!important;box-shadow:none!important}
 .delivery-theme .delivery-workspace{min-height:0;flex:1}
 .delivery-grn-workspace { width:100%; height:100%; min-height:0; flex:1; box-sizing:border-box; }
 .delivery-grn-workspace .delivery-entry { background:#fff; }
+.delivery-grn-workspace .delivery-entry :is(.modern-select-field,textarea.erp-field){height:var(--erp-control-height);min-height:var(--erp-control-height);box-sizing:border-box}
+.delivery-grn-workspace .delivery-entry textarea[aria-label="Delivery notes"]{height:1in;min-height:1in}
+.delivery-grn-workspace .delivery-entry textarea[aria-label="Pickup remarks / notes"]{height:calc(1.5in - 1.5cm);min-height:calc(1.5in - 1.5cm)}
 .delivery-grn-workspace .delivery-items { background:#fff; }
 .delivery-grn-workspace .grn-table-scroll { min-height:160px; }
 .delivery-grn-workspace .grn-table-scroll tr.grn-editing-row { background:#eff6ff; }
@@ -17,3 +24,85 @@
 
 .delivery-directory{display:flex;flex-direction:column;flex:1;min-height:0;gap:16px}.delivery-directory table td{font-size:var(--erp-text-body);color:#334155}.delivery-directory table tr{cursor:pointer}.delivery-action-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}.delivery-action-fields label{display:flex;flex-direction:column;gap:6px;font-size:var(--erp-text-small);color:#475569}.delivery-action-fields input{height:36px;width:100%;min-width:0;box-sizing:border-box;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;font-size:var(--erp-text-body);color:#334155}
 @media(max-width:480px){.delivery-action-fields{grid-template-columns:1fr}}
+
+.delivery-route-focus > .erp-page-header,
+.delivery-route-focus > .erp-tabs {
+  display: none !important;
+}
+.delivery-route-focus {
+  padding: var(--erp-page-padding) !important;
+}
+.pickup-details-fields{display:flex;flex-direction:column;gap:8px}
+.pickup-details-fields label{display:flex;flex-direction:column;gap:6px;color:#475569;font-size:var(--erp-text-caption);font-weight:600}
+.pickup-details-fields input,.pickup-details-fields textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;font:inherit}
+.pickup-details-fields textarea{height:calc(1.5in - 1.5cm);min-height:calc(1.5in - 1.5cm);resize:vertical}
+.pickup-field-error{color:#b91c1c;font-weight:400}
+.pickup-help{margin:4px 0 0;color:#64748b;font-size:var(--erp-text-small);line-height:1.5}
+.delivery-inspection.purchase-inspection{width:min(1280px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px));max-height:calc(100dvh - 24px);box-sizing:border-box}
+.delivery-inspection.purchase-inspection .purchase-inspection-header-details{max-height:none;overflow:visible;flex-shrink:0}
+.delivery-inspection.purchase-inspection .purchase-inspection-details-card{height:auto;min-height:0;max-height:none;overflow:visible;grid-template-columns:minmax(0,1fr);gap:12px;background:#f5f9ff;border-color:#dbeafe}
+.delivery-inspection.purchase-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(4,minmax(0,1fr));max-height:none;overflow:visible;gap:12px 20px}
+.delivery-inspection.purchase-inspection .purchase-inspection-details-card dd{max-height:none;overflow:visible}
+.delivery-inspection.purchase-inspection .purchase-inspection-detail-actions{max-width:none;justify-content:flex-start;flex-wrap:wrap}
+.delivery-inspection.purchase-inspection .purchase-inspection-body{min-height:0;flex:1}
+@media(max-width:760px){
+ .delivery-inspection.purchase-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+}
+@media(max-width:600px),(max-height:600px){
+ .delivery-inspection.purchase-inspection{overflow-y:auto;overscroll-behavior:contain}
+ .delivery-inspection.purchase-inspection .purchase-inspection-body{flex:1 0 240px;min-height:240px}
+}
+.delivery-centered-search,.delivery-search{display:flex;align-items:center;gap:9px;height:var(--erp-control-height,38px);padding:0 10px 0 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;box-sizing:border-box}
+.delivery-centered-search:focus-within,.delivery-search:focus-within{border-color:#0284c7}
+.delivery-centered-search>input,.delivery-search>input{display:block;flex:1;width:0!important;min-width:0;height:100%!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;outline:none!important;margin:0}
+.delivery-centered-search>svg,.delivery-search>svg,.delivery-search>button{position:static!important;inset:auto!important;transform:none!important;flex-shrink:0;align-self:center;margin:0}
+.delivery-centered-search>svg,.delivery-search>svg{display:block;pointer-events:none}
+
+/* Give trip details consistent columns and the same table rhythm as GRN. */
+.delivery-trips-directory{min-width:0;gap:16px}
+.delivery-trips-directory .erp-table{width:100%;min-width:1160px!important;table-layout:fixed;border-collapse:collapse}
+.delivery-trips-directory :is(th,td){vertical-align:middle;line-height:1.5;overflow-wrap:anywhere}
+.delivery-trips-directory .erp-table.erp-table > thead > tr > th{white-space:normal}
+.delivery-trips-directory tbody tr{height:48px}
+.delivery-trips-directory :is(th,td):nth-child(1){width:16%;white-space:nowrap}
+.delivery-trips-directory :is(th,td):nth-child(2){width:12%}
+.delivery-trips-directory :is(th,td):nth-child(3){width:12%}
+.delivery-trips-directory :is(th,td):nth-child(4){width:20%}
+.delivery-trips-directory :is(th,td):nth-child(5){width:11%;white-space:nowrap}
+.delivery-trips-directory :is(th,td):nth-child(6){width:12%}
+.delivery-trips-directory :is(th,td):nth-child(7){width:11%}
+.delivery-trips-directory :is(th,td):nth-child(8){width:6%;text-align:right}
+
+.delivery-invoice-products-link{padding:2px 0;border:0;background:transparent;color:#0369a1;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.delivery-invoice-products-link:hover{color:#075985}
+.delivery-invoice-products-link:focus-visible{outline:2px solid #0284c7;outline-offset:3px}
+
+.delivery-group-picker{position:relative;flex:0 0 auto;min-width:0;margin-bottom:12px;z-index:5}
+.delivery-group-picker-controls{display:flex;align-items:center;gap:8px;min-width:0}
+.delivery-group-picker-results{position:absolute;top:100%;left:0;right:0;max-height:260px;overflow:auto;margin-top:4px;background:#fff;border:1px solid #cbd5e1;border-radius:6px;z-index:70}
+.delivery-group-picker-results>button{display:flex;justify-content:space-between;gap:16px;width:100%;padding:10px 12px;border:0;border-bottom:1px solid #e2e8f0;background:#fff;text-align:left;font:inherit;cursor:pointer}
+.delivery-group-picker-results>button[aria-selected=true],.delivery-group-picker-results>button:hover{background:#f0f9ff}
+.delivery-group-picker-results span{min-width:0;display:grid;gap:4px}
+.delivery-group-picker-results small{font-size:var(--erp-text-caption);color:#64748b;overflow-wrap:anywhere}
+.delivery-group-picker-results>p{padding:12px;margin:0;color:#64748b}
+.delivery-group-table{flex:1;min-height:0;overflow:auto}
+.delivery-group-table table{min-width:650px}
+.delivery-group-table td small{display:block;color:#64748b;font-size:var(--erp-text-caption)}
+.delivery-group-table tbody tr[tabindex]{cursor:pointer}
+.delivery-group-table :is(th,td):nth-last-child(2){text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.delivery-group-picker-controls{flex-wrap:wrap}.delivery-group-picker-controls>.erp-search-group{flex-basis:100%}}
+
+.delivery-toolbar-workflows{display:flex;gap:8px;flex-wrap:wrap}
+ .delivery-workflow-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 24px;background:var(--erp-surface,#fff);border:1px solid var(--erp-border);border-radius:8px;margin-bottom:16px}
+.delivery-workflow-header h2{margin:0;color:var(--erp-heading);font-size:20px}
+.delivery-workflow-header p{margin:6px 0 0;color:var(--erp-muted);font-size:13px}
+.delivery-toolbar-workflows .erp-button{display:inline-flex;align-items:center;gap:8px}
+@media(max-width:640px){.delivery-workflow-header{align-items:flex-start;flex-direction:column;padding:16px}}
+
+/* Match the Warehouse Review toolbar action theme. */
+.delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button){background:#fef3c7;color:#854d0e;border:1px solid #f3d68a;transition:background-color 160ms ease,border-color 160ms ease,color 160ms ease}
+.delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button):hover:not(:disabled){background:#fcebb5;border-color:#d9b760;color:#713f12}
+.delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button):active:not(:disabled){background:#f8e4a3;border-color:#cda54c}
+.delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button):focus-visible{outline:2px solid #a16207;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button){transition:none}}
+

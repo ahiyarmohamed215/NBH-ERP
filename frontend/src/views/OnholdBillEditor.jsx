@@ -1,51 +1,113 @@
-import React,{useEffect,useState} from 'react';
-import {ArrowLeft,Trash2,RotateCcw,Save,X} from 'lucide-react';
+import {documentDateTime} from '../utils/documentDateTime';
+import {useReasonedRemoval} from '../hooks/usePurchaseItemRemoval';
+import React,{useEffect,useRef,useState} from 'react';
+import {Trash2,RotateCcw,Save,X,FileCheck} from 'lucide-react';
 import {salesApi} from '../api/apiClient';
+import {useToast} from '../context/ToastContext';
 import {warehouseGroups} from '../utils/heldWarehousePrint';
+import {posRemarks,isCancelledBill} from '../utils/billRemarks';
 import {onholdReviewMaximum} from '../utils/onholdReviewMaximum';
-import {packingFields,emptyPacking,validPacking,packingTotals} from '../utils/invoicePacking';
+import {packingFields} from '../utils/invoicePacking';
 import StatusBadge from '../components/StatusBadge';
-import SearchBar from '../components/SearchBar';
-import FilterSelect from '../components/FilterSelect';
+import WarehouseReviewPackingDialog from '../components/WarehouseReviewPackingDialog';
+import './GrnView.css';
+import '../components/PurchasingAppearance.css';
 import './OnholdBillEditor.css';
 
 export default function OnholdBillEditor({bill,user,onBack,onSaved}) {
-  const [lines,setLines]=useState(()=>bill.items.map(i=>({...i,approvedQuantity:String(i.quantity)})));
-  const [warehousePacking,setWarehousePacking]=useState(()=>Object.fromEntries(warehouseGroups(bill).map(group=>[group.id,bill.warehousePacking?.[group.id] || emptyPacking()])));
-  const [warehouse,setWarehouse]=useState(''),[query,setQuery]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const toast=useToast();
+  const [lines,setLines]=useState(()=>bill.items.map(i=>({...i,approvedQuantity:String(i.quantity),reviewDiscountRate:String(i.discountRate || 0),reviewDiscountAmount:String(i.discountAmount || 0)})));
+  const [warehousePacking,setWarehousePacking]=useState(bill.warehousePacking || {});
+  const [packingOpen,setPackingOpen]=useState(false);
+  const tableArea=useRef(null),quantityInputs=useRef(new Map()),workspace=useRef(null);
+  const [activeId,setActiveId]=useState(bill.items[0]?.id);
+  const [reviewed,setReviewed]=useState(()=>new Set());
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [reviewLimits,setReviewLimits]=useState(null),[loadingLimits,setLoadingLimits]=useState(true),[limitError,setLimitError]=useState('');
   useEffect(()=>{let alive=true;setLoadingLimits(true);setLimitError('');salesApi.getHeldReviewLimits(bill.id).then(response=>{if(alive)setReviewLimits(response.data?.data || response.data);}).catch(()=>{if(alive)setLimitError('Unable to load allocation and warehouse stock limits. Reopen this bill to try again.');}).finally(()=>{if(alive)setLoadingLimits(false);});return()=>{alive=false;};},[bill.id,bill.recordVersion]);
   const maximum=line=>onholdReviewMaximum(line,lines,reviewLimits,bill.warehouseId);
   const groups=warehouseGroups(bill);
-  const packingTotal=packingTotals(warehousePacking);
-  const invalidPacking=Object.values(warehousePacking).some(row=>!validPacking(row)) || !validPacking(packingTotal) || groups.some(group=>!lines.some(line=>String(line.warehouseId || bill.warehouseId)===group.id && Number(line.approvedQuantity)>0) && packingFields.some(([key])=>Number(warehousePacking[group.id][key])>0));
-  const update=(id,field,value)=>setLines(previous=>previous.map(i=>i.id===id?{...i,[field]:value}:i));
-  const shown=lines.filter(i=>(!warehouse || String(i.warehouseId || bill.warehouseId)===warehouse) && `${i.productSku} ${i.productName}`.toLowerCase().includes(query.toLowerCase()));
-  const totalLine=i=>(Number(i.approvedQuantity) || 0)*(Number(i.unitPrice)-Number(i.discountAmount || 0)/Number(i.quantity));
+  const warehouseNames=[...new Set(groups.map(group=>group.name).filter(Boolean))].join(', ') || bill.warehouseName || bill.warehouseCode || '—';
+  const update=(id,field,value)=>{setError('');setReviewed(previous=>{const next=new Set(previous);next.delete(id);return next;});setLines(previous=>previous.map(i=>i.id===id?{...i,[field]:value,...(field==='approvedQuantity'?{reviewDiscountAmount:(Number(i.approvedQuantity)>0?Number(i.reviewDiscountAmount)*Number(value)/Number(i.approvedQuantity):Number(i.discountAmount || 0)*Number(value)/Number(i.quantity || 1)).toFixed(2)}:{})}:i));};
+  const {requestRemoval,removalDialog}=useReasonedRemoval({onRemove:line=>update(line.id,'approvedQuantity','0'),description:'Remove this product from the approved bill?'});
+  const shown=lines;
+  const revealRow=input=>{
+    const area=tableArea.current,row=input.closest('tr');if(!area || !row)return;
+    const bounds=area.getBoundingClientRect(),position=row.getBoundingClientRect(),header=area.querySelector('thead')?.getBoundingClientRect().height || 0;
+    if(position.top<bounds.top+header)area.scrollTop+=position.top-bounds.top-header;
+    else if(position.bottom>bounds.bottom)area.scrollTop+=position.bottom-bounds.bottom;
+  };
+  const focusQuantity=id=>{const input=quantityInputs.current.get(id);if(input && !input.disabled){input.focus({preventScroll:true});input.select();revealRow(input);}};
+  useEffect(()=>{
+    if(!loadingLimits && !limitError && (document.activeElement===document.body || workspace.current?.contains(document.activeElement)))focusQuantity(lines[0]?.id);
+  },[loadingLimits,limitError]);
+  const edited=line=>Number(line.approvedQuantity)!==Number(line.quantity) || Number(line.reviewDiscountRate)!==Number(line.discountRate || 0) || Number(line.reviewDiscountAmount)!==Number(line.discountAmount || 0);
+  const inputFocus=(event,id)=>{setActiveId(id);event.target.select();revealRow(event.target);};
+  const navigateProduct=(event,id)=>{
+    if(event.key!=='Enter' || event.ctrlKey || event.metaKey || event.isComposing)return;
+    event.preventDefault();
+    const current=lines.find(line=>line.id===id);
+    if(!current || current.approvedQuantity==='' || !Number.isFinite(Number(current.approvedQuantity)) || Number(current.approvedQuantity)<0 || Number(current.approvedQuantity)>maximum(current) || invalidDiscount(current)){setError('Correct this value before moving to the next product.');return;}
+    setError('');
+    if(!event.shiftKey)setReviewed(previous=>new Set(previous).add(id));
+    const index=lines.findIndex(line=>line.id===id),next=lines[index+(event.shiftKey?-1:1)];
+    if(next)focusQuantity(next.id);
+  };
+  const packingGroups=groups.filter(group=>lines.some(line=>String(line.warehouseId || bill.warehouseId)===group.id && Number(line.approvedQuantity)>0));
+  const totalLine=i=>{const gross=Number(i.approvedQuantity || 0)*Number(i.unitPrice);return gross-Math.round(gross*Number(i.reviewDiscountRate || 0))/100-Number(i.reviewDiscountAmount || 0);};
+  const invalidDiscount=i=>i.reviewDiscountRate==='' || i.reviewDiscountAmount==='' || Number(i.reviewDiscountRate)>20 || Number(i.reviewDiscountRate)<0 || Number(i.reviewDiscountAmount)<0 || totalLine(i)<0 || Number(i.approvedQuantity || 0)*Number(i.unitPrice)-totalLine(i)>(Math.round(Number(i.approvedQuantity || 0)*Number(i.unitPrice)*20)/100+.010001);
   const subtotal=lines.reduce((sum,i)=>sum+totalLine(i),0),total=(subtotal-Number(bill.discountAmount || 0))*(1+Number(bill.taxRate || 0)/100);
-  const invalid=lines.some(i=>i.approvedQuantity==='' || !Number.isFinite(Number(i.approvedQuantity)) || Number(i.approvedQuantity)<0 || Number(i.approvedQuantity)>maximum(i)) || !lines.some(i=>Number(i.approvedQuantity)>0);
-  const hasChanges=lines.some(i=>Number(i.approvedQuantity)!==Number(i.quantity));
-  const save=async()=>{
-    if(busy || loadingLimits || limitError || invalid || invalidPacking)return;setBusy(true);setError('');
-    try{const res=await salesApi.reviewHeld(bill.id,{expectedVersion:bill.recordVersion,remarks:hasChanges?'Warehouse review completed.':'Reviewed with no changes.',warehousePacking:Object.fromEntries(Object.entries(warehousePacking).map(([id,value])=>[id,Object.fromEntries(packingFields.map(([key])=>[key,Number(value[key])]))])),items:lines.map(i=>({itemId:i.id,approvedQuantity:Number(i.approvedQuantity)}))});onSaved(res.data?.data || res.data);}
+  const invalid=lines.some(invalidDiscount) || lines.some(i=>i.approvedQuantity==='' || !Number.isFinite(Number(i.approvedQuantity)) || Number(i.approvedQuantity)<0 || Number(i.approvedQuantity)>maximum(i)) || !lines.some(i=>Number(i.approvedQuantity)>0);
+  const hasChanges=lines.some(edited);
+  const allReviewed=lines.length>0 && lines.every(line=>reviewed.has(line.id));
+  const remainingReviews=lines.filter(line=>!reviewed.has(line.id)).length;
+  const save=async counts=>{
+    if(busy || loadingLimits || limitError || invalid || !allReviewed)return;setWarehousePacking(counts);setBusy(true);setError('');
+    try{const res=await salesApi.reviewHeld(bill.id,{expectedVersion:bill.recordVersion,remarks:hasChanges?'Warehouse review completed.':'Reviewed with no changes.',warehousePacking:Object.fromEntries(groups.map(group=>[group.id,{...counts[group.id],others:counts[group.id]?.others || 0}])),items:lines.map(i=>({itemId:i.id,approvedQuantity:Number(i.approvedQuantity),discountRate:Number(i.reviewDiscountRate),discountAmount:Number(i.reviewDiscountAmount)}))});onSaved(res.data?.data || res.data);}
     catch(e){setError(e.response?.data?.message || e.message || 'Unable to save the onhold bill.');}finally{setBusy(false);}
   };
-  return <section className="erp-page onhold-editor" data-focused="true" aria-labelledby="onhold-editor-title">
-    <header className="erp-page-header"><div><h1 className="erp-page-title" id="onhold-editor-title">Warehouse Review</h1><p className="erp-page-description">{bill.heldNumber} · {bill.customerName}</p></div><div className="onhold-editor-header-actions"><StatusBadge status={bill.status}/><button type="button" className="erp-button" disabled={busy} onClick={onBack}><ArrowLeft size={16}/> Onhold Bills</button></div></header>
+  const openPacking=()=>{
+    if(busy || loadingLimits || limitError || !['SENT_TO_WAREHOUSE','STOCK_ADJUSTED'].includes(bill.status))return;
+    if(!allReviewed){
+      const message=`Review all products before entering packing counts. ${remainingReviews} product${remainingReviews===1?'':'s'} still need${remainingReviews===1?'s':''} review. Press Enter on each product to confirm it.`;
+      setError(message);toast?.addToast(message,'warning');focusQuantity(lines.find(line=>!reviewed.has(line.id))?.id);return;
+    }
+    if(invalid)return;setError('');setPackingOpen(true);
+  };
+  const shortcut=event=>{
+    if((event.ctrlKey || event.metaKey) && event.key==='Enter' && !event.isComposing && !packingOpen && !removalDialog){event.preventDefault();event.stopPropagation();openPacking();}
+  };
+  return <section ref={workspace} onKeyDown={shortcut} className="erp-page onhold-review-page purchasing-no-shadows" data-focused="true" aria-labelledby="onhold-editor-title">
+    <div className="grn-page onhold-editor">
+    <header className="onhold-review-header"><div className="onhold-review-heading"><span className="onhold-review-symbol"><FileCheck size={20}/></span><div><div className="onhold-review-title-row"><h1 className="erp-dialog-title" id="onhold-editor-title">Warehouse Review</h1><StatusBadge status={bill.status}/></div><p>Review approved quantities and line discounts before confirming.</p></div></div><button type="button" className="erp-table-icon-action onhold-review-close" aria-label="Close warehouse review" disabled={busy} onClick={onBack}><X size={18}/></button></header>
+    <div className="grn-form-body onhold-review-body">
+    <div className="onhold-review-identity" aria-label="Onhold bill details">
+      <div><span>Onhold bill number</span><strong>{bill.heldNumber}</strong></div>
+      <div><span>Customer</span><strong>{bill.customerName || '—'}</strong></div>
+      <div><span>Warehouse</span><strong>{warehouseNames}</strong></div>
+      <div className="onhold-editor-total"><span>Approved bill total</span><strong>LKR {total.toFixed(2)}</strong></div>
+      <div><span>Bill date</span><strong>{documentDateTime(bill.createdAt || bill.invoiceDate) || '—'}</strong></div>
+      <div><span>Created by</span><strong>{[bill.createdByName || bill.createdBy,bill.createdByEmployeeCode].filter(Boolean).join(' · ') || '—'}</strong></div>
+      <div className="onhold-review-remarks"><span>Remarks</span><strong>{posRemarks(bill) || '—'}</strong></div>
+      {isCancelledBill(bill) && <div className="onhold-review-remarks"><span>Cancellation reason</span><strong>{bill.cancellationReason || '—'}</strong></div>}
+    </div>
+    {lines.some(invalidDiscount) && <p role="alert" className="held-error">Combined line discounts cannot exceed 20% of the approved product value. Enter a percentage from 0 to 20 and a non-negative amount.</p>}
     {(error || limitError) && <p role="alert" className="held-error">{error || limitError}</p>}
-    <div className="onhold-editor-toolbar"><SearchBar value={query} onChange={e=>setQuery(e.target.value)} onClear={()=>setQuery('')} placeholder="Search product code or name..." ariaLabel="Search review products"/><div className="onhold-editor-filters"><FilterSelect value={warehouse} onChange={e=>setWarehouse(e.target.value)} aria-label="Review warehouse filter" style={{width:190}}><option value="">All warehouses</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</FilterSelect>{(query || warehouse) && <button type="button" className="erp-button onhold-editor-reset" title="Reset product filters" onClick={()=>{setQuery('');setWarehouse('');}}><X size={13}/>Reset</button>}</div></div>
-    <div className="erp-table-frame erp-table-scroll onhold-editor-lines"><table className="erp-table"><thead><tr>{['Product','Warehouse','Selling qty','Approved quantity','Approved total','Actions'].map(t=><th className={`erp-table-heading${['Selling qty','Approved quantity','Approved total'].includes(t)?' onhold-editor-number':t==='Actions'?' erp-table-actions':''}`} key={t}>{t}</th>)}</tr></thead><tbody>{shown.map(i=>{
+    <div className="onhold-review-workspace"><section className="onhold-review-products" aria-label="Products to review">
+    <div className="onhold-review-guidance"><span role="status">Product {Math.max(0,lines.findIndex(line=>line.id===activeId)+1)} of {lines.length} · {reviewed.size} reviewed</span><span>Enter: confirm & next · Shift + Enter: previous · Tab: edit discounts · Ctrl + Enter: packing</span></div>
+    <div ref={tableArea} className="erp-table-frame onhold-editor-lines"><table className="erp-table"><thead><tr>{['Product','Selling price','Selling qty','Approved qty','Discount %','Discount Rs.','Approved total','Actions'].map(t=><th className={`erp-table-heading${['Selling price','Selling qty','Approved qty','Discount %','Discount Rs.','Approved total'].includes(t)?' onhold-editor-number':t==='Actions'?' erp-table-actions':''}`} key={t}>{t}</th>)}</tr></thead><tbody>{lines.map(i=>{
       const removed=i.approvedQuantity!=='' && Number(i.approvedQuantity)===0;
-      return <tr key={i.id} data-removed={removed}><td className="erp-table-cell onhold-editor-product"><strong>{i.productName}</strong><small>{i.productSku}{removed?' · Removed from bill':''}</small></td><td className="erp-table-cell">{i.warehouseName || bill.warehouseName}</td><td className="erp-table-cell onhold-editor-number">{i.quantity} {i.unitOfMeasure}</td>
-        <td className="erp-table-cell onhold-editor-number"><input aria-label={`Approved quantity ${i.productSku}`} className="erp-field onhold-quantity-input" type="text" inputMode="decimal" data-max={maximum(i)} aria-invalid={i.approvedQuantity==='' || !Number.isFinite(Number(i.approvedQuantity)) || Number(i.approvedQuantity)>maximum(i)} disabled={busy || loadingLimits || Boolean(limitError)} value={i.approvedQuantity} onFocus={e=>e.target.select()} onChange={e=>{if(/^\d*(?:\.\d{0,2})?$/.test(e.target.value))update(i.id,'approvedQuantity',e.target.value);}}/><small>{loadingLimits?'Checking limits…':`Max ${maximum(i).toLocaleString('en-LK',{maximumFractionDigits:2})}`}</small></td>
-        <td className="erp-table-cell onhold-editor-number">LKR {totalLine(i).toFixed(2)}</td><td className="erp-table-cell erp-table-actions"><button className="erp-table-icon-action" disabled={busy} data-tone={removed?undefined:'danger'} aria-label={`${removed?'Restore':'Remove'} ${i.productSku}`} title={removed?'Restore product':'Remove product from bill'} onClick={()=>update(i.id,'approvedQuantity',removed?String(i.quantity):'0')}>{removed?<RotateCcw size={15}/>:<Trash2 size={15}/>}</button></td></tr>;
-    })}{!shown.length && <tr><td colSpan={6} className="erp-table-cell">No products match this filter.</td></tr>}</tbody></table></div>
-    <section className="onhold-review-packing" aria-labelledby="review-packing-title">
-      <h2 id="review-packing-title">Warehouse packing</h2><p>Enter the counts written on each warehouse sheet. Use 0 for unused types. These counts will be added together on the invoice.</p>
-      {groups.filter(group=>!warehouse || group.id===warehouse).map(group=><fieldset key={group.id} disabled={busy}><legend>{group.name || `Warehouse ${group.id}`}</legend><div className="onhold-review-packing-fields">{packingFields.map(([key,label])=><label key={key}>{label}<input className="erp-field" type="text" inputMode="numeric" aria-label={`${label} count ${group.name || group.id}`} aria-invalid={!/^\d+$/.test(String(warehousePacking[group.id][key])) || Number(warehousePacking[group.id][key])>1000000} value={warehousePacking[group.id][key]} onChange={event=>{const value=event.target.value;if(/^\d*$/.test(value))setWarehousePacking(previous=>({...previous,[group.id]:{...previous[group.id],[key]:value}}));}}/></label>)}</div></fieldset>)}
-      <p className="onhold-review-packing-total">Bill packing total · {packingFields.map(([key,label])=>`${label} ${packingTotal[key]}`).join(' · ')}</p>
-      {invalidPacking && <p role="alert" className="held-error">Enter whole numbers from 0 to 1,000,000. Keep each bill total within this limit and use 0 for warehouses with no approved products.</p>}
-    </section>
-    <footer className="onhold-editor-footer"><div className="onhold-editor-total"><span>{lines.filter(i=>Number(i.approvedQuantity)>0).length} products · Approved bill total</span><strong>LKR {total.toFixed(2)}</strong></div><div className="onhold-editor-actions"><button type="button" className="erp-button" disabled={busy} onClick={onBack}>Cancel</button><button type="button" className="erp-button erp-button-primary" disabled={busy || loadingLimits || Boolean(limitError) || invalid || invalidPacking || bill.status!=='SENT_TO_WAREHOUSE'} onClick={save}><Save size={16}/>{busy?'Saving…':'Save review'}</button></div></footer>
+      return <tr key={i.id} data-removed={removed} data-active={i.id===activeId} data-reviewed={reviewed.has(i.id)} data-changed={edited(i)} onClick={event=>{if(!event.target.closest('input,button'))focusQuantity(i.id);}}><td className="erp-table-cell onhold-editor-product"><strong title={i.productName}>{i.productName}</strong><small>{i.productSku}{removed?' · Removed from bill':edited(i)?' · Edited':''}{reviewed.has(i.id)?' · Reviewed':''}</small></td><td className="erp-table-cell onhold-editor-number">LKR {Number(i.unitPrice || 0).toFixed(2)}</td><td className="erp-table-cell onhold-editor-number">{i.quantity} {i.unitOfMeasure}</td>
+        <td className="erp-table-cell onhold-editor-number"><input ref={node=>{if(node)quantityInputs.current.set(i.id,node);else quantityInputs.current.delete(i.id);}} data-changed={Number(i.approvedQuantity)!==Number(i.quantity)} onKeyDown={event=>navigateProduct(event,i.id)} aria-label={`Approved quantity ${i.productSku}`} className="erp-field onhold-quantity-input" type="text" inputMode="decimal" data-max={maximum(i)} title={loadingLimits?'Checking limits…':`Original quantity: ${i.quantity}. Maximum approved quantity: ${maximum(i)}`} aria-invalid={i.approvedQuantity==='' || !Number.isFinite(Number(i.approvedQuantity)) || Number(i.approvedQuantity)>maximum(i)} disabled={busy || loadingLimits || Boolean(limitError)} value={i.approvedQuantity} onFocus={event=>inputFocus(event,i.id)} onChange={e=>{if(/^\d*(?:\.\d{0,2})?$/.test(e.target.value))update(i.id,'approvedQuantity',e.target.value);}}/></td>
+        {['reviewDiscountRate','reviewDiscountAmount'].map((field,index)=><td key={field} className="erp-table-cell onhold-editor-number"><input data-changed={Number(i[field])!==Number(index?i.discountAmount || 0:i.discountRate || 0)} title={`Original discount: ${index?i.discountAmount || 0:i.discountRate || 0}${index?' Rs.':'%'}`} onKeyDown={event=>navigateProduct(event,i.id)} className="erp-field onhold-discount-input" type="text" inputMode="decimal" aria-label={`${index?'Discount amount':'Discount percentage'} ${i.productSku}`} aria-invalid={invalidDiscount(i)} disabled={busy || removed || loadingLimits || Boolean(limitError)} value={i[field]} onFocus={event=>inputFocus(event,i.id)} onChange={event=>{if(/^\d*(?:\.\d{0,2})?$/.test(event.target.value))update(i.id,field,event.target.value);}}/></td>)}
+        <td className="erp-table-cell onhold-editor-number">LKR {totalLine(i).toFixed(2)}</td><td className="erp-table-cell erp-table-actions"><button className="erp-table-icon-action" disabled={busy} data-tone={removed?undefined:'danger'} aria-label={`${removed?'Restore':'Remove'} ${i.productSku}`} title={removed?'Restore product':'Remove product from bill'} onClick={()=>removed?update(i.id,'approvedQuantity',String(i.quantity)):requestRemoval(i)}>{removed?<RotateCcw size={15}/>:<Trash2 size={15}/>}</button></td></tr>;
+    })}{!shown.length && <tr><td colSpan={8} className="erp-table-cell">No products to review.</td></tr>}</tbody></table></div>
+
+    </section></div>
+    </div>
+    <footer className="onhold-editor-footer"><span className="onhold-review-save-hint">{allReviewed?'All products reviewed. Ready for packing.':`Review each product with Enter · ${remainingReviews} remaining`}</span><div className="onhold-editor-actions"><button type="button" className="erp-button review-secondary-button" disabled={busy} onClick={onBack}>Cancel</button><button type="button" className="erp-button erp-button-primary" disabled={busy || loadingLimits || Boolean(limitError) || invalid || !allReviewed || !['SENT_TO_WAREHOUSE','STOCK_ADJUSTED'].includes(bill.status)} title={allReviewed?'Enter packing counts and save':'Review every product with Enter first'} onClick={openPacking}><Save size={16}/>{busy?'Saving…':'Save review'}</button></div></footer>
+    {packingOpen && allReviewed && <WarehouseReviewPackingDialog groups={packingGroups} initialPacking={warehousePacking} busy={busy} error={error} onClose={()=>!busy && setPackingOpen(false)} onConfirm={save}/>}
+    {removalDialog}
+    </div>
   </section>;
 }

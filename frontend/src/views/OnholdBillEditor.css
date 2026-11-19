@@ -1,35 +1,79 @@
-.onhold-editor{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;height:100%;gap:14px;overflow:auto;}
-.onhold-editor .erp-page-header{align-items:center;gap:16px;margin-bottom:0;flex-shrink:0;}
-.onhold-editor .erp-page-title{margin:0 0 4px;}
-.onhold-editor-header-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
-.onhold-editor .erp-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;}
-.onhold-editor-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 16px;border:1px solid var(--erp-border);border-radius:8px;background:#fff;box-sizing:border-box;flex-shrink:0;}
-.onhold-editor-filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:100%;}
-.onhold-editor-filters>span{font-size:var(--erp-text-small);color:var(--erp-muted);white-space:nowrap;}
-.onhold-editor .erp-table-frame.onhold-editor-lines{flex:1 0 240px;min-height:240px;overflow:auto;background:#fff;}
-.onhold-editor table{min-width:950px;}
-.onhold-editor small{display:block;font-size:var(--erp-text-small);color:var(--erp-muted);margin-top:4px;}
-.onhold-editor-product strong{font-weight:600;color:var(--erp-text);}
-.onhold-editor input[type=number],.onhold-editor .onhold-quantity-input{width:110px;text-align:right;box-sizing:border-box;}
+.onhold-review-page{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;height:100%;box-sizing:border-box;overflow:hidden;}
+.onhold-editor{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:0;overflow:hidden;}
+.onhold-editor .onhold-review-body{gap:12px;padding:12px;overflow:hidden;box-sizing:border-box;}
+.onhold-review-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 20px;border-bottom:1px solid var(--erp-border);flex-shrink:0;}
+.onhold-review-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;}
+.onhold-review-title-row .erp-dialog-title{margin:0;color:var(--erp-heading);font-size:var(--erp-text-dialog);}
+.onhold-review-header .erp-page-description{margin-top:5px;}
+.onhold-review-close{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:32px;height:32px;padding:0;border:1px solid var(--erp-border);border-radius:6px;color:var(--erp-muted);background:#fff;cursor:pointer;}
+.onhold-review-identity{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0;padding:12px 16px;border:1px solid #dbeafe;border-radius:8px;background:#f5f9ff;flex-shrink:0;}
+.onhold-review-identity>div{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.onhold-review-identity span{font-size:var(--erp-text-caption);color:var(--erp-muted);}
+.onhold-review-identity strong{font-size:var(--erp-text-body);font-weight:600;color:var(--erp-heading);overflow-wrap:anywhere;}
+.onhold-review-workspace{display:flex;flex:1;min-height:0;min-width:0;margin:0;}
+.onhold-review-products{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;}
+.onhold-editor-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--erp-border);border-bottom:0;border-radius:8px 8px 0 0;background:#fff;flex-shrink:0;}
+.onhold-editor-toolbar>.erp-search-group{min-width:0!important;flex:1;max-width:440px;}
+.onhold-editor .erp-table-frame.onhold-editor-lines{flex:1;min-height:0;overflow:auto;background:#fff;scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent;}
+.onhold-editor .erp-table{width:100%;min-width:0;table-layout:fixed;}
+.onhold-editor .onhold-editor-lines table th:first-child{width:24%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(2){width:12%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(3){width:9%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(4){width:12%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(5){width:10%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(6){width:12%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(7){width:15%;}
+.onhold-editor .onhold-editor-lines table th:last-child{width:6%;}
+.onhold-editor-product strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--erp-text);}
+.onhold-editor-product small{display:block;margin-top:3px;font-size:var(--erp-text-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--erp-muted);}
+.onhold-editor :is(.onhold-quantity-input,.onhold-discount-input){width:100%;min-width:0;text-align:right;box-sizing:border-box;}
 .onhold-editor-number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
 .onhold-editor table.erp-table tr[data-removed=true]>td{background:#fff7ed;}
+.onhold-review-pagination{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-shrink:0;min-height:42px;padding:6px 12px;box-sizing:border-box;border:1px solid var(--erp-border);border-top:0;border-radius:0 0 8px 8px;background:#fff;color:var(--erp-muted);font-size:var(--erp-text-small);font-variant-numeric:tabular-nums;}
+.onhold-review-pagination>div{display:flex;align-items:center;gap:8px;}
+.onhold-editor .onhold-editor-footer{display:flex;align-items:center;justify-content:flex-end;gap:16px;padding:12px 20px;border-top:1px solid var(--erp-border);flex-shrink:0;background:#fff;}
 .onhold-editor-total{display:flex;flex-direction:column;gap:4px;min-width:0;}
 .onhold-editor-total span{font-size:var(--erp-text-small);color:var(--erp-muted);}
 .onhold-editor-total strong{font-size:var(--erp-text-section);font-variant-numeric:tabular-nums;color:var(--erp-heading);}
-.onhold-editor .onhold-editor-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:12px 0 0;border-top:1px solid var(--erp-border);flex-shrink:0;}
-.onhold-editor-actions{display:flex;align-items:center;gap:10px;margin-left:auto;}
-.onhold-editor-filters .onhold-editor-reset{height:38px;padding:0 12px;border:1px solid var(--erp-border);background:#f1f5f9;color:var(--erp-muted);gap:4px;}
-.onhold-editor .held-error{margin:0;font-size:var(--erp-text-body);color:#b91c1c;}
-.onhold-review-packing{flex-shrink:0;padding:16px;border:1px solid var(--erp-border);border-radius:8px;background:#fff;}
-.onhold-review-packing h2{margin:0 0 6px;font-size:var(--erp-text-section);color:var(--erp-text);}
-.onhold-review-packing>p{margin:0 0 14px;font-size:var(--erp-text-small);line-height:1.5;color:#475569;}
-.onhold-review-packing fieldset{margin:0;padding:12px 0;border:0;border-bottom:1px solid var(--erp-border);min-width:0;}
-.onhold-review-packing legend{padding:0;font-size:var(--erp-text-body);font-weight:600;color:var(--erp-text);}
-.onhold-review-packing-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
-.onhold-review-packing-fields label{display:flex;flex-direction:column;gap:6px;font-size:var(--erp-text-small);color:#475569;}
-.onhold-review-packing-fields input{width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;background:#fff;color:var(--erp-text);font-variant-numeric:tabular-nums;}
-.onhold-review-packing-fields input:focus{outline:2px solid #93c5fd;outline-offset:2px;border-color:#93c5fd;}
-.onhold-review-packing-fields input[aria-invalid=true]{border-color:#b91c1c;}
-.onhold-review-packing .onhold-review-packing-total{margin:14px 0 0;font-weight:600;}
-@media(max-width:500px){.onhold-review-packing-fields{grid-template-columns:repeat(2,minmax(0,1fr));}.onhold-review-packing{padding:12px;}}
-@media(max-width:700px){.onhold-editor .erp-page-header{align-items:flex-start;}.onhold-editor-toolbar>.erp-search-group{min-width:0 !important;flex-basis:100%;}.onhold-editor .onhold-editor-footer{position:sticky;bottom:0;background:var(--erp-canvas);padding:12px 0;}.onhold-editor-actions{flex-wrap:wrap;}.onhold-editor .erp-table-frame.onhold-editor-lines{flex-basis:300px;}}
+.onhold-editor-actions{display:flex;align-items:center;gap:10px;}
+.onhold-editor .held-error{margin:0;font-size:var(--erp-text-small);color:#b91c1c;}
+:is(.onhold-editor,.review-packing-dialog) .erp-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+:is(.onhold-editor,.review-packing-dialog) .review-secondary-button{border:1px solid #cbd5e1;background:#fff;color:#475569;}
+:is(.onhold-editor,.review-packing-dialog) .review-secondary-button:hover:not(:disabled){background:#f8fafc;}
+.review-packing-backdrop{z-index:1150;padding:12px;}
+.review-packing-dialog{display:flex;flex-direction:column;width:min(560px,100%);max-height:calc(100dvh - 24px);background:#fff;border:1px solid var(--erp-border);border-radius:10px;overflow:hidden;}
+.review-packing-dialog>header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:16px 20px;border-bottom:1px solid var(--erp-border);}
+.review-packing-dialog h2{margin:0;color:var(--erp-heading);font-size:var(--erp-text-dialog);font-weight:600;}
+.review-packing-dialog header p{margin:6px 0 0;font-size:var(--erp-text-small);line-height:1.5;color:var(--erp-muted);}
+.review-packing-dialog>section{padding:16px 20px;overflow:auto;}
+.review-packing-warehouse{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;font-size:var(--erp-text-body);color:var(--erp-heading);}
+.review-packing-warehouse>div{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:var(--erp-text-small);}
+.review-packing-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.review-packing-fields label{display:flex;flex-direction:column;gap:6px;color:var(--erp-muted);font-size:var(--erp-text-small);}
+.review-packing-fields input{width:100%;min-width:0;box-sizing:border-box;text-align:right;}
+.review-packing-dialog .held-error{margin:12px 0 0;font-size:var(--erp-text-small);line-height:1.5;color:#b91c1c;font-weight:400;}
+.review-packing-dialog>footer{display:flex;justify-content:flex-end;gap:10px;padding:12px 20px;border-top:1px solid var(--erp-border);}
+@media(max-width:600px){.onhold-editor .erp-table{min-width:620px;}.onhold-editor .erp-table-frame.onhold-editor-lines{overflow-x:auto;}.onhold-review-header{padding:12px;}.onhold-review-identity{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);}.onhold-editor .onhold-editor-footer{padding:12px;flex-wrap:wrap;}.onhold-editor-actions{margin-left:auto;}.review-packing-fields{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+.onhold-review-heading{display:flex;align-items:center;gap:10px;min-width:0;}
+.onhold-review-heading p{margin:1px 0 0;font-size:var(--erp-text-small);color:var(--erp-muted);line-height:1.5;}
+.onhold-review-symbol{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;background:#e0f2fe;color:#0284c7;flex-shrink:0;}
+:is(.onhold-review-pagination,.review-packing-dialog) .erp-table-icon-action{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex-shrink:0;padding:0;border:1px solid var(--erp-border);border-radius:6px;background:#fff;color:var(--erp-muted);cursor:pointer;}
+:is(.onhold-review-pagination,.review-packing-dialog) .erp-table-icon-action:disabled{opacity:.5;cursor:not-allowed;}
+
+@media(max-width:600px){.onhold-review-identity .onhold-editor-total{grid-column:1/-1;}}
+
+.onhold-review-guidance{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px;font-size:var(--erp-text-small);color:var(--erp-muted);flex-shrink:0;}
+.onhold-review-guidance>span:first-child{color:var(--erp-accent);font-weight:600;font-variant-numeric:tabular-nums;}
+.onhold-editor .erp-table.erp-table>tbody>tr[data-active=true]>td{background:var(--erp-accent-soft)!important;}
+.onhold-editor .erp-table.erp-table>tbody>tr>td input[data-changed=true]{background:#f0f9ff;border-color:#93c5fd;}
+.onhold-editor tr[data-changed=true] .onhold-editor-product small{color:var(--erp-accent);}
+.onhold-editor .onhold-editor-lines thead{position:sticky;top:0;z-index:2;}
+
+.onhold-review-identity .onhold-review-remarks strong{font-weight:400;white-space:pre-wrap;}
+@media(min-width:601px) and (max-width:900px){.onhold-review-identity{grid-template-columns:repeat(3,minmax(0,1fr));}}
+
+.onhold-editor .erp-table.erp-table>tbody>tr[data-reviewed=true]:not([data-removed=true])>td{background:#f0fdf4!important;}
+.onhold-editor tr[data-reviewed=true]:not([data-removed=true]) .onhold-editor-product small{color:#15803d;}
+
+.onhold-review-save-hint{margin-right:auto;font-size:var(--erp-text-small);color:var(--erp-muted);line-height:1.5;}

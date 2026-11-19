@@ -25,8 +25,9 @@ test('Manual logout sets signed out notice and does not trigger session expired'
 test('Login keeps failed credentials uniform and handles throttling without identifying an account', () => {
   const loginViewSrc = fs.readFileSync(path.resolve('src/views/LoginView.jsx'), 'utf8');
   const authServiceSrc = fs.readFileSync(path.resolve('../src/main/java/com/nbh/erp/auth/service/AuthService.java'), 'utf8');
+  assert.ok(loginViewSrc.includes('Username or password is incorrect'));
+  assert.ok(authServiceSrc.includes('Invalid username or password'));
   for (const source of [loginViewSrc, authServiceSrc]) {
-    assert.ok(source.includes('Invalid username or password'));
     assert.doesNotMatch(source, /Username is incorrect\.|Password is incorrect\./);
   }
   assert.ok(loginViewSrc.includes('err.response?.status === 429'));

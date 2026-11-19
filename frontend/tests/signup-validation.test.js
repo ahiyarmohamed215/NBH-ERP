@@ -5,10 +5,42 @@ import {
   validateFullName,
   validateEmail,
   validatePhone,
+  validateSignupPhone,
+  normalizeSignupPhone,
+  signupPhoneInput,
   evaluatePassword,
   validateConfirmPassword,
   validateSignupForm,
 } from '../src/utils/authValidation.js';
+
+test('signup phone accepts Sri Lankan national and international forms and sends canonical +94', () => {
+  for (const value of ['0771234567', '771234567', '+94 77 123 4567', '0094 77 123 4567', '0112345678']) {
+    assert.equal(validateSignupPhone(value), '', value);
+    assert.match(normalizeSignupPhone(value), /^\+94\d{9}$/);
+  }
+  for (const value of ['', '+94', '123', '077123456789', '+44 20 7946 0958', '077ABC4567', '++94771234567'])
+    assert.notEqual(validateSignupPhone(value), '', value);
+  assert.equal(signupPhoneInput('+94 77 123 4567'), '771234567');
+  assert.equal(signupPhoneInput('0771234567'), '771234567');
+});
+
+test('phone input contains at most nine digits and rejects overflow without silently truncating', () => {
+  assert.equal(signupPhoneInput('7712345670', '771234567'), '771234567');
+  assert.equal(signupPhoneInput('77abc1234567', '77'), '77');
+  assert.equal(signupPhoneInput('+44 20 7946 0958', '77'), '77');
+  assert.equal(signupPhoneInput('+94 77 123 45678'), '');
+  assert.equal(signupPhoneInput('0094 77 123 4567'), '771234567');
+  assert.equal(signupPhoneInput('77'), '77');
+  assert.equal(signupPhoneInput(''), '');
+});
+
+test('signup names and emails reject malformed values while supporting local language names', () => {
+  for (const name of ['Anne-Marie Silva', "Nimal O'Neil", 'නිමල් පෙරේරා', 'José Silva']) assert.equal(validateFullName(name), '');
+  for (const name of ['--', '..', 'Name123', 'Name\nOther']) assert.notEqual(validateFullName(name), '');
+  for (const email of ['.name@example.com', 'name..other@example.com', 'name@example..com', 'name@-example.com', 'name@example-.com', 'name@exa_mple.com'])
+    assert.notEqual(validateEmail(email), '', email);
+  assert.equal(validateEmail(' Name.Tag+erp@EXAMPLE.COM '), '');
+});
 
 test('validateUsername accepts valid usernames and rejects invalid formats', () => {
   assert.equal(validateUsername('john_doe'), '');
@@ -44,6 +76,9 @@ test('validatePhone checks international/national phone formats', () => {
 });
 
 test('evaluatePassword checks complexity and identifies breached/weak passwords', () => {
+  const tooLong = evaluatePassword('Strong#2026' + 'x'.repeat(100), 'user', 'user@example.test');
+  assert.equal(tooLong.isStrong, false);
+  assert.match(tooLong.error, /100 characters/);
   // Strong password
   const strong = evaluatePassword('Secure#Pass2026', 'john', 'john@example.com');
   assert.equal(strong.isStrong, true);

@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 import { Window } from 'happy-dom';
 import fs from 'node:fs';
 
-test('NBH Brand Luxury Lettermark with Registered Emblem (®) renders in Login, Signup, and Sidebar, with white background favicon', async () => {
+test('Blue-box NBH print logo renders in Login, Signup, Forgot Password, both sidebar sizes and the favicon', async () => {
   const window = new Window({ url: 'http://localhost/#view=dashboard' });
   Object.assign(globalThis, {
     window,
@@ -49,33 +49,26 @@ test('NBH Brand Luxury Lettermark with Registered Emblem (®) renders in Login, 
     const { ToastProvider } = await server.ssrLoadModule('/src/context/ToastContext.jsx');
     const { default: NbhLogo } = await server.ssrLoadModule('/src/components/NbhLogo.jsx');
 
-    // 1. Verify NbhLogo component renders blue NBH lettermark with registered emblem (®) and without background box
+    // 1. Use the same square blue NBH mark as the printing headers
     await act(async () => {
       root.render(React.createElement(NbhLogo, { size: 24 }));
     });
 
-    const svg = host.querySelector('svg[aria-label="NBH® Logo"]');
-    assert.ok(svg, 'NbhLogo SVG must render with accessible aria-label="NBH® Logo"');
+    const svg = host.querySelector('svg[aria-label="NBH Logo"]');
+    assert.ok(svg, 'NbhLogo SVG must render with accessible aria-label="NBH Logo"');
     
-    // Check "NBH" lettermark
-    const texts = [...host.querySelectorAll('text')].map(t => t.textContent.trim());
-    assert.ok(texts.includes('NBH'), 'NbhLogo must have NBH lettermark');
-    assert.ok(texts.includes('R'), 'NbhLogo must have registered trademark R emblem');
+    assert.equal(svg.querySelector('rect').getAttribute('fill'),'#0284c7','Same blue background as printed documents');
+    assert.equal(svg.querySelector('text').textContent.trim(),'NBH');
+    assert.equal(svg.querySelector('text').getAttribute('fill'),'#ffffff','White NBH lettering');
+    assert.equal(svg.getAttribute('width'),svg.getAttribute('height'),'The logo stays square');
+    const faviconContent=fs.readFileSync('public/favicon.svg','utf8');
+    assert.ok(faviconContent.includes('fill="#0284c7"'));
+    assert.ok(faviconContent.includes('fill="#ffffff"'),'Favicon has white lettering on the same blue box as the logo');
+    assert.ok(faviconContent.includes('NBH'));
+    assert.ok(faviconContent.includes('<path'),'Favicon letters use solid vector shapes');
+    assert.ok(!faviconContent.includes('<text'),'Favicon stays clear without depending on a system font');
 
-    // Verify there is NO background box (no rects) on the main logo
-    const rects = host.querySelectorAll('rect');
-    assert.equal(rects.length, 0, 'Pure luxury lettermark must not have background container box');
-
-    // Verify registered circle emblem exists
-    const regCircle = host.querySelector('circle');
-    assert.ok(regCircle, 'Registered trademark circle must exist in top right');
-
-    // 2. Verify Favicon SVG has white background
-    const faviconContent = fs.readFileSync('public/favicon.svg', 'utf8');
-    assert.ok(faviconContent.includes('fill="#ffffff"'), 'Favicon SVG must have white background');
-    assert.ok(faviconContent.includes('NBH'), 'Favicon SVG must have NBH lettermark');
-
-    // 3. Verify LoginView renders luxury blue NBH® logo and removed "Three-Wheel Parts"
+    // 3. Verify LoginView renders blue-box NBH logo and removed "Three-Wheel Parts"
     const { default: LoginView } = await server.ssrLoadModule('/src/views/LoginView.jsx');
     await act(async () => {
       root.render(
@@ -87,11 +80,21 @@ test('NBH Brand Luxury Lettermark with Registered Emblem (®) renders in Login, 
       );
     });
 
-    const loginLogo = host.querySelector('svg[aria-label="NBH® Logo"]');
-    assert.ok(loginLogo, 'LoginView must render luxury NBH® letter logo');
+    const loginLogo = host.querySelector('svg[aria-label="NBH Logo"]');
+    assert.ok(loginLogo, 'LoginView must render blue-box NBH logo');
+    assert.equal(loginLogo.getAttribute('height'),'56');
+    assert.equal(document.title,'Sign In | NBH-ERP');
+    await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Forgot Password?').click());
+    const recoveryLogo=host.querySelector('[role="dialog"] svg[aria-label="NBH Logo"]');
+    assert.ok(recoveryLogo,'Forgot Password uses the same NBH logo');
+    assert.equal(recoveryLogo.getAttribute('height'),'44');
+    assert.equal(document.title,'Password Reset | NBH-ERP');
+    assert.equal(recoveryLogo.querySelector('rect').getAttribute('fill'),'#0284c7');
+    await act(async()=>host.querySelector('[role="dialog"] button[title="Close"]').click());
+    assert.equal(document.title,'Sign In | NBH-ERP');
     assert.equal(host.textContent.includes('Three-Wheel Parts'), false, 'LoginView must not have Three-Wheel Parts text');
 
-    // 4. Verify SignupView renders luxury blue NBH® logo and removed "Three-Wheel Parts"
+    // 4. Verify SignupView renders blue-box NBH logo and removed "Three-Wheel Parts"
     const { default: SignupView } = await server.ssrLoadModule('/src/views/SignupView.jsx');
     await act(async () => {
       root.render(
@@ -103,11 +106,13 @@ test('NBH Brand Luxury Lettermark with Registered Emblem (®) renders in Login, 
       );
     });
 
-    const signupLogo = host.querySelector('svg[aria-label="NBH® Logo"]');
-    assert.ok(signupLogo, 'SignupView must render luxury NBH® letter logo');
+    const signupLogo = host.querySelector('svg[aria-label="NBH Logo"]');
+    assert.ok(signupLogo, 'SignupView must render blue-box NBH logo');
+    assert.equal(signupLogo.getAttribute('height'),'56');
+    assert.equal(document.title,'Create Account | NBH-ERP');
     assert.equal(host.textContent.includes('Three-Wheel Parts'), false, 'SignupView must not have Three-Wheel Parts text');
 
-    // 5. Verify Sidebar renders luxury blue NBH® logo in both expanded and compact modes without "Three-Wheel Parts"
+    // 5. Verify Sidebar renders blue-box NBH logo in both expanded and compact modes without "Three-Wheel Parts"
     const { default: App } = await server.ssrLoadModule('/src/App.jsx');
 
     await act(async () => {
@@ -120,9 +125,16 @@ test('NBH Brand Luxury Lettermark with Registered Emblem (®) renders in Login, 
       );
     });
 
-    const sidebarLogo = host.querySelector('aside.glass-sidebar svg[aria-label="NBH® Logo"]');
-    assert.ok(sidebarLogo, 'Sidebar must render luxury NBH® letter logo');
+    const sidebarLogo = host.querySelector('aside.glass-sidebar svg[aria-label="NBH Logo"]');
+    assert.ok(sidebarLogo, 'Sidebar must render blue-box NBH logo');
+    const minimize=host.querySelector('button[title="Minimize Sidebar (Ctrl+B)"]');
+    if(minimize){assert.equal(sidebarLogo.getAttribute('height'),'34');await act(async()=>minimize.click());}
+    assert.equal(host.querySelector('aside.glass-sidebar svg[aria-label="NBH Logo"]').getAttribute('height'),'30');
     assert.equal(host.querySelector('aside.glass-sidebar').textContent.includes('Three-Wheel Parts'), false, 'Sidebar must not have Three-Wheel Parts text');
+    assert.equal(document.title,'Dashboard | NBH-ERP');
+    await act(async()=>host.querySelector('aside button[aria-label="Sales"]').click());assert.equal(document.title,'Sales Invoices | NBH-ERP');
+    await act(async()=>host.querySelector('aside button[aria-label="Dashboard"]').click());assert.equal(document.title,'Dashboard | NBH-ERP');
+    assert.ok(document.title.endsWith(' | NBH-ERP'),'The title uses the requested page and app-name format');
   } finally {
     await act(async () => root.unmount());
     await server.close();

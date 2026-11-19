@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React,{act} from 'react';
@@ -20,7 +21,7 @@ test('GTN, PRN and PO removal requires confirmation and removes only the selecte
       assert.equal(document.activeElement.textContent,'Cancel');
       await act(async()=>document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
       assert.equal(document.querySelector('[role="alertdialog"]'),null);assert.equal(host.querySelectorAll('tbody tr').length,2);assert.equal(document.activeElement,remove);
-      await act(async()=>remove.click());await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+      await act(async()=>remove.click());await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
       assert.equal(host.querySelectorAll('tbody tr').length,1);
       assert.equal(host.querySelector('tbody tr td:nth-child(3)').textContent,'2','The first row for the same product is preserved');
       assert.equal(document.querySelector('[role="alertdialog"]'),null);

@@ -37,6 +37,7 @@ import {
   Printer,
 } from 'lucide-react';
 import CustomerTargetsTab from './CustomerTargetsTab';
+import CustomerRangeCalculationModal from '../components/CustomerRangeCalculationModal';
 
 export default function CustomerMonthlyRangeHub({
   customers = [],
@@ -76,6 +77,7 @@ export default function CustomerMonthlyRangeHub({
 
   // Customer History Modal
   const [historyCustomer, setHistoryCustomer] = useState(null);
+  const [calculationCustomer,setCalculationCustomer]=useState(null);
   const [customerHistory, setCustomerHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -225,7 +227,7 @@ export default function CustomerMonthlyRangeHub({
     if (subTab === 'dashboard') return loadDashboard();
     if (subTab === 'setup') return loadRanges();
     if (subTab === 'reports') return loadReports();
-  }, ['erp:sales_updated','erp:targets_updated'], [], ['sales','targets','customers','users']);
+  }, ['erp:sales_updated','erp:targets_updated'], [], ['sales','returns','targets','customers','users']);
 
   // =========================================================================
   // Screen A Actions: Range CRUD & Status Toggle
@@ -388,7 +390,7 @@ export default function CustomerMonthlyRangeHub({
       'Customer Name',
       'Phone',
       'Assigned Staff',
-      'Month Purchases (Rs.)',
+      'Qualifying Monthly Amount (Rs.)',
       'Current Range',
       'Next Target (Rs.)',
       'Remaining to Next Range (Rs.)',
@@ -1227,10 +1229,10 @@ export default function CustomerMonthlyRangeHub({
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading">CUSTOMER</th>
                     <th className="erp-table-heading">ASSIGNED STAFF</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'right' }}>MONTH PURCHASES</th>
+                    <th className="erp-table-heading" style={{ textAlign: 'right' }}>QUALIFYING MONTHLY AMOUNT</th>
                     <th className="erp-table-heading" style={{ textAlign: 'center' }}>CURRENT RANGE</th>
                     <th className="erp-table-heading">PROGRESS TO NEXT TARGET</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'right' }}>REMAINING</th>
+                    <th className="erp-table-heading" style={{ textAlign: 'right' }}>TARGET LEFT</th>
                     <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'center' }}>ACTIONS</th>
                   </tr>
                 </thead>
@@ -1327,7 +1329,7 @@ export default function CustomerMonthlyRangeHub({
 
                           {/* Month Net Purchases */}
                           <td className="erp-table-cell" style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 600, color: purchases > 0 ? '#0f172a' : '#94a3b8' }}>
-                            LKR {purchases.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            <button type="button" className="range-calculation-link" aria-label={`View monthly calculation for ${c.customerName}`} onClick={()=>setCalculationCustomer(c)}>LKR {purchases.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</button>
                           </td>
 
                           {/* Current Range Badge */}
@@ -1409,6 +1411,7 @@ export default function CustomerMonthlyRangeHub({
 
                           {/* Actions: View History */}
                           <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center' }}>
+                            <button type="button" className="erp-table-icon-action" aria-label={`View calculation details for ${c.customerName}`} title="View monthly calculation" onClick={()=>setCalculationCustomer(c)}><Eye size={14}/></button>
                             <button aria-label="View monthly range progression history" className="erp-button erp-table-icon-action"
                               type="button"
                               onClick={() => handleViewCustomerHistory(c)}
@@ -2186,6 +2189,7 @@ export default function CustomerMonthlyRangeHub({
       {/* ─────────────────────────────────────────────────────────────
           MODAL: CUSTOMER MONTHLY RANGE HISTORY (SCREEN C)
          ───────────────────────────────────────────────────────────── */}
+      {calculationCustomer && <CustomerRangeCalculationModal customer={calculationCustomer} month={selectedMonth} onClose={()=>setCalculationCustomer(null)}/>}
       {historyCustomer && (
         <div
           style={{

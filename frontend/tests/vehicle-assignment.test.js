@@ -30,9 +30,18 @@ test('vehicle creation requires responsible staff, omits status, and keeps statu
   assert.equal(form.querySelector('[aria-label="Vehicle type"][role="combobox"]').textContent,'Select vehicle type');
   assert.equal(form.querySelector('[aria-label="Vehicle status"]'),null);
   assert.match(form.textContent,/New vehicles start as Available/);
+  await change('Capacity (kg)','1250.50');
+  for(const invalid of ['abc','1250kg','-1','1e3','12.3.4','1250.501']) {
+   await change('Capacity (kg)',invalid);
+   assert.equal(form.querySelector('[aria-label="Capacity (kg)"]').value,'1250.50','Capacity rejects invalid numeric input');
+  }
+  await change('Capacity (kg)','');
+  assert.equal(form.querySelector('[aria-label="Capacity (kg)"]').value,'');
+  await act(async()=>form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));
+  assert.equal([...form.querySelectorAll('[role="alert"]')].filter(node=>node.textContent==='Required').length,4);
   await change('Plate number *','WP-THREE-01');await change('Vehicle model *','Bajaj Threewheel');
   await act(async()=>form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));
-  assert.equal(created,undefined);assert.match(form.querySelector('[role="alert"]').textContent,/responsible/);
+  assert.equal(created,undefined);assert.equal([...form.querySelectorAll('[role="alert"]')].filter(node=>node.textContent==='Required').length,2);
   await choose('Vehicle type','THREEWHEEL');await choose('Responsible staff','7');
   assert.equal(document.activeElement,host.querySelector('[aria-label="Responsible staff"]'));
   await act(async()=>host.querySelector('[aria-label="Responsible staff"]').click());
@@ -66,7 +75,7 @@ test('vehicle creation requires responsible staff, omits status, and keeps statu
   await act(async()=>button('Back').click());assert.equal(deletion,undefined);
   await act(async()=>button('Close').click());
   await act(async()=>host.querySelector('tbody [aria-label^="Delete Vehicle draft"]').click());
-  assert.equal(button('Move to recycle bin').disabled,true,'Move to recycle bin should be disabled when reason is empty');
+  assert.equal(button('Move to recycle bin').disabled,false,'Move to recycle bin stays clickable to show validation');
   await act(async()=>{const input=host.querySelector('textarea[aria-label="Deletion reason"]');Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,'Test deletion reason');input.dispatchEvent(new window.Event('input',{bubbles:true}));});
   assert.equal(button('Move to recycle bin').disabled,false);
   await act(async()=>button('Move to recycle bin').click());

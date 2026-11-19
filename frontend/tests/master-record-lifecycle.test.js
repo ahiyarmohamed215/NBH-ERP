@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React,{act} from 'react';
@@ -62,7 +63,7 @@ test('all four master directories save partial drafts, filter them and require r
    assert.equal(findButton('Return to draft'),undefined);await click(findButton('Close'));
    await click(host.querySelector('[title="Filter records by status"]'));await click(document.querySelector('[role="option"][data-value="ALL"]'));
    if(type==='products'){
-    await click(host.querySelector('[title="Delete Product"]'));const dialog=host.querySelector('[aria-label="Delete product"]');assert.ok(dialog);assert.equal(deleted,undefined);await click(findButton('Move to recycle bin',dialog));assert.deepEqual(deleted,{type:'PRODUCT',id:99});assert.equal(host.querySelector('[title="Delete Product"]'),null);
+    await click(host.querySelector('[title="Delete Product"]'));const dialog=host.querySelector('[aria-label="Delete product"]');assert.ok(dialog);assert.equal(deleted,undefined);await fillDeletionReason(window);await click(findButton('Move to recycle bin',dialog));assert.deepEqual(deleted,{type:'PRODUCT',id:99});assert.equal(host.querySelector('[title="Delete Product"]'),null);
    }
    lists[type]=lists[type].filter(row=>row.id!==99);
   }
