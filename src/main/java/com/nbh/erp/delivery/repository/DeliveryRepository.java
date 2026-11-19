@@ -12,12 +12,14 @@ import java.util.Optional;
 
 @Repository
 public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
+    @Query("select distinct d from Delivery d join d.invoices i where d.status='IN_TRANSIT' and i.customer.id=:customerId and i.customer.isActive=true order by d.departureTime desc,d.id desc")
+    List<Delivery> findInTransitForCustomer(@Param("customerId") Long customerId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select e from Delivery e where e.id = :id")
     java.util.Optional<Delivery> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
 
 
-    @Query("select count(d) from Delivery d where d.status in ('SCHEDULED','IN_TRANSIT') and (d.driver.id = :staffId or d.assistantStaff.id = :staffId)")
+    @Query("select count(d) from Delivery d where d.status in ('SCHEDULED','RESCHEDULED','IN_TRANSIT') and (d.driver.id = :staffId or d.assistantStaff.id = :staffId)")
     long activeTripsForStaff(@Param("staffId") Long staffId);
 
     Optional<Delivery> findByDeliveryNumber(String deliveryNumber);
@@ -47,6 +49,8 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long> {
             "(:search IS NULL OR :search = '' OR " +
             "LOWER(d.deliveryNumber) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
             "LOWER(d.vehicleNumber) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+            "LOWER(d.pickupName) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+            "LOWER(d.deliveryType) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
             "(dr IS NOT NULL AND (LOWER(dr.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(dr.username) LIKE LOWER(CONCAT('%', :search, '%')))) OR " +
             "(asst IS NOT NULL AND (LOWER(asst.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(asst.username) LIKE LOWER(CONCAT('%', :search, '%')))) OR " +
             "(r IS NOT NULL AND LOWER(r.routeName) LIKE LOWER(CONCAT('%', :search, '%')))) " +

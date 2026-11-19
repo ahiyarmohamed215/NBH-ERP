@@ -47,7 +47,7 @@ public class DeliveryRouteService {
     @Transactional(readOnly = true)
     public List<DeliveryRouteDto> getActiveRoutes() {
         return routeRepository.findByIsActiveTrue().stream()
-                .filter(r -> r.getDeletedAt() == null)
+                .filter(r -> r.getDeletedAt() == null && "ACTIVE".equals(r.getStatus()))
                 .sorted(java.util.Comparator.comparing(
                         (DeliveryRoute r) -> r.getUpdatedAt() != null ? r.getUpdatedAt() : r.getCreatedAt(),
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())
@@ -92,6 +92,12 @@ public class DeliveryRouteService {
         }
     }
 
+    private com.nbh.erp.user.entity.User activeStaff(Long id) {
+        return userRepository.findById(id)
+                .filter(staff -> Boolean.TRUE.equals(staff.getIsActive()) && !staff.isDeleted())
+                .orElseThrow(() -> new com.nbh.erp.common.exception.BusinessException("Select an active staff member for this route"));
+    }
+
     @Transactional
     public DeliveryRouteDto createRoute(CreateDeliveryRouteRequest req) {
         boolean isDraft = req.isDraft();
@@ -111,7 +117,7 @@ public class DeliveryRouteService {
         com.nbh.erp.user.entity.User assignedStaff = null;
         Long staffId = req.getEffectiveStaffId();
         if (staffId != null) {
-            assignedStaff = userRepository.findById(staffId).orElse(null);
+            assignedStaff = activeStaff(staffId);
         }
 
         String routeName = StringUtils.hasText(req.getRouteName())
@@ -176,7 +182,7 @@ public class DeliveryRouteService {
 
         Long staffId = req.getEffectiveStaffId();
         if (staffId != null) {
-            route.setAssignedStaff(userRepository.findById(staffId).orElse(null));
+            route.setAssignedStaff(activeStaff(staffId));
         } else {
             route.setAssignedStaff(null);
         }
@@ -243,6 +249,7 @@ public class DeliveryRouteService {
                 .orElseThrow(() -> new ResourceNotFoundException("DeliveryRoute", "id", id));
         SecurityUtils.enforceCanEdit("DELIVERY", "Delivery Route: " + route.getRouteName());
         route.requireNotDeleted();
+        if ("DRAFT".equals(route.getStatus())) throw new com.nbh.erp.common.exception.BusinessException("Draft routes can only be edited or deleted");
         boolean nextActive = !Boolean.TRUE.equals(route.getIsActive());
         route.setIsActive(nextActive);
         route.setStatus(nextActive ? "ACTIVE" : "INACTIVE");
@@ -256,11 +263,13 @@ public class DeliveryRouteService {
     @Transactional
     public DeliveryRouteDto changeStatus(Long id, String status, String reason) {
         reason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
-        if (!java.util.Set.of("ACTIVE", "INACTIVE", "DRAFT").contains(status)) throw new com.nbh.erp.common.exception.BusinessException("Choose Active or Inactive");
+        if (status == null || !java.util.Set.of("ACTIVE", "INACTIVE").contains(status)) throw new com.nbh.erp.common.exception.BusinessException("Choose Active or Inactive");
         DeliveryRoute route = routeRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("DeliveryRoute", "id", id));
         SecurityUtils.enforceCanEdit("DELIVERY", "Delivery Route: " + route.getRouteName());
         route.requireNotDeleted();
+        if ("DRAFT".equals(route.getStatus())) throw new com.nbh.erp.common.exception.BusinessException("Draft routes can only be edited or deleted");
         route.setStatus(status);
+        route.setStatusReason(reason);
         route.setIsActive("ACTIVE".equals(status));
         routeRepository.save(route);
         auditLogService.log("DELIVERY_ROUTE_STATUS", "DeliveryRoute", route.getRouteCode(), "Status changed to " + status + ". Reason: " + reason);

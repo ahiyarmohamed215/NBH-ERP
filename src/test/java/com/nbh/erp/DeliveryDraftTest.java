@@ -74,7 +74,7 @@ class DeliveryDraftTest {
         });
         when(idempotency.complete(any(), any(), any())).thenAnswer(call -> call.getArgument(2));
 
-        var service = new DeliveryService(idempotency, deliveries, routes, vehicles, users, warehouses, invoices, audit, seq);
+        var service = new DeliveryService(idempotency, deliveries, mock(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class), mock(com.nbh.erp.salesreturn.service.CreditNoteService.class), mock(com.nbh.erp.customer.service.CustomerBalanceService.class), mock(com.nbh.erp.payment.service.PaymentService.class), routes, vehicles, users, warehouses, invoices, audit, seq);
 
         // 1. Empty draft fails
         var emptyReq = CreateDeliveryRequest.builder().isDraft(true).build();
@@ -103,5 +103,34 @@ class DeliveryDraftTest {
         var withSpecial = service.createDelivery(specialDraftReq);
         assertNotNull(withSpecial);
         assertEquals(java.util.List.of(101L, 202L), withSpecial.getSpecialInvoiceIds());
+    }
+
+    @Test
+    void inactiveAssignmentsCannotBeSavedEvenInDraftsOrDispatched() {
+        var deliveries = mock(DeliveryRepository.class);
+        var routes = mock(DeliveryRouteRepository.class);
+        var vehicles = mock(VehicleRepository.class);
+        var users = mock(UserRepository.class);
+        var service = new DeliveryService(mock(IdempotencyService.class), deliveries, mock(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class), mock(com.nbh.erp.salesreturn.service.CreditNoteService.class), mock(com.nbh.erp.customer.service.CustomerBalanceService.class), mock(com.nbh.erp.payment.service.PaymentService.class), routes, vehicles, users,
+                mock(WarehouseRepository.class), mock(InvoiceRepository.class), mock(AuditLogService.class), mock(DocumentSequenceService.class));
+        assertThrows(BusinessException.class, () -> service.createDelivery(CreateDeliveryRequest.builder().isDraft(true).driverId(1L).assistantStaffId(1L).build()));
+        var staff = com.nbh.erp.user.entity.User.builder().id(1L).isActive(false).build();
+        when(users.findById(1L)).thenReturn(Optional.of(staff));
+        assertThrows(BusinessException.class, () -> service.createDelivery(CreateDeliveryRequest.builder().isDraft(true).driverId(1L).build()));
+        assertThrows(BusinessException.class, () -> service.createDelivery(CreateDeliveryRequest.builder().isDraft(true).assistantStaffId(1L).build()));
+        var route = DeliveryRoute.builder().id(2L).isActive(false).status("INACTIVE").build();
+        when(routes.findById(2L)).thenReturn(Optional.of(route));
+        assertThrows(BusinessException.class, () -> service.createDelivery(CreateDeliveryRequest.builder().isDraft(true).routeId(2L).build()));
+        var vehicle = com.nbh.erp.delivery.entity.Vehicle.builder().id(3L).isActive(true).status("MAINTENANCE").build();
+        when(vehicles.findByIdForUpdate(3L)).thenReturn(Optional.of(vehicle));
+        assertThrows(BusinessException.class, () -> service.createDelivery(CreateDeliveryRequest.builder().isDraft(true).vehicleId(3L).build()));
+        var trip = Delivery.builder().id(4L).status("SCHEDULED").route(route).vehicle(vehicle).driver(staff).assistantStaff(staff).invoices(java.util.List.of()).build();
+        when(deliveries.findByIdForUpdate(4L)).thenReturn(Optional.of(trip));
+        assertThrows(BusinessException.class, () -> service.dispatchDelivery(4L, null));
+        route.setIsActive(true);route.setStatus("ACTIVE");
+        assertThrows(BusinessException.class, () -> service.dispatchDelivery(4L, null));
+        vehicle.setStatus("ON_DELIVERY");
+        assertThrows(BusinessException.class, () -> service.dispatchDelivery(4L, null));
+        verify(deliveries, never()).save(any());
     }
 }

@@ -47,13 +47,16 @@ class DeliveryRescheduleTest {
                 .status("SCHEDULED")
                 .scheduledDate(LocalDate.of(2026, 10, 26))
                 .vehicle(vehicle)
+                .route(com.nbh.erp.delivery.entity.DeliveryRoute.builder().id(3L).isActive(true).status("ACTIVE").build())
+                .driver(com.nbh.erp.user.entity.User.builder().id(4L).isActive(true).build())
+                .assistantStaff(com.nbh.erp.user.entity.User.builder().id(5L).isActive(true).build())
                 .invoices(new ArrayList<>())
                 .build();
 
         when(deliveries.findByIdForUpdate(1L)).thenReturn(Optional.of(delivery));
         when(deliveries.save(any(Delivery.class))).thenAnswer(call -> call.getArgument(0));
 
-        var service = new DeliveryService(idempotency, deliveries, routes, vehicles, users, warehouses, invoices, audit, seq);
+        var service = new DeliveryService(idempotency, deliveries, mock(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class), mock(com.nbh.erp.salesreturn.service.CreditNoteService.class), mock(com.nbh.erp.customer.service.CustomerBalanceService.class), mock(com.nbh.erp.payment.service.PaymentService.class), routes, vehicles, users, warehouses, invoices, audit, seq);
 
         // 1. Reschedule without date or reason fails
         assertThrows(BusinessException.class, () -> service.rescheduleDelivery(1L, RescheduleDeliveryRequest.builder().build()));
@@ -75,7 +78,7 @@ class DeliveryRescheduleTest {
         assertEquals(LocalDate.of(2026, 10, 27), result.getScheduledDate());
         assertEquals(LocalDate.of(2026, 10, 27), result.getRescheduledDate());
         assertEquals("Driver was unwell, trip postponed", result.getRescheduleReason());
-        assertEquals("AVAILABLE", vehicle.getStatus());
+        assertEquals("ON_DELIVERY", vehicle.getStatus());
 
         // 3. Rescheduled trip can be dispatched when it goes
         var dispatchReq = UpdateDeliveryStatusRequest.builder()
@@ -92,7 +95,7 @@ class DeliveryRescheduleTest {
     @Test
     void testCannotRescheduleCompletedOrCancelledTrips() {
         var deliveries = mock(DeliveryRepository.class);
-        var service = new DeliveryService(mock(IdempotencyService.class), deliveries, mock(DeliveryRouteRepository.class),
+        var service = new DeliveryService(mock(IdempotencyService.class), deliveries, mock(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class), mock(com.nbh.erp.salesreturn.service.CreditNoteService.class), mock(com.nbh.erp.customer.service.CustomerBalanceService.class), mock(com.nbh.erp.payment.service.PaymentService.class), mock(DeliveryRouteRepository.class),
                 mock(VehicleRepository.class), mock(UserRepository.class), mock(WarehouseRepository.class),
                 mock(InvoiceRepository.class), mock(AuditLogService.class), mock(DocumentSequenceService.class));
 

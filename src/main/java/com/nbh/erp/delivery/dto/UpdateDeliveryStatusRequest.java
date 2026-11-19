@@ -19,4 +19,7 @@ public class UpdateDeliveryStatusRequest {
     private String gpsLastLocation;
     private String cancellationReason;
     private String notes;
+    private Boolean rejectedGoodsConfirmed;
+    @jakarta.validation.Valid
+    private java.util.List<InvoiceReconciliation> reconciliation;
 }

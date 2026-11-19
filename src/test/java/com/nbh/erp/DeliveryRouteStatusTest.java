@@ -43,6 +43,13 @@ class DeliveryRouteStatusTest {
             assertFalse(service.toggleActive(10L).getIsActive());
             assertEquals("Colombo", route.getArea());
             assertTrue(service.toggleActive(10L).getIsActive());
+            assertEquals("Route maintenance", service.changeStatus(10L, "INACTIVE", "  Route maintenance  ").getStatusReason());
+            assertEquals("Route maintenance", service.getRouteById(10L).getStatusReason());
+            assertEquals("Colombo", route.getArea());
+            route.setStatus("DRAFT");
+            assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> service.toggleActive(10L));
+            assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> service.changeStatus(10L, "ACTIVE", "Attempt to change draft"));
+            assertEquals("DRAFT", route.getStatus());
             verify(customers, never()).requireActiveCustomers(any());
 
             var draft = CreateDeliveryRouteRequest.builder().routeName("New route").isActive(false).build();

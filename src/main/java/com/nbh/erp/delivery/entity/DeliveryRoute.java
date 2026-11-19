@@ -34,6 +34,9 @@ public class DeliveryRoute extends com.nbh.erp.common.entity.RecyclableEntity {
     @Builder.Default
     private String status = "ACTIVE";
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     @Column(columnDefinition = "TEXT")
     private String description;
 

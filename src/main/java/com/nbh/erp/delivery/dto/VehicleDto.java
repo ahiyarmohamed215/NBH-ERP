@@ -22,6 +22,8 @@ public class VehicleDto {
     private String assignedStaffName;
     private String assignedStaffEmployeeCode;
     private String status;
+    private Boolean deliveryAssigned;
+    private String statusReason;
     private Boolean isActive;
     private String notes;
     private LocalDateTime createdAt;
@@ -38,6 +40,7 @@ public class VehicleDto {
                 .assignedStaffName(v.getAssignedStaff() != null ? v.getAssignedStaff().getFullName() : null)
                 .assignedStaffEmployeeCode(v.getAssignedStaff() != null ? v.getAssignedStaff().getEmployeeCode() : null)
                 .status(v.getStatus())
+                .statusReason(v.getStatusReason())
                 .isActive(v.getIsActive())
                 .notes(v.getNotes())
                 .createdAt(v.getCreatedAt())

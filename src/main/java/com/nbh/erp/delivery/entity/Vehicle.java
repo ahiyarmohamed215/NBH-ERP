@@ -41,6 +41,9 @@ public class Vehicle extends com.nbh.erp.common.entity.RecyclableEntity {
     @Builder.Default
     private String status = "AVAILABLE"; // AVAILABLE, ON_DELIVERY, MAINTENANCE, INACTIVE
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;

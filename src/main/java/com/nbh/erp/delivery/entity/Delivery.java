@@ -25,6 +25,9 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class Delivery extends BaseEntity {
+    @OneToMany(mappedBy="rejectedDelivery")
+    @Builder.Default
+    private java.util.List<com.nbh.erp.salesreturn.entity.SalesReturn> rejectedReturns = new java.util.ArrayList<>();
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -32,6 +35,19 @@ public class Delivery extends BaseEntity {
 
     @Column(name = "delivery_number", nullable = false, unique = true, length = 50)
     private String deliveryNumber; // e.g. DEL-20261001-001
+
+    @Column(name = "delivery_type", nullable = false, length = 20)
+    @Builder.Default
+    private String deliveryType = "DELIVERY";
+
+    @Column(name = "pickup_name", length = 100)
+    private String pickupName;
+
+    @Column(name = "pickup_nic", length = 12)
+    private String pickupNic;
+
+    @Column(name = "pickup_collected_at")
+    private LocalDateTime pickupCollectedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "warehouse_id")

@@ -40,6 +40,18 @@ public class DeliveryService {
     private final com.nbh.erp.common.service.IdempotencyService idempotency;
 
     private final DeliveryRepository deliveryRepository;
+    private final com.nbh.erp.salesreturn.repository.SalesReturnRepository returnRepository;
+    private final com.nbh.erp.salesreturn.service.CreditNoteService returnCredits;
+
+    @Transactional(readOnly=true)
+    public List<com.nbh.erp.delivery.dto.RejectedReturnDto> pendingRejected(List<Long> invoiceIds) {
+        if(invoiceIds==null || invoiceIds.isEmpty())return List.of();
+        var customers=invoiceRepository.findAllById(invoiceIds).stream().filter(i->Boolean.TRUE.equals(i.getCustomer().getIsActive()))
+                .map(i->i.getCustomer().getId()).distinct().toList();
+        return customers.isEmpty()?List.of():returnRepository.pendingRejected(customers).stream().map(com.nbh.erp.delivery.dto.RejectedReturnDto::from).toList();
+    }
+    private final com.nbh.erp.customer.service.CustomerBalanceService customerBalances;
+    private final com.nbh.erp.payment.service.PaymentService customerPayments;
     private final DeliveryRouteRepository routeRepository;
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
@@ -79,6 +91,24 @@ public class DeliveryService {
         if (ticket != null && ticket.getResourceId() != null) return getDeliveryById(ticket.getResourceId());
 
         boolean isDraft = req.isDraft();
+        String deliveryType = req.getDeliveryType() == null || req.getDeliveryType().isBlank() ? "DELIVERY" : req.getDeliveryType().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("DELIVERY", "PICKUP").contains(deliveryType)) throw new BusinessException("Choose Delivery or Pickup");
+        boolean pickup = "PICKUP".equals(deliveryType);
+        String pickupName = req.getPickupName() == null ? null : req.getPickupName().trim();
+        String pickupNic = req.getPickupNic() == null ? null : req.getPickupNic().trim().toUpperCase(java.util.Locale.ROOT);
+        String pickupVehicle = req.getPickupVehicleNumber() == null ? null : req.getPickupVehicleNumber().trim().toUpperCase(java.util.Locale.ROOT);
+        if (pickup) {
+            if (req.getRouteId() != null || req.getVehicleId() != null || req.getDriverId() != null || req.getAssistantStaffId() != null) throw new BusinessException("Pickup does not use a delivery route, fleet vehicle or delivery crew");
+            if (pickupName != null && pickupName.length() > 100) throw new BusinessException("Pickup person's name must be 100 characters or fewer");
+            if (pickupNic != null && pickupNic.length() > 12) throw new BusinessException("NIC must be 12 characters or fewer");
+            if (pickupVehicle != null && pickupVehicle.length() > 50) throw new BusinessException("Pickup vehicle number must be 50 characters or fewer");
+            if (req.getNotes() != null && req.getNotes().length() > 5000) throw new BusinessException("Remarks must be 5000 characters or fewer");
+            if (!isDraft) {
+                if (pickupName == null || pickupName.isBlank()) throw new BusinessException("Enter the pickup person's name");
+                if (pickupNic == null || !pickupNic.matches("(?:\\d{9}[VX]|\\d{12})")) throw new BusinessException("Enter a valid NIC: 9 digits followed by V/X, or 12 digits");
+                if (pickupVehicle == null || pickupVehicle.isBlank()) throw new BusinessException("Enter the pickup vehicle number");
+            }
+        }
 
         if (isDraft) {
             boolean hasAny = req.getWarehouseId() != null
@@ -91,14 +121,15 @@ public class DeliveryService {
                     || req.getStartOdometer() != null
                     || (req.getInvoiceIds() != null && !req.getInvoiceIds().isEmpty())
                     || (req.getSpecialInvoiceIds() != null && !req.getSpecialInvoiceIds().isEmpty());
+            hasAny = hasAny || (pickup && ((pickupName != null && !pickupName.isBlank()) || (pickupNic != null && !pickupNic.isBlank()) || (pickupVehicle != null && !pickupVehicle.isBlank())));
             if (!hasAny) {
                 throw new BusinessException("Fill at least one input before saving a delivery draft");
             }
         } else {
-            if (req.getDriverId() == null || req.getAssistantStaffId() == null) {
+            if (!pickup && (req.getDriverId() == null || req.getAssistantStaffId() == null)) {
                 throw new BusinessException("Primary driver and assistant staff are required");
             }
-            if (req.getScheduledDate() == null) {
+            if (!pickup && req.getScheduledDate() == null) {
                 throw new BusinessException("Scheduled date is required");
             }
             if (req.getInvoiceIds() == null || req.getInvoiceIds().isEmpty()) {
@@ -118,7 +149,7 @@ public class DeliveryService {
             }
             driver = userRepository.findById(req.getDriverId())
                     .orElseThrow(() -> new ResourceNotFoundException("User (Driver)", "id", req.getDriverId()));
-            if (!isDraft && !Boolean.TRUE.equals(driver.getIsActive())) throw new BusinessException("Assigned staff must be active");
+            if (!Boolean.TRUE.equals(driver.getIsActive()) || driver.isDeleted()) throw new BusinessException("Assigned staff must be active");
         }
 
         User assistantStaff = null;
@@ -129,14 +160,14 @@ public class DeliveryService {
             }
             assistantStaff = userRepository.findById(req.getAssistantStaffId())
                     .orElseThrow(() -> new ResourceNotFoundException("User (Assistant Staff)", "id", req.getAssistantStaffId()));
-            if (!isDraft && !Boolean.TRUE.equals(assistantStaff.getIsActive())) throw new BusinessException("Assigned staff must be active");
+            if (!Boolean.TRUE.equals(assistantStaff.getIsActive()) || assistantStaff.isDeleted()) throw new BusinessException("Assigned staff must be active");
         }
 
         Vehicle vehicle = null;
         if (req.getVehicleId() != null) {
             vehicle = vehicleRepository.findByIdForUpdate(req.getVehicleId()).orElse(null);
             if (vehicle == null) throw new BusinessException("Unknown vehicle");
-            if (!isDraft && (!Boolean.TRUE.equals(vehicle.getIsActive()) || !"AVAILABLE".equals(vehicle.getStatus()))) {
+            if (vehicle.isDeleted() || !Boolean.TRUE.equals(vehicle.getIsActive()) || !"AVAILABLE".equals(vehicle.getStatus()) || vehicleRepository.activeDeliveryCount(vehicle.getId())>0) {
                 throw new BusinessException("Vehicle is not available");
             }
         }
@@ -145,7 +176,7 @@ public class DeliveryService {
         if (req.getRouteId() != null) {
             route = routeRepository.findById(req.getRouteId()).orElse(null);
             if (route == null) throw new BusinessException("Unknown route");
-            if (!isDraft && (route.isDeleted() || !Boolean.TRUE.equals(route.getIsActive()))) {
+            if (route.isDeleted() || !Boolean.TRUE.equals(route.getIsActive()) || !"ACTIVE".equals(route.getStatus())) {
                 throw new BusinessException("Route is not available");
             }
         }
@@ -191,18 +222,23 @@ public class DeliveryService {
                     .collect(java.util.stream.Collectors.joining(","));
         }
 
+        LocalDateTime collectedAt = pickup && !isDraft ? LocalDateTime.now() : null;
         Delivery delivery = Delivery.builder()
                 .deliveryNumber(deliveryNumber)
+                .deliveryType(deliveryType)
+                .pickupName(pickup ? pickupName : null)
+                .pickupNic(pickup ? pickupNic : null)
+                .pickupCollectedAt(collectedAt)
                 .warehouse(warehouse)
                 .route(route)
                 .vehicle(vehicle)
-                .vehicleNumber(vehicle != null ? vehicle.getVehicleNumber() : null)
+                .vehicleNumber(pickup ? pickupVehicle : vehicle != null ? vehicle.getVehicleNumber() : null)
                 .driver(driver)
                 .assistantStaff(assistantStaff)
-                .scheduledDate(req.getScheduledDate())
+                .scheduledDate(pickup ? collectedAt != null ? collectedAt.toLocalDate() : null : req.getScheduledDate())
                 .departureTime(req.getDepartureTime())
                 .returnTime(req.getReturnTime())
-                .status(isDraft ? "DRAFT" : "SCHEDULED")
+                .status(isDraft ? "DRAFT" : pickup ? "DELIVERED" : "SCHEDULED")
                 .totalInvoicesCount(selectedInvoices.size())
                 .totalAmount(totalAmount)
                 .startOdometer(req.getStartOdometer())
@@ -213,13 +249,27 @@ public class DeliveryService {
                 .build();
 
         Delivery saved = deliveryRepository.save(delivery);
+        if(req.getRejectedReturnIds()!=null && !req.getRejectedReturnIds().isEmpty()) {
+            if(pickup)throw new BusinessException("Schedule rejected goods on a delivery trip");
+            var customers=selectedInvoices.stream().map(i->i.getCustomer().getId()).collect(java.util.stream.Collectors.toSet());
+            for(Long returnId:req.getRejectedReturnIds().stream().distinct().sorted().toList()) {
+                var record=returnRepository.findByIdForUpdate(returnId).orElseThrow(()->new BusinessException("Sales return not found"));
+                if("CANCELLED".equals(record.getStatus()) || !customers.contains(record.getCustomer().getId())
+                        || record.getItems().stream().noneMatch(i->"REJECTED".equals(i.getConditionType()))
+                        || (record.getRejectedDelivery()!=null && !"CANCELLED".equals(record.getRejectedDelivery().getStatus())))
+                    throw new BusinessException("Rejected return is unavailable or its customer has no invoice on this delivery. Refresh the rejected returns.");
+                record.setRejectedDelivery(saved);returnRepository.save(record);saved.getRejectedReturns().add(record);
+            }
+        }
 
         if (!isDraft) {
             for (Invoice inv : selectedInvoices) {
                 com.nbh.erp.customer.repository.CustomerRepository.requireActive(inv.getCustomer());
                 inv.setDelivery(saved);
-                inv.setDeliveryStatus("OUT_FOR_DELIVERY");
+                inv.setDeliveryStatus(pickup ? "DELIVERED" : "OUT_FOR_DELIVERY");
+                if (pickup) inv.setDeliveryDate(collectedAt.toLocalDate());
                 invoiceRepository.save(inv);
+                if(pickup){customerPayments.applyAvailableAdvances(inv.getId());}
             }
             if (vehicle != null) {
                 vehicle.setStatus("ON_DELIVERY");
@@ -228,13 +278,14 @@ public class DeliveryService {
         }
 
         auditLogService.log(
-                isDraft ? "DELIVERY_DRAFT_CREATE" : "DELIVERY_CREATE",
+                isDraft ? "DELIVERY_DRAFT_CREATE" : pickup ? "DELIVERY_PICKUP" : "DELIVERY_CREATE",
                 "Delivery",
                 saved.getDeliveryNumber(),
                 String.format("Delivery trip '%s' created (Status: %s)", saved.getDeliveryNumber(), saved.getStatus())
         );
 
         saved.setInvoices(selectedInvoices);
+        if(pickup && !isDraft)selectedInvoices.stream().map(i->i.getCustomer().getId()).distinct().forEach(customerBalances::reconcile);
         return idempotency.complete(ticket, saved.getId(), DeliveryDto.from(saved, true));
     }
 
@@ -252,6 +303,10 @@ public class DeliveryService {
         }
 
         if(!"SCHEDULED".equals(delivery.getStatus()) && !"RESCHEDULED".equals(delivery.getStatus())) throw new BusinessException("Only scheduled or rescheduled trips can be dispatched");
+        if(delivery.getRoute()==null || delivery.getRoute().isDeleted() || !Boolean.TRUE.equals(delivery.getRoute().getIsActive()) || !"ACTIVE".equals(delivery.getRoute().getStatus()))throw new BusinessException("Choose an active delivery route before dispatch");
+        if(delivery.getVehicle()==null || delivery.getVehicle().isDeleted() || !Boolean.TRUE.equals(delivery.getVehicle().getIsActive()) || (!"AVAILABLE".equals(delivery.getVehicle().getStatus()) && !"ON_DELIVERY".equals(delivery.getVehicle().getStatus())))throw new BusinessException("Assigned vehicle is not available for dispatch");
+        if(delivery.getDriver()==null || delivery.getAssistantStaff()==null || !Boolean.TRUE.equals(delivery.getDriver().getIsActive()) || delivery.getDriver().isDeleted() || !Boolean.TRUE.equals(delivery.getAssistantStaff().getIsActive()) || delivery.getAssistantStaff().isDeleted())throw new BusinessException("Driver and assistant must both be active before dispatch");
+        if(delivery.getDriver().getId().equals(delivery.getAssistantStaff().getId()))throw new BusinessException("Primary driver and assistant staff must be two different staff members");
         LocalDateTime departTime = (req != null && req.getDepartureTime() != null)
                 ? req.getDepartureTime()
                 : (delivery.getDepartureTime() != null ? delivery.getDepartureTime() : LocalDateTime.now());
@@ -277,6 +332,7 @@ public class DeliveryService {
         }
 
         Delivery saved = deliveryRepository.save(delivery);
+
 
         auditLogService.log(
                 "DELIVERY_DISPATCH",
@@ -327,14 +383,16 @@ public class DeliveryService {
             vehicleRepository.save(delivery.getVehicle());
         }
 
-        // Mark all invoices as DELIVERED
-        for (Invoice inv : delivery.getInvoices()) {
+        // Match reconciliation order when distributing shared customer credit.
+        for (Invoice inv : delivery.getInvoices().stream().sorted(java.util.Comparator.comparing(Invoice::getId)).toList()) {
             inv.setDeliveryStatus("DELIVERED");
             inv.setDeliveryDate(retTime.toLocalDate());
             invoiceRepository.save(inv);
         }
 
         Delivery saved = deliveryRepository.save(delivery);
+
+        delivery.getInvoices().stream().map(i->i.getCustomer().getId()).distinct().forEach(customerBalances::reconcile);
 
         auditLogService.log(
                 "DELIVERY_COMPLETE",
@@ -381,11 +439,12 @@ public class DeliveryService {
         }
 
         if (delivery.getVehicle() != null && !delivery.getVehicle().isDeleted()) {
-            delivery.getVehicle().setStatus("AVAILABLE");
+            delivery.getVehicle().setStatus("ON_DELIVERY");
             vehicleRepository.save(delivery.getVehicle());
         }
 
         Delivery saved = deliveryRepository.save(delivery);
+
 
         auditLogService.log(
                 "DELIVERY_RESCHEDULE",
@@ -428,6 +487,7 @@ public class DeliveryService {
         }
 
         Delivery saved = deliveryRepository.save(delivery);
+
 
         auditLogService.log(
                 "DELIVERY_CANCEL",

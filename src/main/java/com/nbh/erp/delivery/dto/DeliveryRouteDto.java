@@ -28,6 +28,7 @@ public class DeliveryRouteDto {
     private String deliveryDays;
     private Boolean isActive;
     private String status;
+    private String statusReason;
     private Integer customerCount;
     private List<Long> customerIds;
     private LocalDateTime createdAt;
@@ -65,6 +66,7 @@ public class DeliveryRouteDto {
                 .deliveryDays(r.getDeliveryDays())
                 .isActive(r.getIsActive())
                 .status(status)
+                .statusReason(r.getStatusReason())
                 .customerCount(customerIds != null ? customerIds.size() : 0)
                 .customerIds(customerIds != null ? customerIds : List.of())
                 .createdAt(r.getCreatedAt())

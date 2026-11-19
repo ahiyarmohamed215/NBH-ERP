@@ -19,6 +19,10 @@ import java.util.List;
 public class DeliveryDto {
     private Long id;
     private String deliveryNumber;
+    private String deliveryType;
+    private String pickupName;
+    private String pickupNic;
+    private LocalDateTime pickupCollectedAt;
 
     private Long warehouseId;
     private String warehouseCode;
@@ -63,6 +67,7 @@ public class DeliveryDto {
     private LocalDate rescheduledDate;
     private LocalDateTime rescheduledAt;
 
+    private List<RejectedReturnDto> rejectedReturns;
     private List<Long> invoiceIds;
     private List<Long> specialInvoiceIds;
     private List<String> invoiceNumbers;
@@ -107,7 +112,12 @@ public class DeliveryDto {
 
         return DeliveryDto.builder()
                 .id(d.getId())
+                .rejectedReturns(d.getRejectedReturns().stream().filter(r -> !"CANCELLED".equals(r.getStatus())).map(RejectedReturnDto::from).toList())
                 .deliveryNumber(d.getDeliveryNumber())
+                .deliveryType(d.getDeliveryType())
+                .pickupName(d.getPickupName())
+                .pickupNic(d.getPickupNic())
+                .pickupCollectedAt(d.getPickupCollectedAt())
                 .warehouseId(d.getWarehouse() != null ? d.getWarehouse().getId() : null)
                 .warehouseCode(d.getWarehouse() != null ? d.getWarehouse().getCode() : null)
                 .warehouseName(d.getWarehouse() != null ? d.getWarehouse().getName() : null)

@@ -17,6 +17,11 @@ import java.util.List;
 @AllArgsConstructor
 public class CreateDeliveryRequest {
 
+    private String deliveryType;
+    private String pickupName;
+    private String pickupNic;
+    private String pickupVehicleNumber;
+
     private Long warehouseId;
     private Long routeId;
     private Long vehicleId;
@@ -32,6 +37,8 @@ public class CreateDeliveryRequest {
 
     private List<Long> invoiceIds;
     private List<Long> specialInvoiceIds;
+    @jakarta.validation.constraints.Size(max=100)
+    private List<@NotNull @jakarta.validation.constraints.Positive Long> rejectedReturnIds;
 
     private Double startOdometer;
     private Double endOdometer;

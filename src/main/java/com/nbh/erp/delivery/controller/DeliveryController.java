@@ -28,6 +28,7 @@ import java.util.List;
 public class DeliveryController {
 
     private final DeliveryService deliveryService;
+    private final com.nbh.erp.delivery.service.DeliveryCompletionService completionService;
 
     @GetMapping
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
@@ -58,6 +59,13 @@ public class DeliveryController {
         return ResponseEntity.ok(ApiResponse.ok(deliveryService.getPendingInvoicesForDelivery()));
     }
 
+    @GetMapping("/pending-rejected-returns")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
+    public ResponseEntity<ApiResponse<List<com.nbh.erp.delivery.dto.RejectedReturnDto>>> pendingRejected(
+            @RequestParam(required=false) List<Long> invoiceIds) {
+        return ResponseEntity.ok(ApiResponse.ok(deliveryService.pendingRejected(invoiceIds)));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     @Operation(summary = "Get delivery trip details with manifest of assigned invoices")
@@ -79,18 +87,22 @@ public class DeliveryController {
     @Operation(summary = "Dispatch vehicle on route (records departure time and marks In Transit)")
     public ResponseEntity<ApiResponse<DeliveryDto>> dispatchDelivery(
             @PathVariable Long id,
-            @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
+            @jakarta.validation.Valid @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
         DeliveryDto dispatched = deliveryService.dispatchDelivery(id, req);
         return ResponseEntity.ok(ApiResponse.ok("Vehicle dispatched on route", dispatched));
     }
+
+    @GetMapping("/{id}/reconciliation")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    public ApiResponse<?> reconciliation(@PathVariable Long id){return ApiResponse.ok(completionService.preview(id));}
 
     @PostMapping("/{id}/complete")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
     @Operation(summary = "Complete delivery trip (records return time, calculates trip duration, marks invoices delivered)")
     public ResponseEntity<ApiResponse<DeliveryDto>> completeDelivery(
             @PathVariable Long id,
-            @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
-        DeliveryDto completed = deliveryService.completeDelivery(id, req);
+            @jakarta.validation.Valid @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
+        DeliveryDto completed = completionService.complete(id, req);
         return ResponseEntity.ok(ApiResponse.ok("Delivery trip completed and invoices delivered", completed));
     }
 
@@ -109,7 +121,7 @@ public class DeliveryController {
     @Operation(summary = "Cancel delivery trip and restore invoices to pending status")
     public ResponseEntity<ApiResponse<DeliveryDto>> cancelDelivery(
             @PathVariable Long id,
-            @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
+            @jakarta.validation.Valid @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
         DeliveryDto cancelled = deliveryService.cancelDelivery(id, req);
         return ResponseEntity.ok(ApiResponse.ok("Delivery trip cancelled", cancelled));
     }

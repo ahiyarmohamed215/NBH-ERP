@@ -24,6 +24,14 @@ public class VehicleService {
     private final AuditLogService auditLogService;
     private final com.nbh.erp.user.repository.UserRepository userRepository;
 
+    private VehicleDto dto(Vehicle vehicle) {
+        var result=VehicleDto.from(vehicle);
+        boolean assigned=vehicleRepository.activeDeliveryCount(vehicle.getId())>0;
+        result.setDeliveryAssigned(assigned);
+        if(assigned)result.setStatus("ON_DELIVERY");
+        return result;
+    }
+
     private String text(String value) { return value == null || value.isBlank() ? null : value.trim(); }
     private void validateInput(CreateVehicleRequest req, boolean draft) {
         if (!draft && (text(req.getVehicleNumber()) == null || text(req.getModel()) == null))
@@ -54,13 +62,13 @@ public class VehicleService {
                         (Vehicle v) -> v.getUpdatedAt() != null ? v.getUpdatedAt() : v.getCreatedAt(),
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())
                 ).thenComparing(Vehicle::getId, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
-                .map(VehicleDto::from)
+                .map(this::dto)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<VehicleDto> getAvailableVehicles() {
-        return vehicleRepository.findByStatusAndIsActiveTrue("AVAILABLE").stream().map(VehicleDto::from).toList();
+        return vehicleRepository.findByStatusAndIsActiveTrue("AVAILABLE").stream().filter(v -> !v.isDeleted() && vehicleRepository.activeDeliveryCount(v.getId())==0).map(this::dto).toList();
     }
 
     @Transactional(readOnly = true)
@@ -68,7 +76,7 @@ public class VehicleService {
         Vehicle v = vehicleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle", "id", id));
         v.requireNotDeleted();
-        return VehicleDto.from(v);
+        return dto(v);
     }
 
     @Transactional
@@ -95,7 +103,7 @@ public class VehicleService {
         auditLogService.log("VEHICLE_CREATE", "DELIVERY", "Vehicle", saved.getVehicleNumber(),
                 String.format("Added vehicle '%s' (%s, Type: %s)", saved.getVehicleNumber(), saved.getModel(), saved.getVehicleType()));
 
-        return VehicleDto.from(saved);
+        return dto(saved);
     }
 
     @Transactional
@@ -124,7 +132,7 @@ public class VehicleService {
         auditLogService.log("VEHICLE_UPDATE", "DELIVERY", "Vehicle", saved.getVehicleNumber(),
                 String.format("Updated vehicle '%s' (%s, Status: %s)", saved.getVehicleNumber(), saved.getModel(), saved.getStatus()));
 
-        return VehicleDto.from(saved);
+        return dto(saved);
     }
 
     @Transactional
@@ -137,6 +145,9 @@ public class VehicleService {
         vehicle.requireNotDeleted();
 
         String previousStatus = vehicle.getStatus();
+        if ("DRAFT".equals(previousStatus)) {
+            throw new com.nbh.erp.common.exception.BusinessException("Draft vehicles can only be edited or deleted");
+        }
         String normalizedTarget = targetStatus != null ? targetStatus.trim().toUpperCase() : "";
         if ("DRAFT".equals(normalizedTarget)) {
             throw new com.nbh.erp.common.exception.BusinessException("Cannot change vehicle status to draft");
@@ -144,22 +155,23 @@ public class VehicleService {
         if (!java.util.Set.of("AVAILABLE", "IN_GARAGE", "IN_SERVICE", "ON_DELIVERY", "MAINTENANCE", "INACTIVE").contains(normalizedTarget)) {
             throw new com.nbh.erp.common.exception.BusinessException("Invalid vehicle status: " + targetStatus);
         }
+        long assigned=vehicleRepository.activeDeliveryCount(id);
+        if(assigned>0 && !"ON_DELIVERY".equals(normalizedTarget))throw new com.nbh.erp.common.exception.BusinessException("Vehicle is assigned to a scheduled, rescheduled or in-transit delivery. Complete or cancel that delivery before releasing it.");
+        if(assigned==0 && "ON_DELIVERY".equals(normalizedTarget))throw new com.nbh.erp.common.exception.BusinessException("On Delivery is set automatically when a delivery is scheduled");
+
         if (normalizedTarget.equals(previousStatus)) {
             throw new com.nbh.erp.common.exception.BusinessException("Select a different status. Vehicle is already " + previousStatus.replace('_', ' '));
         }
 
-        if ("DRAFT".equals(previousStatus) && !java.util.Set.of("DRAFT", "INACTIVE").contains(normalizedTarget)) {
-            validateInput(CreateVehicleRequest.builder().vehicleNumber(vehicle.getVehicleNumber()).model(vehicle.getModel()).vehicleType(vehicle.getVehicleType())
-                    .assignedStaffId(vehicle.getAssignedStaff() != null ? vehicle.getAssignedStaff().getId() : null).capacityKg(vehicle.getCapacityKg()).build(), false);
-        }
         vehicle.setStatus(normalizedTarget);
+        vehicle.setStatusReason(reason);
         vehicle.setIsActive(!java.util.Set.of("DRAFT", "INACTIVE").contains(normalizedTarget));
         Vehicle saved = vehicleRepository.save(vehicle);
 
         auditLogService.log("VEHICLE_STATUS", "DELIVERY", "Vehicle", saved.getVehicleNumber(),
                 String.format("Status changed from %s to %s. Reason: %s", previousStatus, normalizedTarget, reason));
 
-        return VehicleDto.from(saved);
+        return dto(saved);
     }
 
     @Transactional
