@@ -17,7 +17,10 @@ public class UserProfileDto {
     private String email;
     private String fullName;
     private String phone;
+    private boolean mustChangePassword;
+    private String employeeCode;
     private Boolean isActive;
     private List<String> roles;
     private List<String> permissions;
+    private String accessToken;
 }

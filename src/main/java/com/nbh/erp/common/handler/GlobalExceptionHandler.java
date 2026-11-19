@@ -76,6 +76,9 @@ public class GlobalExceptionHandler {
         String msg = (ex.getMessage() != null && !ex.getMessage().isBlank())
                 ? ex.getMessage()
                 : "Unable to process this request. Please review the details and try again.";
+        if (ex instanceof com.nbh.erp.common.exception.SignupConflictException conflict) {
+            return ResponseEntity.badRequest().body(ApiResponse.error(msg, "BUSINESS_RULE_VIOLATION", reqId, conflict.getErrors()));
+        }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error(msg, "BUSINESS_RULE_VIOLATION", reqId));
     }
@@ -136,6 +139,8 @@ public class GlobalExceptionHandler {
                     msg = "Username is already registered. Please choose another username or sign in.";
                 } else if (lower.contains("uk6dotkott2kjsp8vw4d0m25fb7") || lower.contains("users.email") || lower.contains("email")) {
                     msg = "Email address is already registered. Please use another email or sign in.";
+                } else if (lower.contains("uk_users_phone")) {
+                    msg = "Phone number is already registered. Please use another phone number.";
                 }
             }
         }
@@ -146,6 +151,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             IllegalArgumentException.class,
             org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.http.converter.HttpMessageConversionException.class,
             MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class,
             ArithmeticException.class

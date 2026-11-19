@@ -35,6 +35,8 @@ import java.util.stream.Collectors;
 public class CustomerTargetService {
 
     private final CustomerTargetRepository targetRepository;
+    private final com.nbh.erp.salesreturn.repository.SalesReturnRepository salesReturns;
+    private final com.nbh.erp.customerrange.service.CustomerRangeService ranges;
     private final CustomerTargetTierRepository tierRepository;
     private final CustomerRepository customerRepository;
     private final CustomerGroupRepository customerGroupRepository;
@@ -295,16 +297,17 @@ public class CustomerTargetService {
     }
 
     private BigDecimal calculateAchievedSales(CustomerTarget target, Long customerId) {
-        if (customerId != null) {
-            return invoiceRepository.getCustomerPerformanceBetween(customerId, target.getStartDate(), target.getEndDate());
-        }
-        if (target.getCustomer() != null) {
-            return invoiceRepository.getCustomerPerformanceBetween(target.getCustomer().getId(), target.getStartDate(), target.getEndDate());
-        }
-        if (target.getSalesman() != null) {
-            return invoiceRepository.getSalesmanPerformanceBetween(target.getSalesman().getId(), target.getStartDate(), target.getEndDate());
-        }
-        return invoiceRepository.getTotalPerformanceBetween(target.getStartDate(), target.getEndDate());
+        Long id=customerId!=null?customerId:target.getCustomer()!=null?target.getCustomer().getId():null;
+        LocalDate through=target.getEndDate().isBefore(LocalDate.now())?target.getEndDate():LocalDate.now();
+        if(through.isBefore(target.getStartDate()))return BigDecimal.ZERO;
+        if(id!=null)return ranges.getPeriodBreakdown(id,target.getStartDate(),through).getMonthlyPurchases();
+        BigDecimal gross=target.getSalesman()!=null
+                ?invoiceRepository.getSalesmanPerformanceBetween(target.getSalesman().getId(),target.getStartDate(),through)
+                :invoiceRepository.getTotalPerformanceBetween(target.getStartDate(),through);
+        BigDecimal returned=salesReturns.findCompletedForPerformance(target.getStartDate(),through).stream()
+                .filter(r->target.getSalesman()==null || (r.getInvoice().getSalesman()!=null && target.getSalesman().getId().equals(r.getInvoice().getSalesman().getId())))
+                .map(com.nbh.erp.salesreturn.entity.SalesReturn::getTotalAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        return gross.subtract(returned).max(BigDecimal.ZERO);
     }
 
     private long calculateInvoiceCount(CustomerTarget target, Long customerId) {
@@ -411,8 +414,9 @@ public class CustomerTargetService {
 
     private CustomerTargetProgressDto mapToProgressDto(CustomerTarget target, Long customerId, String customerName, LocalDate asOf) {
         LocalDate through=target.getEndDate().isBefore(asOf)?target.getEndDate():asOf;
-        BigDecimal achieved = invoiceRepository.getCustomerPerformanceBetween(customerId, target.getStartDate(), through);
-        long count = invoiceRepository.countCustomerPerformanceBetween(customerId, target.getStartDate(), through);
+        var calculation=ranges.getPeriodBreakdown(customerId,target.getStartDate(),through);
+        BigDecimal achieved=calculation.getMonthlyPurchases();
+        long count=calculation.getInvoiceCount();
 
         BigDecimal goal = target.getTargetAmount();
         BigDecimal percentage = BigDecimal.ZERO;

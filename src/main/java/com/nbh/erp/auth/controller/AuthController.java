@@ -121,6 +121,13 @@ public class AuthController {
         UserProfileDto updated = authService.updateCurrentUserProfile(request);
         return ResponseEntity.ok(ApiResponse.ok("Profile updated successfully", updated));
     }
+    @PostMapping("/change-password")
+    @Operation(summary = "Change the authenticated account password and revoke existing token versions")
+    public ResponseEntity<ApiResponse<Void>> changePassword(@Valid @RequestBody com.nbh.erp.auth.dto.ChangePasswordRequest request) {
+        authService.changePassword(request);
+        return ResponseEntity.ok(ApiResponse.ok("Password updated. Please sign in again.", null));
+    }
+
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<String>> forgotPassword(@jakarta.validation.Valid @RequestBody com.nbh.erp.auth.dto.ForgotPasswordRequest request) {
         String maskedEmail = authService.requestPasswordReset(request);

@@ -71,12 +71,15 @@ public class AuthService {
         if (trimmedFullName.length() < 2 || trimmedFullName.length() > 100) {
             throw new BusinessException("Full name must be between 2 and 100 characters.");
         }
+        if (!trimmedFullName.matches(com.nbh.erp.common.validation.SignupFieldValidator.FULL_NAME_PATTERN)) {
+            throw new BusinessException("Full name can only contain letters, spaces, hyphens, apostrophes, and dots.");
+        }
 
         // 3. Email validation
         if (trimmedEmail.isEmpty()) {
             throw new BusinessException("Email address is required.");
         }
-        if (trimmedEmail.length() > 100 || !trimmedEmail.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) {
+        if (trimmedEmail.length() > 100 || !com.nbh.erp.common.validation.SignupFieldValidator.validEmail(trimmedEmail)) {
             throw new BusinessException("Enter a valid email address.");
         }
 
@@ -105,19 +108,21 @@ public class AuthService {
         com.nbh.erp.common.validation.PasswordValidator.validate(password, trimmedUsername, trimmedEmail);
 
         // 6. Uniqueness checks: Username, Email, Phone
+        List<String> conflicts = new ArrayList<>();
         if (userRepository.existsByUsernameIgnoreCase(trimmedUsername)) {
-            throw new BusinessException("Username '" + trimmedUsername + "' is already registered. Please choose another username.");
+            conflicts.add("username: Username '" + trimmedUsername + "' is already registered. Please choose another username.");
         }
 
         if (userRepository.findByEmailIgnoreCase(trimmedEmail).isPresent()) {
-            throw new BusinessException("This email address is already registered. If you already have an account, please sign in or use a different email address.");
+            conflicts.add("email: This email address is already registered. Please use another email or sign in.");
         }
 
         String cleanDigits = rawPhone.replaceAll("[^0-9]", "");
         List<User> phoneMatches = userRepository.findMatchingPhone(rawPhone, normalizedPhone, cleanDigits);
         if (!phoneMatches.isEmpty()) {
-            throw new BusinessException("This phone number is already registered. Please use a different phone number and try again.");
+            conflicts.add("phone: This phone number is already registered. Please use a different phone number and try again.");
         }
+        if (!conflicts.isEmpty()) throw new com.nbh.erp.common.exception.SignupConflictException(conflicts);
 
         // 7. Persist new user pending approval
         User user = User.builder()
@@ -182,6 +187,9 @@ public class AuthService {
                 .username(userPrincipal.getUsername())
                 .email(userPrincipal.getEmail())
                 .fullName(userPrincipal.getFullName())
+                .phone(userPrincipal.getPhone())
+                .mustChangePassword(userPrincipal.isMustChangePassword())
+                .employeeCode(userPrincipal.getEmployeeCode())
                 .roles(roles)
                 .permissions(permissions)
                 .build();
@@ -226,6 +234,9 @@ public class AuthService {
                 .username(principal.getUsername())
                 .email(principal.getEmail())
                 .fullName(principal.getFullName())
+                .phone(principal.getPhone())
+                .mustChangePassword(principal.isMustChangePassword())
+                .employeeCode(principal.getEmployeeCode())
                 .roles(principal.getRoles())
                 .permissions(principal.getPermissions())
                 .build();
@@ -246,6 +257,8 @@ public class AuthService {
                 .email(principal.getEmail())
                 .fullName(principal.getFullName())
                 .phone(principal.getPhone())
+                .mustChangePassword(principal.isMustChangePassword())
+                .employeeCode(principal.getEmployeeCode())
                 .isActive(principal.isEnabled())
                 .roles(principal.getRoles())
                 .permissions(principal.getPermissions())
@@ -259,21 +272,56 @@ public class AuthService {
             throw new BusinessException("User is not authenticated");
         }
 
-        String username = auth.getName();
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "username", username));
+        String currentAuthUsername = auth.getName();
+        User user = userRepository.findByUsername(currentAuthUsername)
+                .or(() -> userRepository.findByEmail(currentAuthUsername))
+                .orElseThrow(() -> new ResourceNotFoundException("User", "username", currentAuthUsername));
+
+        if (request == null) throw new BusinessException("Profile details are required.");
+        String fullName = request.getFullName() == null ? "" : request.getFullName().trim();
+        String email = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase(java.util.Locale.ROOT);
+        String newUsername = request.getUsername() == null ? "" : request.getUsername().trim();
+
+        if (fullName.length() < 2 || fullName.length() > 100
+                || !fullName.matches(com.nbh.erp.common.validation.SignupFieldValidator.FULL_NAME_PATTERN)) {
+            throw new BusinessException("Full name must be 2–100 characters and contain only letters, spaces, hyphens, apostrophes, and dots.");
+        }
+        if (email.length() > 100 || !com.nbh.erp.common.validation.SignupFieldValidator.validEmail(email)) {
+            throw new BusinessException("Enter a valid email address.");
+        }
+        if (org.springframework.util.StringUtils.hasText(newUsername) && !newUsername.equalsIgnoreCase(user.getUsername())) {
+            throw new BusinessException("Username cannot be changed once registered to maintain historical print records and audit integrity.");
+        }
+
+        List<String> conflicts = new ArrayList<>();
 
         // Check if email already used by someone else
-        userRepository.findByEmail(request.getEmail().trim().toLowerCase())
-                .ifPresent(existing -> {
-                    if (!existing.getId().equals(user.getId())) {
-                        throw new BusinessException("Email '" + request.getEmail() + "' is already in use by another account.");
-                    }
-                });
+        if (!email.equalsIgnoreCase(user.getEmail())) {
+            userRepository.findByEmailIgnoreCase(email)
+                    .ifPresent(existing -> {
+                        if (!existing.getId().equals(user.getId())) {
+                            conflicts.add("email: Email '" + request.getEmail() + "' is already in use by another account.");
+                        }
+                    });
+        }
 
-        user.setFullName(request.getFullName().trim());
-        user.setEmail(request.getEmail().trim().toLowerCase());
-        user.setPhone(request.getPhone() != null ? request.getPhone().trim() : null);
+        String profilePhone = com.nbh.erp.common.validation.PhoneValidator.normalize(request.getPhone());
+        if (profilePhone != null) {
+            String cleanDigits = request.getPhone().replaceAll("[^0-9]", "");
+            List<User> phoneMatches = userRepository.findMatchingPhone(request.getPhone().trim(), profilePhone, cleanDigits);
+            if (phoneMatches.stream().anyMatch(existing -> !existing.getId().equals(user.getId()))) {
+                conflicts.add("phone: This phone number is already registered. Please use a different phone number and try again.");
+            }
+        }
+
+        if (!conflicts.isEmpty()) {
+            throw new com.nbh.erp.common.exception.SignupConflictException(conflicts);
+        }
+
+        user.setFullName(fullName);
+        user.setEmail(email);
+        user.setPhone(profilePhone);
+        // Note: Username cannot be changed to maintain print records and historical audit integrity.
 
         // Password change if supplied
         if (org.springframework.util.StringUtils.hasText(request.getNewPassword())) {
@@ -283,21 +331,32 @@ public class AuthService {
             if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
                 throw new BusinessException("Current password does not match.");
             }
-            if (request.getNewPassword().length() < 6) {
-                throw new BusinessException("New password must be at least 6 characters.");
+            com.nbh.erp.common.validation.PasswordValidator.validate(request.getNewPassword(), user.getUsername(), email);
+            if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
+                throw new BusinessException("Choose a password different from your current password.");
             }
+            user.setMustChangePassword(false);
             user.setPassword(passwordEncoder.encode(request.getNewPassword()));
             user.setTokenVersion(user.getTokenVersion() + 1);
         }
 
         User saved = userRepository.save(user);
-        log.info("User '{}' updated profile successfully", username);
+        log.info("User '{}' updated profile successfully", user.getUsername());
 
-        List<String> roles = saved.getRoles().stream()
-                .map(r -> r.getName())
+        String freshToken = null;
+
+        List<com.nbh.erp.role.entity.Role> activeRoles = saved.getRoles() != null
+                ? saved.getRoles().stream()
+                        .filter(r -> r != null && (r.getStatus() == null || !"INACTIVE".equalsIgnoreCase(r.getStatus())))
+                        .collect(Collectors.toList())
+                : java.util.Collections.emptyList();
+
+        List<String> roles = activeRoles.stream()
+                .map(com.nbh.erp.role.entity.Role::getName)
                 .collect(Collectors.toList());
 
-        List<String> permissions = saved.getRoles().stream()
+        List<String> permissions = activeRoles.stream()
+                .filter(r -> r.getPermissions() != null)
                 .flatMap(r -> r.getPermissions().stream())
                 .map(p -> p.getName())
                 .distinct()
@@ -309,11 +368,42 @@ public class AuthService {
                 .email(saved.getEmail())
                 .fullName(saved.getFullName())
                 .phone(saved.getPhone())
+                .mustChangePassword(saved.isMustChangePassword())
+                .employeeCode(saved.getEmployeeCode())
                 .isActive(saved.getIsActive())
                 .roles(roles)
                 .permissions(permissions)
+                .accessToken(freshToken)
                 .build();
     }
+    @Transactional
+    public void changePassword(ChangePasswordRequest request) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof UserPrincipal principal)) {
+            throw new BusinessException("User is not authenticated");
+        }
+        User user = userRepository.findByIdForUpdate(principal.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", principal.getId()));
+        if (request == null || !org.springframework.util.StringUtils.hasText(request.getCurrentPassword())) {
+            throw new BusinessException("Current password is required to set a new password.");
+        }
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new BusinessException("Current password does not match.");
+        }
+        com.nbh.erp.common.validation.PasswordValidator.validate(request.getNewPassword(), user.getUsername(), user.getEmail());
+        if (!java.util.Objects.equals(request.getNewPassword(), request.getConfirmPassword())) {
+            throw new BusinessException("Passwords do not match.");
+        }
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
+            throw new BusinessException("Choose a password different from your current password.");
+        }
+        user.setMustChangePassword(false);
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setTokenVersion(user.getTokenVersion() + 1);
+        userRepository.save(user);
+        log.info("Password changed for account id={}", user.getId());
+    }
+
     private String newRefreshSession(UserPrincipal principal) {
         var session = new com.nbh.erp.auth.entity.RefreshSession();
         session.setId(java.util.UUID.randomUUID().toString());

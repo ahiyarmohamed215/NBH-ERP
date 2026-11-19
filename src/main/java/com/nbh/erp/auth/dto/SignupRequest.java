@@ -25,12 +25,13 @@ public class SignupRequest {
 
     @NotBlank(message = "Email is required")
     @Email(message = "Email must be a valid email address")
+    @Pattern(regexp = com.nbh.erp.common.validation.SignupFieldValidator.EMAIL_PATTERN, message = "Enter a valid email address")
     @Size(max = 100, message = "Email cannot exceed 100 characters")
     private String email;
 
     @NotBlank(message = "Full name is required")
     @Size(min = 2, max = 100, message = "Full name must be between 2 and 100 characters")
-    @Pattern(regexp = "^[a-zA-Z\\s.'-]+$", message = "Full name can only contain letters, spaces, hyphens, apostrophes, and dots")
+    @Pattern(regexp = com.nbh.erp.common.validation.SignupFieldValidator.FULL_NAME_PATTERN, message = "Full name can only contain letters, spaces, hyphens, apostrophes, and dots")
     private String fullName;
 
     @NotBlank(message = "Phone number is required")
