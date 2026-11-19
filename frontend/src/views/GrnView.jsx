@@ -14,6 +14,7 @@ import StatusBadge from '../components/StatusBadge';
 import { mergeGrnItems, calculateGrnStaging, buildGrnItemsPayload } from '../utils/grnItems';
 import './GrnView.css';
 import GrnDetailsModal from '../components/GrnDetailsModal';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import { usePurchasingStatusChange } from '../hooks/usePurchasingStatusChange';
 import { formatBusinessDate } from '../utils/invoiceMapping';
 import React, { useState, useEffect, useRef } from 'react';
@@ -988,7 +989,7 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '840px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loading && !filteredGrns.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '840px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -1022,11 +1023,15 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
                       </td>
                     </tr>
                   ) : filteredGrns.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan="7" style={{ textAlign: 'center', color: '#64748b' }}>
-                        No GRN records found. Click <strong>+ New Goods Received</strong> to create a new intake.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan="7"
+                      title={grns.length ? 'No Goods Received Notes Match Your Filters' : 'No Goods Received Notes Found'}
+                      description={
+                        grns.length
+                          ? 'Try a different search or clear the filters to see more GRN records.'
+                          : 'Click + New Goods Received to record a new supplier intake.'
+                      }
+                    />
                   ) : (
                     filteredGrns.map((g) => (
                       <tr

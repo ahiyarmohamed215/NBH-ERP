@@ -4,6 +4,7 @@ import {canWriteTab,hasPermission,canAccessTab} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import StatusBadge from '../components/StatusBadge';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import React, { useState, useEffect, useMemo } from 'react';
 import SettlementPanel from '../components/SettlementPanel';
 import { formatBusinessDate, invoiceTotal } from '../utils/invoiceMapping';
@@ -911,7 +912,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
+              <table className={`erp-table${!filteredPayments.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>RECEIPT #</th>
@@ -974,11 +975,15 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     </tr>
                   ))}
                   {filteredPayments.length === 0 && (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={8} style={{ textAlign: 'center', color: '#64748b' }}>
-                        No payments found matching your search.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan={8}
+                      title={payments.length ? 'No Payments Match Your Filters' : 'No Payment Receipts Found'}
+                      description={
+                        payments.length
+                          ? 'Try a different search or clear the filters to see more payments.'
+                          : 'Click + New Payment to record a customer invoice payment receipt.'
+                      }
+                    />
                   )}
                 </tbody>
               </table>
@@ -1133,7 +1138,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
+              <table className={`erp-table${!filteredAdvances.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>VOUCHER #</th>
@@ -1205,11 +1210,15 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     </tr>
                   ))}
                   {filteredAdvances.length === 0 && (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={8} style={{ textAlign: 'center', color: '#64748b' }}>
-                        No advance records found matching your search.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan={8}
+                      title={advances.length ? 'No Advances Match Your Filters' : 'No Advance Payments Found'}
+                      description={
+                        advances.length
+                          ? 'Try a different search or clear the filters to see more advances.'
+                          : 'Click + New Advance to record a customer advance payment.'
+                      }
+                    />
                   )}
                 </tbody>
               </table>
@@ -1411,7 +1420,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
+              <table className={`erp-table${!filteredRefunds.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>REFUND VOUCHER #</th>
@@ -1477,11 +1486,17 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     </tr>
                   ))}
                   {filteredRefunds.length === 0 && (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={9} style={{ textAlign: 'center', color: '#64748b', padding: '36px 12px' }}>
-                        {loadingRefunds ? 'Loading customer refunds...' : 'No refund records found matching your search.'}
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan={9}
+                      title={refunds.length ? 'No Refunds Match Your Filters' : 'No Customer Refunds Found'}
+                      description={
+                        loadingRefunds
+                          ? 'Loading customer refunds...'
+                          : refunds.length
+                          ? 'Try a different search or clear the filters to see more refunds.'
+                          : 'Customer refund records will appear here.'
+                      }
+                    />
                   )}
                 </tbody>
               </table>
@@ -1656,7 +1671,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
+              <table className={`erp-table${!outstandingInvoices.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE #</th>
@@ -1672,15 +1687,15 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 </thead>
                 <tbody>
                   {outstandingInvoices.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={9} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                        <CheckCircle size={34} style={{ opacity: 0.35, marginBottom: '8px', color: '#16a34a' }} />
-                        <div style={{ fontWeight: 600, color: '#475569', fontSize: 'var(--erp-text-button)' }}>No outstanding invoices!</div>
-                        <div style={{ fontSize: 'var(--erp-text-small)', color: '#94a3b8', marginTop: '3px' }}>
-                          All invoices have been settled in full.
-                        </div>
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan={9}
+                      title={invoices.length ? 'No Invoices Match Your Filters' : 'No Outstanding Invoices'}
+                      description={
+                        invoices.length
+                          ? 'Try a different search or clear the filters to see more invoices.'
+                          : 'All customer invoices have been settled in full.'
+                      }
+                    />
                   ) : (
                     outstandingInvoices.map((inv) => (
                       <tr

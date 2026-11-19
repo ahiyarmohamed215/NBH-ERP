@@ -14,6 +14,7 @@ import { availableStock, loadPurchaseInventory } from '../utils/purchaseInventor
 import StatusBadge from '../components/StatusBadge';
 import { printPurchaseList } from '../utils/purchasePrint';
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import PurchaseLines from '../components/PurchaseLines';
 
 import React, { useState, useEffect } from 'react';
@@ -540,7 +541,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loading && !filteredGtns.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '700px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -574,11 +575,15 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                       </td>
                     </tr>
                   ) : filteredGtns.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan="7" style={{ textAlign: 'center', color: '#64748b' }}>
-                        No transfer records found. Fill the form on the left to initiate a transfer.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan="7"
+                      title={gtns.length ? 'No Goods Transfer Notes Match Your Filters' : 'No Goods Transfer Notes Found'}
+                      description={
+                        gtns.length
+                          ? 'Try a different search or clear the filters to see more transfer notes.'
+                          : 'Fill the transfer form on the left to initiate an inter-warehouse stock transfer.'
+                      }
+                    />
                   ) : (
                     filteredGtns.map((g) => (
                       <tr

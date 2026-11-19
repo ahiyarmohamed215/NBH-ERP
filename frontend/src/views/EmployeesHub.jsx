@@ -19,6 +19,7 @@ import useRecordDeletion from '../hooks/useRecordDeletion';
 import { usePurchasingStatusChange } from '../hooks/usePurchasingStatusChange';
 import SearchBar from '../components/SearchBar';
 import FilterSelect from '../components/FilterSelect';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import EmployeeDetailsModal from '../components/EmployeeDetailsModal';
 import EmployeeEditorModal from '../components/EmployeeEditorModal';
 import './EmployeeDialogs.css';
@@ -1032,7 +1033,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loading && !filteredEmployees.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -1066,11 +1067,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       </td>
                     </tr>
                   ) : filteredEmployees.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan="7" style={{ textAlign: 'center', color: '#64748b' }}>
-                        No employees found matching criteria.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan="7"
+                      title={employees.length ? 'No Employees Match Your Filters' : 'No Employees Found'}
+                      description={
+                        employees.length
+                          ? 'Try a different search or clear the filters to see more employees.'
+                          : 'Click + New Employee to register an employee profile.'
+                      }
+                    />
                   ) : (
                     filteredEmployees.map((emp) => {
                       const primaryRole = getPrimaryRole(emp);
@@ -1222,8 +1227,18 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         <section className="employee-request-page" aria-label="Pending employee approvals">
           <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search pending registrations..." ariaLabel="Search pending registrations" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={loadData} loading={loading} exportTitle="Export pending approvals to CSV" printTitle="Print pending approvals" refreshTitle="Refresh pending approvals" />
           <div className="erp-table-frame erp-table-scroll">
-            <table className="erp-table"><thead><tr>{['Staff code','Employee','Email','Phone','Registered','Status','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
-              <tbody>{loading ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? <tr><td colSpan={7}>No pending registrations.</td></tr> : filteredPendingList.map(person => (
+            <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`}><thead><tr>{['Staff code','Employee','Email','Phone','Registered','Status','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
+              <tbody>{loading ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? (
+                <SalesTableEmptyState
+                  colSpan={7}
+                  title={pendingApprovals.length ? 'No Pending Registrations Match Your Filters' : 'No Pending Registrations'}
+                  description={
+                    pendingApprovals.length
+                      ? 'Try a different search to see more registrations.'
+                      : 'New employee registrations awaiting approval will appear here.'
+                  }
+                />
+              ) : filteredPendingList.map(person => (
                 <tr key={person.id}>
                   <td className="erp-table-cell erp-table-code"><button type="button" className="employee-record-link" onClick={() => setViewingPendingEmployee(person)}>{staffCode(person)}</button></td>
                   <td className="erp-table-cell">{person.fullName || person.username}</td><td className="erp-table-cell">{person.email || '—'}</td><td className="erp-table-cell">{person.phone || '—'}</td><td className="erp-table-cell">{formatJoinedDate(person.createdAt)}</td>

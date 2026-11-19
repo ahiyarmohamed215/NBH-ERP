@@ -12,6 +12,7 @@ import StatusBadge from '../components/StatusBadge';
 import { printPurchaseList } from '../utils/purchasePrint';
 import { printPrnDocument } from '../utils/prnPrint';
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import PurchaseLines from '../components/PurchaseLines';
 import { usePurchasingStatusChange } from '../hooks/usePurchasingStatusChange';
 
@@ -545,7 +546,7 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loading && !filteredPrns.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -582,11 +583,15 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                       </td>
                     </tr>
                   ) : filteredPrns.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan="8" style={{ textAlign: 'center', color: '#64748b' }}>
-                        No purchase returns recorded yet. Fill the form on the left to create a return.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan="8"
+                      title={prns.length ? 'No Purchase Returns Match Your Filters' : 'No Purchase Returns Found'}
+                      description={
+                        prns.length
+                          ? 'Try a different search or clear the filters to see more purchase returns.'
+                          : 'Fill the return form on the left to return goods to a supplier.'
+                      }
+                    />
                   ) : (
                     filteredPrns.map((p) => (
                       <tr

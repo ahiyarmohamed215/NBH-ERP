@@ -1,6 +1,7 @@
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import {newestFirst} from '../utils/recordOrder';
 import SupplierEditorModal from '../components/SupplierEditorModal';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import MasterWorkspace from '../components/MasterWorkspace';
 import MasterDirectoryTable from '../components/MasterDirectoryTable';
 import MasterDetailsModal from '../components/MasterDetailsModal';
@@ -1164,7 +1165,7 @@ const MastersView = React.forwardRef(function MastersView({
           {!loading && ['products','brands','warehouses','categories'].includes(activeTab) && <MasterDirectoryTable type={activeTab} rows={activeTab==='products'?filteredProducts:activeTab==='brands'?filteredBrands:activeTab==='warehouses'?filteredWarehouses:filteredCategories} warehouses={warehouses} getBrand={getBrandForProduct} canEdit={canEditCurrentTab} isActive={isItemActive} onView={item => { setViewingItem({ ...item, type: activeTab }); if (activeTab === 'products' && onNavigate) { onNavigate('inventory', 'products', '', { publicId: item.publicId || item.id }); } }} onEdit={handleOpenEdit} onDelete={masterDeletion.requestDeletion}/>}
 
           {!loading && activeTab === 'customers' && (
-            <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <table className={`erp-table${!filteredCustomers.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                   <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CODE</th>
@@ -1179,11 +1180,15 @@ const MastersView = React.forwardRef(function MastersView({
               </thead>
               <tbody>
                 {filteredCustomers.length === 0 ? (
-                  <tr>
-                    <td className="erp-table-cell" colSpan="8" style={{ textAlign: 'center', color: '#64748b' }}>
-                      No customers found matching current criteria.
-                    </td>
-                  </tr>
+                  <SalesTableEmptyState
+                    colSpan="8"
+                    title={customers.length ? 'No Customers Match Your Filters' : 'No Customers Found'}
+                    description={
+                      customers.length
+                        ? 'Try a different search or clear the filters to see more customers.'
+                        : 'Click + New Customer to register a customer account.'
+                    }
+                  />
                 ) : (
                   filteredCustomers.map((c) => {
                     const active = isItemActive(c);
@@ -1261,7 +1266,7 @@ const MastersView = React.forwardRef(function MastersView({
           )}
 
           {!loading && activeTab === 'suppliers' && (
-            <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <table className={`erp-table${!filteredSuppliers.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                   <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>SUPPLIER CODE</th>
@@ -1276,11 +1281,15 @@ const MastersView = React.forwardRef(function MastersView({
               </thead>
               <tbody>
                 {filteredSuppliers.length === 0 ? (
-                  <tr>
-                    <td className="erp-table-cell" colSpan="8" style={{ textAlign: 'center', color: '#64748b' }}>
-                      No suppliers found matching current criteria.
-                    </td>
-                  </tr>
+                  <SalesTableEmptyState
+                    colSpan="8"
+                    title={suppliers.length ? 'No Suppliers Match Your Filters' : 'No Suppliers Found'}
+                    description={
+                      suppliers.length
+                        ? 'Try a different search or clear the filters to see more suppliers.'
+                        : 'Click + New Supplier to register a supplier profile.'
+                    }
+                  />
                 ) : (
                   filteredSuppliers.map((s) => {
                     const active = isItemActive(s);

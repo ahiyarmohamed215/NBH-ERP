@@ -1,8 +1,9 @@
 import React from 'react';
-import {Edit2,Printer,ShieldCheck,Trash2} from 'lucide-react';
+import {Edit2,Printer,Trash2} from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import {staffCode} from '../utils/staffCode';
 import {printCurrentDirectory} from '../utils/printDirectory';
+import SalesTableEmptyState from './SalesTableEmptyState';
 
 export function allocationCode(quota) {
   return quota?.allocationCode || quota?.code || (quota?.id != null ? `ALC-${String(quota.id).padStart(4,'0')}` : '—');
@@ -36,7 +37,7 @@ export function groupQuotas(list) {
   return result;
 }
 
-export default function AllocationTable({rows,loading,canEdit,onView,onEdit,onDelete,statusOf,onCreate}) {
+export default function AllocationTable({rows,loading,canEdit,onView,onEdit,onDelete,statusOf,onCreate,totalCount}) {
   const printRow=event=>{
     event.stopPropagation();
     const row=event.currentTarget.closest('tr'),table=row.closest('table').cloneNode(true);
@@ -47,9 +48,21 @@ export default function AllocationTable({rows,loading,canEdit,onView,onEdit,onDe
 
   const displayRows = groupQuotas(rows);
 
-  return <div className="allocation-list-table erp-table-frame"><div className="allocation-list-scroll erp-table-scroll"><table className="erp-table" aria-label="Inventory allocations">
+  return <div className="allocation-list-table erp-table-frame"><div className="allocation-list-scroll erp-table-scroll"><table className={`erp-table${!loading && !displayRows.length ? ' sales-table-is-empty' : ''}`} aria-label="Inventory allocations">
     <thead><tr>{['Allocation code','Staff member','Total products','Date','Status','Remarks','Actions'].map(label=><th key={label} className={(label==='Actions'?'allocation-list-actions':undefined) + ' erp-table-heading'} style={{textAlign:label==='Actions'?'right':label==='Total products'?'center':'left'}}>{label}</th>)}</tr></thead>
-    <tbody>{loading?<tr><td colSpan={7} className="allocation-list-empty erp-table-cell">Loading inventory allocations...</td></tr>:!displayRows.length?<tr><td colSpan={7} className="allocation-list-empty erp-table-cell"><ShieldCheck size={28}/><p>No inventory allocations found.</p>{canEdit && <button type="button" className="btn btn-primary erp-button" onClick={onCreate}>New Allocation</button>}</td></tr>:displayRows.map(q=>{
+    <tbody>{loading ? (
+      <tr><td colSpan={7} className="allocation-list-empty erp-table-cell" style={{textAlign:'center',padding:'40px',color:'#64748b'}}>Loading inventory allocations...</td></tr>
+    ) : !displayRows.length ? (
+      <SalesTableEmptyState
+        colSpan={7}
+        title={totalCount ? 'No Inventory Allocations Match Your Filters' : 'No Inventory Allocations Found'}
+        description={
+          totalCount
+            ? 'Try a different search or clear the filters to see more allocations.'
+            : 'Click + New Allocation to allocate stock quotas to sales staff.'
+        }
+      />
+    ) : displayRows.map(q=>{
       return <tr key={q.id} onClick={()=>onView(q)} title="Click row to view allocation details" style={{cursor:'pointer'}}>
         <td className="erp-table-cell"><span className="erp-table-code">{allocationCode(q)}</span></td>
         <td className="erp-table-cell">

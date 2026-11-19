@@ -4,6 +4,7 @@ import {userApi} from '../api/apiClient';
 import {useToast} from '../context/ToastContext';
 import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
 import PasswordStrength from '../components/PasswordStrength';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import {evaluatePassword} from '../utils/authValidation';
 import {printA4Report} from '../utils/printReport';
 
@@ -39,9 +40,19 @@ export default function PasswordResetRequestsView({requests = [], loading, canMa
   const print = () => printA4Report({title: 'Password reset requests', columns: [{header:'Employee',accessor:'fullName'},{header:'Username',accessor:'username'},{header:'Email',accessor:'email'}], data:filtered});
   return <section className="employee-request-page" aria-label="Password reset requests">
     <EmployeeDirectoryToolbar value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} placeholder="Search password reset requests..." ariaLabel="Search password reset requests" onPrint={print} onRefresh={onRefresh} loading={loading} printTitle="Print password reset requests" refreshTitle="Refresh password reset requests" />
-    <div className="erp-table-frame erp-table-scroll"><table className="erp-table">
+    <div className="erp-table-frame erp-table-scroll"><table className={`erp-table${!loading && !filtered.length ? ' sales-table-is-empty' : ''}`}>
       <thead><tr>{['Employee','Username','Registered email','Request','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
-      <tbody>{loading ? <tr><td colSpan={5}>Loading requests...</td></tr> : filtered.length === 0 ? <tr><td colSpan={5}>No pending password reset requests.</td></tr> : filtered.map(person => <tr key={person.id}>
+      <tbody>{loading ? <tr><td colSpan={5}>Loading requests...</td></tr> : filtered.length === 0 ? (
+        <SalesTableEmptyState
+          colSpan={5}
+          title={requests.length ? 'No Requests Match Your Filters' : 'No Password Reset Requests'}
+          description={
+            requests.length
+              ? 'Try a different search to see more requests.'
+              : 'Password reset requests submitted by employees will appear here.'
+          }
+        />
+      ) : filtered.map(person => <tr key={person.id}>
         <td className="erp-table-cell">{person.fullName || person.username}</td><td className="erp-table-cell">{person.username}</td><td className="erp-table-cell">{person.email}</td><td className="erp-table-cell erp-table-date">{requestDate(person.passwordResetNotes)}</td>
         <td className="erp-table-cell erp-table-actions">{canManage && <button type="button" className="erp-table-icon-action" title={`Reset password for ${person.email}`} aria-label={`Reset password for ${person.email}`} onClick={() => {setSelected(person); setPassword(''); setError('');}}><KeyRound size={16} /></button>}</td>
       </tr>)}</tbody>

@@ -1294,7 +1294,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <InventoryBalanceTable rows={filteredInventory} loading={inventoryLoading} canSeeCost={canSeeCost} onView={setViewingStockItem}/>
+              <InventoryBalanceTable rows={filteredInventory} loading={inventoryLoading} canSeeCost={canSeeCost} onView={setViewingStockItem} totalCount={inventoryBalances.length}/>
             </div>
           </div>
         </div>
@@ -1535,7 +1535,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             </div>
           </div>
 
-          <AdjustmentTable rows={filteredAdjustments} loading={adjustmentsLoading} canEdit={canEditInventory} onView={setViewingRecord} onEdit={handleOpenEditRecord} onCancel={(rec) => requestAdjustmentTransition(rec, 'CANCELLED')}/>
+          <AdjustmentTable rows={filteredAdjustments} loading={adjustmentsLoading} canEdit={canEditInventory} onView={setViewingRecord} onEdit={handleOpenEditRecord} onCancel={(rec) => requestAdjustmentTransition(rec, 'CANCELLED')} totalCount={adjustments.length}/>
         </div>
       )}
       {/* ------------------------------------------------------------- */}
@@ -1690,7 +1690,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             </div>
           </div>
 
-          <AllocationTable rows={filteredQuotas} loading={loadingQuotas} canEdit={canEditInventory} statusOf={quotaStatus} onView={handleViewQuota} onEdit={q=>handleOpenQuotaModal(null,q)} onCreate={()=>handleOpenQuotaModal()} onDelete={allocationDeletion.requestDeletion}/>
+          <AllocationTable rows={filteredQuotas} loading={loadingQuotas} canEdit={canEditInventory} statusOf={quotaStatus} onView={handleViewQuota} onEdit={q=>handleOpenQuotaModal(null,q)} onCreate={()=>handleOpenQuotaModal()} onDelete={allocationDeletion.requestDeletion} totalCount={quotas.length}/>
 
         </div>
       )}

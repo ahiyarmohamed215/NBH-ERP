@@ -2,12 +2,21 @@ import React from 'react';
 import {Printer} from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import {printDirectoryRow} from '../utils/printDirectory';
+import SalesTableEmptyState from './SalesTableEmptyState';
 
-export default function InventoryBalanceTable({rows,loading,canSeeCost,onView}) {
+export default function InventoryBalanceTable({rows,loading,canSeeCost,onView,totalCount}) {
  const columns=['Code / Product name','Brand / Category','Warehouse','Qty',...(canSeeCost?['Cost price']:[]),'Selling price','Status','Actions'];
- return <table className="erp-table inventory-balance-table" aria-label="Inventory balances">
+ return <table className={`erp-table inventory-balance-table${!loading && !rows.length ? ' sales-table-is-empty' : ''}`} aria-label="Inventory balances">
   <thead><tr>{columns.map(label=><th key={label} className={`erp-table-heading${label==='Actions'?' erp-table-actions':''}`}>{label}</th>)}</tr></thead>
-  <tbody>{loading || !rows.length?<tr><td className="erp-table-cell" colSpan={columns.length}>{loading?'Loading live inventory balances...':'No inventory records found matching current criteria.'}</td></tr>:rows.map(item=>{
+  <tbody>{loading ? (
+    <tr><td className="erp-table-cell" colSpan={columns.length} style={{textAlign:'center',padding:'40px',color:'#64748b'}}>Loading live inventory balances...</td></tr>
+  ) : !rows.length ? (
+    <SalesTableEmptyState
+      colSpan={columns.length}
+      title={totalCount ? 'No Inventory Balances Match Your Filters' : 'No Inventory Balances Found'}
+      description="Try adjusting your warehouse, brand, or search filters to view stock balances."
+    />
+  ) : rows.map(item=>{
    const realQty = Number(item.availableQuantity != null ? item.availableQuantity : (Number(item.quantity || 0) - Number(item.reservedQuantity || 0)));
    const hasReserved = Number(item.reservedQuantity || 0) > 0;
    const minStock = Number(item.minStockLevel || 0);

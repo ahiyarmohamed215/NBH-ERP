@@ -11,6 +11,7 @@ import StatusBadge from '../components/StatusBadge';
 import DateRangePicker from '../components/DateRangePicker';
 import { printPurchaseOrder, printPurchaseOrders, purchaseOrderDate } from '../utils/poPrint';
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import PurchaseLines from '../components/PurchaseLines';
 import { usePurchasingStatusChange } from '../hooks/usePurchasingStatusChange';
 import { useDataSync } from '../hooks/useDataSync';
@@ -418,15 +419,19 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
         }}
       >
         <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-          <table className="erp-table" aria-busy={loading} style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <table className={`erp-table${!loading && !filteredOrders.length ? ' sales-table-is-empty' : ''}`} aria-busy={loading} style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
             <thead style={{position:'sticky',top:0,zIndex:10}}><tr>{['PO NUMBER','SUPPLIER','DESTINATION WAREHOUSE','TOTAL PRODUCTS','DATE','STATUS','REMARKS','ACTIONS'].map(label=><th className="erp-table-heading" key={label} style={{ background:'#fafbfc', borderBottom:'1px solid #e2e8f0' }}>{label}</th>)}</tr></thead>
             <tbody>
               {loading ? <tr><td className="erp-table-cell" colSpan="8" style={{ textAlign:'center', color:'#64748b' }}><span role="status">Loading purchase orders...</span></td></tr> : filteredOrders.length === 0 ? (
-                <tr>
-                  <td className="erp-table-cell" colSpan="8" style={{ textAlign: 'center', color: '#64748b' }}>
-                    No purchase orders found. Click <strong>+ New Purchase Order</strong> to issue a new order.
-                  </td>
-                </tr>
+                <SalesTableEmptyState
+                  colSpan="8"
+                  title={purchaseOrders.length ? 'No Purchase Orders Match Your Filters' : 'No Purchase Orders Found'}
+                  description={
+                    purchaseOrders.length
+                      ? 'Try a different search or clear the filters to see more purchase orders.'
+                      : 'Click + New Purchase Order to issue a new order to a supplier.'
+                  }
+                />
               ) : (
                 filteredOrders.map((po) => (
                   <tr

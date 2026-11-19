@@ -8,6 +8,7 @@ import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import { Trash2 } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import CustomerDetailsModal from '../components/CustomerDetailsModal';
 import CustomerEditorModal from '../components/CustomerEditorModal';
 import FilterSelect from '../components/FilterSelect';
@@ -1580,7 +1581,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loading && !filteredCustomers.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -1614,11 +1615,15 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                       </td>
                     </tr>
                   ) : filteredCustomers.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan="7" style={{ textAlign: 'center', color: '#64748b' }}>
-                        No customers found matching criteria.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan="7"
+                      title={customers.length ? 'No Customers Match Your Filters' : 'No Customers Found'}
+                      description={
+                        customers.length
+                          ? 'Try a different search or clear the filters to see more customers.'
+                          : 'Click + New Customer to register a customer account.'
+                      }
+                    />
                   ) : (
                     filteredCustomers.map((c) => {
                       const active = isCustomerActive(c);
@@ -5309,7 +5314,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                         }}
                       >
                         <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-                          <table className="erp-table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
+                          <table className={`erp-table${!filteredCustomerInvoices.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
                             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                               <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                                 <th className="erp-table-heading">INVOICE #</th>
@@ -5324,12 +5329,11 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                             </thead>
                             <tbody>
                               {filteredCustomerInvoices.length === 0 ? (
-                                <tr>
-                                  <td className="erp-table-cell" colSpan={8} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                                    <FileText size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                                    No invoices found for {selectedHistoryCustomer?.name || 'this customer'}.
-                                  </td>
-                                </tr>
+                                <SalesTableEmptyState
+                                  colSpan={8}
+                                  title={customerInvoices?.length ? 'No Invoices Match Your Filters' : 'No Invoices Found'}
+                                  description={customerInvoices?.length ? 'Try adjusting your search query or status filter.' : `No invoices recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                />
                               ) : (
                                 filteredCustomerInvoices.map((inv) => {
                                   const bal = Number(inv.balanceAmount || 0);
@@ -5418,7 +5422,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                       <div className="erp-table-frame" style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', width: '100%', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                         <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-                          <table className="erp-table" style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', textAlign: 'left' }}>
+                          <table className={`erp-table${!filteredCustomerAdvances.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', textAlign: 'left' }}>
                             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                               <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                                 <th className="erp-table-heading">VOUCHER #</th>
@@ -5432,12 +5436,11 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                             </thead>
                             <tbody>
                               {filteredCustomerAdvances.length === 0 ? (
-                                <tr>
-                                  <td className="erp-table-cell" colSpan={7} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                                    <DollarSign size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                                    No advance payments recorded for {selectedHistoryCustomer?.name || 'this customer'}.
-                                  </td>
-                                </tr>
+                                <SalesTableEmptyState
+                                  colSpan={7}
+                                  title={customerAdvances?.length ? 'No Advances Match Your Filters' : 'No Advance Payments Found'}
+                                  description={customerAdvances?.length ? 'Try adjusting your search query.' : `No advance payments recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                />
                               ) : (
                                 filteredCustomerAdvances.map((adv) => {
                                   const isActive = (adv.status || '').toUpperCase() === 'ACTIVE';
@@ -5496,7 +5499,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                       <div className="erp-table-frame" style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', width: '100%', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                         <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-                          <table className="erp-table" style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', textAlign: 'left' }}>
+                          <table className={`erp-table${!filteredCustomerPayments.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '780px', borderCollapse: 'collapse', textAlign: 'left' }}>
                             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                               <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                                 <th className="erp-table-heading">RECEIPT #</th>
@@ -5510,12 +5513,11 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                             </thead>
                             <tbody>
                               {filteredCustomerPayments.length === 0 ? (
-                                <tr>
-                                  <td className="erp-table-cell" colSpan={7} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                                    <CreditCard size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                                    No payments recorded for {selectedHistoryCustomer?.name || 'this customer'}.
-                                  </td>
-                                </tr>
+                                <SalesTableEmptyState
+                                  colSpan={7}
+                                  title={customerPayments?.length ? 'No Payments Match Your Filters' : 'No Payment Receipts Found'}
+                                  description={customerPayments?.length ? 'Try adjusting your search query.' : `No payments recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                />
                               ) : (
                                 filteredCustomerPayments.map((pmt) => (
                                   <tr
@@ -5571,7 +5573,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                       <div className="erp-table-frame" style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', width: '100%', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                         <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-                          <table className="erp-table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
+                          <table className={`erp-table${!filteredCustomerCheques.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
                             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                               <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                                 <th className="erp-table-heading">CHEQUE #</th>
@@ -5585,12 +5587,11 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                             </thead>
                             <tbody>
                               {filteredCustomerCheques.length === 0 ? (
-                                <tr>
-                                  <td className="erp-table-cell" colSpan={7} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                                    <CreditCard size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                                    No cheques recorded for {selectedHistoryCustomer?.name || 'this customer'}.
-                                  </td>
-                                </tr>
+                                <SalesTableEmptyState
+                                  colSpan={7}
+                                  title={customerCheques?.length ? 'No Cheques Match Your Filters' : 'No Cheques Found'}
+                                  description={customerCheques?.length ? 'Try adjusting your search query.' : `No cheques recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                />
                               ) : (
                                 filteredCustomerCheques.map((chq) => {
                                   const st = (chq.status || '').toUpperCase();

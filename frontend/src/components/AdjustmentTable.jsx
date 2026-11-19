@@ -2,11 +2,12 @@ import React from 'react';
 import {Edit2, Printer, RotateCcw} from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import {adjustmentStatus, adjustmentQuantity, printStockAdjustment} from '../utils/stockAdjustmentPresentation';
+import SalesTableEmptyState from './SalesTableEmptyState';
 
-export default function AdjustmentTable({rows, loading = false, canEdit, onView, onEdit, onCancel}) {
+export default function AdjustmentTable({rows, loading = false, canEdit, onView, onEdit, onCancel, totalCount}) {
   return <div className="erp-table-frame" style={{flex:1,minHeight:0,display:'flex',flexDirection:'column'}}>
     <div className="erp-table-scroll" style={{overflowY:'auto',overflowX:'auto',flex:1,minHeight:0,width:'100%'}}>
-      <table className="erp-table adjustment-table" aria-label="Stock adjustments" style={{width:'100%',borderCollapse:'collapse',textAlign:'left'}}>
+      <table className={`erp-table adjustment-table${!loading && !rows.length ? ' sales-table-is-empty' : ''}`} aria-label="Stock adjustments" style={{width:'100%',borderCollapse:'collapse',textAlign:'left'}}>
         <thead><tr>{['Adjustment code','Type','Total products','Date','Status','Adjusted through','Reason','Actions'].map(label=><th key={label} className={`erp-table-heading${label==='Actions'?' erp-table-actions':''}`} style={{textAlign:label==='Actions'?'right':label==='Total products'?'center':'left',whiteSpace:label==='Reason'?'normal':'nowrap'}}>{label}</th>)}</tr></thead>
         <tbody>
           {loading ? (
@@ -16,11 +17,15 @@ export default function AdjustmentTable({rows, loading = false, canEdit, onView,
               </td>
             </tr>
           ) : !rows.length ? (
-            <tr>
-              <td className="erp-table-cell" colSpan={8} style={{textAlign:'center',padding:'32px',color:'#64748b'}}>
-                No adjustment records found matching selected filters.
-              </td>
-            </tr>
+            <SalesTableEmptyState
+              colSpan={8}
+              title={totalCount ? 'No Stock Adjustments Match Your Filters' : 'No Stock Adjustments Found'}
+              description={
+                totalCount
+                  ? 'Try a different search or clear the filters to see more adjustments.'
+                  : 'Click + New Adjustment to record a physical inventory stock adjustment.'
+              }
+            />
           ) : (
             rows.map(record=><tr key={record.id} onClick={()=>onView(record)} title="Click row to view complete adjustment details" style={{cursor:'pointer'}}>
               <td className="erp-table-cell" style={{whiteSpace:'nowrap'}}><span className="erp-table-code">{record.recordNo}</span></td>
