@@ -111,13 +111,13 @@ test('saved time stays distinct from generated time and both use Sri Lanka AM/PM
  midnight.happyDOM.abort();
 });
 
-test('held details use GRN controls, filter warehouse sheets, and open the office review page',async()=>{
+test('held details show saved packing only for reviewed and invoiced bills',async()=>{
  const window=new Window();Object.assign(globalThis,{window,document:window.document,localStorage:window.localStorage,IS_REACT_ACT_ENVIRONMENT:true});
  const {createRoot}=await import('react-dom/client');const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
  try{
   const apis=await server.ssrLoadModule('/src/api/apiClient.js');let retried=0,edited=null,printed=null;
-  const bill={id:91,recordVersion:4,heldNumber:'HLD-25',status:'SENT_TO_WAREHOUSE',customerName:'Customer',createdBy:'cashier',assignedStaff:'reviewer',canResume:false,netTotal:500,items:Array.from({length:25},(_,i)=>({id:i+1,warehouseId:i<10?1:i<15?2:3,warehouseName:`Warehouse ${i<10?1:i<15?2:3}`,productSku:`SKU-${i+1}`,productName:`Product ${i+1}`,quantity:2,unitPrice:10,totalPrice:20}))};
+  const bill={id:91,recordVersion:4,heldNumber:'HLD-25',packing:{boxes:2,bags:3,pBags:1,others:0},status:'SENT_TO_WAREHOUSE',customerName:'Customer',createdBy:'cashier',assignedStaff:'reviewer',canResume:false,netTotal:500,items:Array.from({length:25},(_,i)=>({id:i+1,warehouseId:i<10?1:i<15?2:3,warehouseName:`Warehouse ${i<10?1:i<15?2:3}`,productSku:`SKU-${i+1}`,productName:`Product ${i+1}`,quantity:2,unitPrice:10,totalPrice:20}))};
   apis.salesApi.getHeldPrintJobs=async()=>({data:[{id:1,warehouseId:2,status:'FAILED',errorMessage:'Printer offline'}]});
   apis.salesApi.getById=async()=>({data:bill});apis.salesApi.retryHeldPrint=async()=>{retried++;return {data:{}};};
   apis.salesApi.printHeld=async(id,warehouse)=>{printed={id,warehouse};return {data:[]};};
@@ -127,12 +127,19 @@ test('held details use GRN controls, filter warehouse sheets, and open the offic
   assert.ok(host.querySelector('.purchase-inspection-details-card'));assert.equal(host.querySelector('[aria-label="Responsible staff username"]'),null);assert.equal(host.querySelectorAll('tbody tr').length,25);
   window.open=()=>({document:{write:()=>{},close:()=>{}},focus:()=>{},print:()=>{}});
   assert.equal(host.querySelector('.onhold-print-status'),null,'Server-side office printer status removed');
-  await act(async()=>host.querySelector('[aria-label="Warehouse filter"]').click());
-  await act(async()=>document.querySelector('[role="option"][data-value="2"]').click());assert.equal(host.querySelectorAll('tbody tr').length,5);
-  await act(async()=>host.querySelector('[aria-label="Print warehouse sheets"]').click());assert.deepEqual(printed,{id:91,warehouse:'2'});
-  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent.includes('Warehouse Review')).click());assert.equal(edited.id,91);
+  assert.equal(host.querySelector('[aria-label="Warehouse filter"]'),null);
+  assert.match(host.querySelector('.purchase-inspection-details-card').textContent,/Warehouse 1, Warehouse 2, Warehouse 3/);
+  assert.ok(!host.querySelector('.purchase-inspection-details-card').textContent.includes('Packing'));
+  await act(async()=>host.querySelector('[aria-label="Print warehouse sheets"]').click());assert.deepEqual(printed,{id:91,warehouse:undefined});
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review It').click());assert.equal(edited.id,91);
   await act(async()=>root.render(React.createElement(Details,{...props,posOnly:true})));
   assert.ok(!host.textContent.includes('Warehouse Review'),'POS staff never receive the office edit action');
+  for(const status of ['STOCK_ADJUSTED','INVOICE_CREATED']){
+   apis.salesApi.getById=async()=>({data:{...bill,status}});
+   await act(async()=>root.render(React.createElement(Details,{...props,key:status,bill:{...bill,status}})));
+   assert.match(host.querySelector('.purchase-inspection-details-card').textContent,/Packing.*Box 2.*Bag 3.*P. Bag 1.*Others 0/);
+   assert.equal([...host.querySelectorAll('button')].some(b=>b.textContent.includes('Edit Warehouse Review')),status==='STOCK_ADJUSTED');
+  }
   await act(async()=>root.render(React.createElement(Details,{...props,key:'original',bill:{...bill,originalCopy:true}})));
   assert.ok(!host.textContent.includes('Warehouse Review'));assert.match(host.textContent,/Selling qty/);
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const name of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[name];}
@@ -150,17 +157,28 @@ test('Warehouse review removes products and changes quantities without physical 
   const {default:Editor}=await server.ssrLoadModule('/src/views/OnholdBillEditor.jsx');
   await act(async()=>root.render(React.createElement(Editor,{bill,user:{permissions:['SALES_EDIT','INVENTORY_ADJUST']},onBack:()=>{},onSaved:()=>{saved=true;}})));
   assert.equal(host.querySelector('[role="dialog"]'),null,'Editing must use a page');assert.match(host.textContent,/Warehouse Review/);assert.match(host.textContent,/HLD-EDIT/);
-  await act(async()=>host.querySelector('[aria-label="Remove SKU-1"]').click());assert.ok(host.querySelector('[aria-label="Restore SKU-1"]'));
+  assert.equal(host.querySelectorAll('tbody tr').length,25);
+  assert.equal(host.querySelector('[aria-label="Next review products"]'),null);
+  await act(async()=>host.querySelector('[aria-label="Remove SKU-1"]').click());
+  const reason=document.querySelector('[aria-label="Deletion reason"]');await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(reason,'Customer quantity correction');reason.dispatchEvent(new window.Event('input',{bubbles:true}));});
+  await act(async()=>document.querySelector('.purchase-remove-confirm').click());assert.ok(host.querySelector('[aria-label="Restore SKU-1"]'));
   const quantity=host.querySelector('[aria-label="Approved quantity SKU-2"]');await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(quantity,'1');quantity.dispatchEvent(new window.Event('input',{bubbles:true}));});
-  await act(async()=>host.querySelector('[aria-label="Review warehouse filter"]').click());await act(async()=>document.querySelector('[role="option"][data-value="2"]').click());assert.equal(host.querySelectorAll('tbody tr').length,5);
+  assert.equal(host.querySelector('[aria-label="Review warehouse filter"]'),null);
   assert.equal(host.querySelector('textarea'),null);
+  for(const input of host.querySelectorAll('.onhold-quantity-input'))await act(async()=>input.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
   await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent.includes('Save review')).click());
+  for(let warehouseIndex=1;warehouseIndex<=3;warehouseIndex++){
+   const input=document.querySelector(`[aria-label="Box count Warehouse ${warehouseIndex}"]`);
+   await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input,'1');input.dispatchEvent(new window.Event('input',{bubbles:true}));});
+   if(warehouseIndex<3)await act(async()=>document.querySelector('[aria-label="Next packing warehouse"]').click());
+  }
+  await act(async()=>document.querySelector('[role="dialog"] [type="submit"]').click());
   assert.ok(saved);assert.equal(submitted.items.length,25);assert.equal(submitted.expectedVersion,7);assert.equal(submitted.items[0].approvedQuantity,0);assert.equal(submitted.items[1].approvedQuantity,1);assert.ok(submitted.items.every(i=>!('physicalStock' in i)));
   assert.ok(!host.textContent.includes('Total physical stock'));
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const name of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[name];}
 });
 
- test('invoice lists individual merged bills with guarded cancel actions',async()=>{
+ test('invoice lists merged source bills without individual cancellation actions',async()=>{
  const window=new Window();Object.assign(globalThis,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true});
  const {createRoot}=await import('react-dom/client');const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
@@ -168,7 +186,7 @@ test('Warehouse review removes products and changes quantities without physical 
  const bills=[{id:1,number:'HLD-A',amount:20,status:'INVOICE_CREATED',recordVersion:6},{id:2,number:'HLD-B',amount:30,status:'INVOICE_CREATED',recordVersion:7}];
  const props={bills,user:{permissions:['SALES_EDIT']},onView:b=>{viewed=b.id;},onCancel:b=>{cancelled=b;}};
  await act(async()=>root.render(React.createElement(Sources,props)));assert.equal(host.querySelectorAll('tbody tr').length,2);
- await act(async()=>host.querySelector('[aria-label="Cancel HLD-A from invoice"]').click());assert.equal(cancelled.id,1);assert.equal(cancelled.heldNumber,'HLD-A');assert.equal(cancelled.recordVersion,6);
+ assert.equal(host.querySelector('[aria-label^="Cancel "]'),null);assert.equal(cancelled,null);
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='HLD-B').click());assert.equal(viewed,2);
  await act(async()=>root.render(React.createElement(Sources,{...props,user:{permissions:['SALES_VIEW']}})));assert.equal(host.querySelector('[aria-label^="Cancel "]'),null);
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const name of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[name];}

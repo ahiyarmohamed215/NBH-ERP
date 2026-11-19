@@ -8,6 +8,7 @@ import SearchBar from './SearchBar';
 import FilterSelect from './FilterSelect';
 import CustomerOutstandingTable from './CustomerOutstandingTable';
 import {customerOutstandingInvoices,outstandingPaymentStatus} from '../utils/customerOutstanding';
+import {customerAccountPosition} from '../utils/customerAccountPosition';
 import {salesApi} from '../api/apiClient';
 import {posMoney} from './PosRangeProgress';
 import {printCustomerStatementA4, printCustomerLedgerA4} from '../utils/customerPrintTemplates';
@@ -16,6 +17,7 @@ import './PosCustomerOutstandingModal.css';
 export default function PosCustomerOutstandingModal({isOpen, customer, rangeInfo, onClose}) {
   const dialogRef = useRef(null);
   const [invoices, setInvoices] = useState([]);
+  const [account,setAccount]=useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -45,11 +47,14 @@ export default function PosCustomerOutstandingModal({isOpen, customer, rangeInfo
     if (!isOpen || !customer?.id) return;
     let alive = true;
     const load = async () => {
-      setLoading(true); setError(''); setInvoices([]);
+      setLoading(true); setError(''); setInvoices([]);setAccount(null);
       try {
+        const accountRequest=salesApi.getCustomerAccount(customer.id).catch(()=>null);
         let response;
         try { response = await salesApi.getCustomerOutstanding(customer.id, true); }
         catch { response = await salesApi.search({customerId:customer.id, size:200}); }
+        const accountResponse=await accountRequest;
+        if(alive && accountResponse)setAccount(accountResponse.data?.data ?? accountResponse.data);
         const data = response.data?.data ?? response.data;
         const list = Array.isArray(data) ? data : data?.content || [];
         if (alive) setInvoices(customerOutstandingInvoices(list.map(invoice => {
@@ -73,7 +78,9 @@ export default function PosCustomerOutstandingModal({isOpen, customer, rangeInfo
       return !query || [invoice.invoiceNumber, invoice.invoiceDate, invoice.paymentType].some(value => String(value || '').toLowerCase().includes(query));
     });
   }, [invoices, outstanding, status, search]);
-  const due = Number(customer?.currentBalance ?? outstanding.reduce((sum, invoice) => sum+invoice.balanceAmount, 0));
+  const due = Number(account?.outstandingBalance ?? outstanding.reduce((sum, invoice) => sum+invoice.balanceAmount, 0));
+  const advance=Number(account?.advanceBalance ?? customer?.advanceBalance ?? 0);
+  const position=customerAccountPosition({outstandingBalance:due,advanceBalance:advance});
   const creditLimit = Number(customer?.creditLimit || 0);
 
   const toggleItems = async invoice => {
@@ -89,8 +96,8 @@ export default function PosCustomerOutstandingModal({isOpen, customer, rangeInfo
     finally { if (customerRef.current === requestCustomer) setLoadingItems(null); }
   };
   const print = () => {
-    try { printCustomerLedgerA4(customer,{invoices:displayed,payments:[]},{groupName:rangeInfo?.currentRangeName || 'Retail Customer'}); }
-    catch { printCustomerStatementA4(customer,{invoices:displayed}); }
+    try { printCustomerLedgerA4({...customer,currentBalance:due,advanceBalance:advance},{invoices:displayed,payments:[]},{groupName:rangeInfo?.currentRangeName || 'Retail Customer'}); }
+    catch { printCustomerStatementA4({...customer,currentBalance:due,advanceBalance:advance},{invoices:displayed}); }
   };
 
   if (!isOpen) return null;
@@ -112,7 +119,7 @@ export default function PosCustomerOutstandingModal({isOpen, customer, rangeInfo
         <div className="pos-out-customer-meta">{customer?.customerCode && <span>{customer.customerCode}</span>}{customer?.phone && <span><Phone size={12}/>{customer.phone}</span>}</div>
       </div>
       <dl className="pos-out-finances">
-        <div><dt>Outstanding Due</dt><dd className={due > 0 ? 'pos-out-due' : ''}>{posMoney(due)}</dd></div>
+        <div><dt>{position.isAdvance?'Advance Bal':'Outstanding Bal'}</dt><dd className={position.outstanding>0?'pos-out-due':''}>{posMoney(position.amount)}</dd></div>
         <div><dt>Credit Limit</dt><dd>{creditLimit>0?posMoney(creditLimit):'No limit'}</dd></div>
       </dl>
       <div className="purchase-inspection-detail-actions"><button type="button" className="btn btn-glass" onClick={print} disabled={loading || Boolean(error) || !displayed.length}><Printer size={14}/>Print Statement</button></div>

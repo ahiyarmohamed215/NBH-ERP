@@ -1,3 +1,4 @@
+import {customerAccountPosition} from './customerAccountPosition.js';
 /**
  * Enterprise Business-Standard A4 Print Engine for Customers & Customer Groups
  * Generates official corporate statements, group rosters, and ledgers matching
@@ -24,6 +25,9 @@ export function executeA4Print(htmlContent, documentTitle = 'Document') {
       printWindow.document.open();
       printWindow.document.write(htmlContent);
       printWindow.document.close();
+      if (documentTitle) {
+        try { printWindow.document.title = documentTitle; } catch (_) {}
+      }
       bindControls(printWindow);
 
       const triggerPrint = () => {
@@ -303,6 +307,7 @@ const getCorporateStyles = () => `
     width: 25%;
     padding: 0 4px;
   }
+  .account-position-metrics .metric-cell {width:50%;}
   .metric-cell:first-child { padding-left: 0; }
   .metric-cell:last-child { padding-right: 0; }
   .metric-box {
@@ -369,17 +374,21 @@ const getCorporateStyles = () => `
     background-color: #f8fafc;
   }
   .status-badge {
-    display: inline-block;
-    padding: 1px 6px;
-    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 4px;
     font-size: 8px;
     font-weight: 700;
     text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border: 1px solid transparent;
   }
-  .status-paid { background: #dcfce7; color: #15803d; }
-  .status-partial { background: #fef9c3; color: #854d0e; }
-  .status-due { background: #fee2e2; color: #b91c1c; }
-  .status-active { background: #e0f2fe; color: #0369a1; }
+  .status-paid, .status-badge-success { background: #dcfce7; color: #15803d; border-color: #bbf7d0; }
+  .status-partial, .status-badge-pending { background: #fef3c7; color: #a16207; border-color: #fde68a; }
+  .status-due, .status-badge-cancelled { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+  .status-active, .status-badge-service { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
 
   /* Aging Strip */
   .aging-bar {
@@ -474,13 +483,13 @@ const getCorporateStyles = () => `
 
   /* Audit Footer */
   .footer-audit {
-    margin-top: 12px;
+    margin-top: 14px;
     padding-top: 6px;
-    border-top: 1px solid #e2e8f0;
+    border-top: 2px solid #0284c7;
     display: flex;
     justify-content: space-between;
     font-size: 8px;
-    color: #94a3b8;
+    color: #64748b;
   }
 `;
 
@@ -515,7 +524,8 @@ export function printCustomerStatementA4(customer = {}, options = {}) {
     : '15 Jan 2024';
 
   const creditLimit = Number(customer.creditLimit !== undefined && customer.creditLimit !== null ? customer.creditLimit : 750000);
-  const currentBalance = Number(customer.currentBalance !== undefined && customer.currentBalance !== null ? customer.currentBalance : 184500);
+  const accountPosition=customerAccountPosition(customer);
+  const currentBalance=accountPosition.outstanding;
   const availableCredit = Math.max(0, creditLimit - currentBalance);
   const overdueAmount = Number(customer.overdueAmount || 0);
 
@@ -698,8 +708,8 @@ export function printCustomerStatementA4(customer = {}, options = {}) {
           </div>
         </div>
 
-        <!-- 4 KEY FINANCIAL METRICS -->
-        <div class="metrics-strip">
+        <!-- CUSTOMER ACCOUNT SUMMARY -->
+        <div class="metrics-strip account-position-metrics">
           <div class="metric-cell">
             <div class="metric-box">
               <span class="metric-lbl">Approved Credit Limit</span>
@@ -708,20 +718,8 @@ export function printCustomerStatementA4(customer = {}, options = {}) {
           </div>
           <div class="metric-cell">
             <div class="metric-box ${currentBalance > 0 ? 'alert' : 'primary'}">
-              <span class="metric-lbl">Current Outstanding</span>
-              <span class="metric-num" style="color: ${currentBalance > 0 ? '#b91c1c' : '#15803d'};">LKR ${currentBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-            </div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-box primary">
-              <span class="metric-lbl">Available Credit Facility</span>
-              <span class="metric-num" style="color: #15803d;">LKR ${availableCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-            </div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-box">
-              <span class="metric-lbl">Past Due / Overdue</span>
-              <span class="metric-num" style="color: ${overdueAmount > 0 ? '#b91c1c' : '#0f172a'};">LKR ${overdueAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+              <span class="metric-lbl">${accountPosition.label}</span>
+              <span class="metric-num" style="color: ${currentBalance > 0 ? '#b91c1c' : '#15803d'};">LKR ${accountPosition.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
             </div>
           </div>
         </div>

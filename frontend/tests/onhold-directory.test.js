@@ -18,15 +18,18 @@ test('onhold directory uses GRN filters, date ranges, row details and adjusted-o
    {...base,id:4,heldNumber:'COPY',status:'SENT_TO_WAREHOUSE',originalCopy:true,createdAt:date+'T10:00:00'},
    {...base,id:5,heldNumber:'COPY-INVOICED',status:'INVOICE_CREATED',originalCopy:true,createdAt:date+'T10:00:00'},
    {...base,id:6,heldNumber:'COPY-VOIDED',status:'INVOICE_CANCELLED',originalCopy:true,createdAt:date+'T10:00:00'}];
-  let viewed=null,printed=null,cancelled=null;
-  function Harness({archive=false}){const[status,setStatus]=useState('ALL'),[selected,setSelected]=useState([]),[view,setView]=useState('POS_ONHOLD');return React.createElement(Table,{bills,archive:archive && view==='POS_ONHOLD',history:archive,historyView:view,onHistoryViewChange:archive?setView:undefined,scope:'mine',query:'',status,onStatusChange:setStatus,onScopeChange:()=>{},onQueryChange:()=>{},user:{username:'cashier',permissions:['SALES_CREATE','SALES_EDIT']},onRefresh:()=>{},onView:b=>{viewed=b.id;},onPrint:b=>{printed=b.id;},onCancel:b=>{cancelled=b.id;},selected,onSelect:setSelected,onMerge:()=>{}});}
+  let viewed=null,printed=null,cancelled=null,edited=null;
+  function Harness({archive=false}){const[status,setStatus]=useState('ALL'),[selected,setSelected]=useState([]),[view,setView]=useState('POS_ONHOLD');return React.createElement(Table,{bills,archive:archive && view==='POS_ONHOLD',history:archive,historyView:view,onHistoryViewChange:archive?setView:undefined,scope:'mine',query:'',status,onStatusChange:setStatus,onScopeChange:()=>{},onQueryChange:()=>{},user:{username:'cashier',permissions:['SALES_CREATE','SALES_EDIT']},onRefresh:()=>{},onView:b=>{viewed=b.id;},onPrint:b=>{printed=b.id;},onCancel:b=>{cancelled=b.id;},onEdit:b=>{edited=b.id;},selected,onSelect:setSelected,onMerge:()=>{}});}
   await act(async()=>root.render(React.createElement(Harness)));
+  assert.deepEqual([...host.querySelectorAll('thead th')].map(th=>th.textContent.trim()),['Onhold bill number','Customer','Values','Products','Date','Status','Actions']);
+  assert.equal(host.querySelector('.onhold-directory-help'),null);
   assert.equal(host.querySelectorAll('tbody tr').length,2);assert.ok(!host.textContent.includes('WORKING'));assert.ok(!host.textContent.includes('COPY'));
   await act(async()=>host.querySelector('[aria-label="Onhold bill status"]').click());
   for(const value of ['SENT_TO_WAREHOUSE','STOCK_ADJUSTED'])assert.ok(document.querySelector(`[role="option"][data-value="${value}"]`));
   await act(async()=>document.querySelector('[role="option"][data-value="ALL"]').click());
+  assert.ok(host.querySelector('[aria-label="Adjust HLD-2"]'));await act(async()=>host.querySelector('[aria-label="Adjust HLD-2"]').click());assert.equal(edited,2);
   assert.equal(host.querySelector('[aria-label="Select HLD-2"]'),null);
-  assert.equal(host.querySelector('[aria-label^="View onhold bill"] button[title="View"]'),null);
+  assert.equal(host.querySelectorAll('[aria-label="View HLD-1"]').length,0);
   await act(async()=>host.querySelector('tbody tr').click());assert.equal(viewed,1);
   await act(async()=>host.querySelector('[aria-label="Print HLD-1"]').click());assert.equal(printed,1);
   assert.equal(host.querySelector('[aria-label="Cancel HLD-1"]'),null,'Cancel action icon must be removed from table row');
@@ -52,5 +55,37 @@ test('onhold directory uses GRN filters, date ranges, row details and adjusted-o
   await act(async()=>host.querySelector('[aria-label="Onhold bill status"]').click());
   await act(async()=>document.querySelector('[role="option"][data-value="BILLED"]').click());
   assert.ok(!host.querySelector('tbody').textContent.includes('COPY-VOIDED'));
+  const cancelledBill={...base,id:7,heldNumber:'HLD-CANCELLED',status:'CANCELLED',canResume:false};
+  await act(async()=>root.render(React.createElement(Table,{bills:[cancelledBill],scope:'mine',status:'ALL',query:'',user:{},onView:()=>{},onPrint:b=>{printed=b.id;}})));
+  const cancelledPrint=host.querySelector('[aria-label="Print HLD-CANCELLED"]');
+  assert.ok(cancelledPrint,'Cancelled onhold bills keep their Print action');
+  assert.equal(cancelledPrint.disabled,false);
+  await act(async()=>cancelledPrint.click());
+  assert.equal(printed,7);
+  const {salesApi}=await server.ssrLoadModule('/src/api/apiClient.js');
+  salesApi.previewHeldMerge=async ids=>{assert.deepEqual(ids,[2]);return {data:{returnCredits:[{id:10,number:'CR-10',available:30}],salesReturns:[{returnId:1,returnNumber:'SR-1',id:10,number:'CR-10',available:30},{returnId:2,returnNumber:'SR-2',available:0,unavailableReason:'No unused credit for another invoice'}]}};};
+  let mergeOptions;
+  function CreateHarness(){const [ids,setIds]=useState([2]);return React.createElement(Table,{key:'create',initialSelection:true,bills:[bills[1]],scope:'all',status:'ALL',query:'',user:{permissions:['SALES_EDIT']},selected:ids,onSelect:setIds,onMerge:options=>{mergeOptions=options;},onScopeChange:()=>{},onStatusChange:()=>{},onQueryChange:()=>{},onView:()=>{}});}
+  await act(async()=>root.render(React.createElement(CreateHarness)));
+  const section=host.querySelector('[aria-label="Selected Onhold Bills"]');
+  assert.ok(section.querySelector('.onhold-selected-packing'),'Packing counts appear below the selected bills table');
+  const returnBtn=host.querySelector('.onhold-add-return-btn');
+  assert.ok(returnBtn,'Sales Return button with + icon is present in the heading');
+  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Create Invoice').click());
+  assert.equal(mergeOptions?.selectedReturnCreditIds,undefined,'Clicking Create Invoice directly creates the invoice without popup when no returns are added');
+  await act(async()=>returnBtn.click());
+  assert.match(document.querySelector('[role="dialog"]').textContent,/SR-1/);
+  assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent,/SR-2/,'Only credit available status SRs are shown');
+  const addBtn = document.querySelector('[role="dialog"] .onhold-return-action-add');
+  assert.ok(addBtn, 'Add button in row must be present');
+  assert.match(addBtn.textContent, /Add to Invoice/);
+  await act(async()=>addBtn.click());
+  assert.match(document.querySelector('[role="dialog"] footer').textContent,/1 selected.*30.00/);
+  await act(async()=>[...document.querySelectorAll('[role="dialog"] button')].find(button=>button.textContent.includes('Apply & Close')).click());
+  assert.equal(document.querySelector('[role="dialog"]'),null,'Popup closes and preserves selected return');
+  assert.match(host.querySelector('.onhold-sales-return-badges').textContent,/1 Return.*Deduction.*30.00/);
+  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Create Invoice').click());
+  assert.deepEqual(mergeOptions.selectedReturnCreditIds,['10']);
+
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const name of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[name];}
 });

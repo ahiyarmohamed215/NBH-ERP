@@ -1,6 +1,7 @@
 .onhold-inspection-content{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:14px;}
 .onhold-inspection-content .purchase-inspection-table{flex:1;min-height:160px;}
 .onhold-inspection-content .erp-table{min-width:560px;table-layout:auto;}
+.onhold-inspection-content .erp-table tbody tr{height:1cm;}
 .onhold-inspection-content .purchase-inspection-table-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:2px;}
 .onhold-message{padding:8px 16px;margin:0;font-size:var(--erp-text-body);color:#475569;}
 .onhold-error{color:#b91c1c;}
@@ -16,6 +17,11 @@
 
 .purchase-inspection.onhold-inspection .purchase-inspection-details-card{background:#f8fafc;border-color:#e2e8f0;border-radius:8px;}
 .onhold-inspection .grn-inspection-symbol{background:#fff;border:1px solid #e2e8f0;}
+.purchase-inspection.onhold-inspection .purchase-inspection-detail-actions{max-width:none;flex-wrap:nowrap;white-space:nowrap;}
+.purchase-inspection.onhold-inspection .purchase-inspection-detail-actions .btn{flex-shrink:0;}
+@media(max-width:600px){
+ .purchase-inspection.onhold-inspection .purchase-inspection-detail-actions{max-width:100%;min-width:0;overflow-x:auto;justify-content:flex-start;}
+}
 
 .onhold-inspection-content .onhold-product{white-space:normal;overflow-wrap:anywhere;}
 .onhold-product-name,.onhold-product-code{display:block;font:inherit;}
@@ -24,3 +30,12 @@
 .purchase-inspection.onhold-inspection .purchase-inspection-table td.onhold-product{font-family:var(--font-sans);font-weight:400;color:var(--erp-text);}
 .purchase-inspection.onhold-inspection .onhold-product-name{color:var(--erp-text);font-weight:600;}
 .purchase-inspection.onhold-inspection .onhold-product-code{font-size:var(--erp-text-small);font-weight:400;}
+
+.purchase-inspection.onhold-inspection .purchase-inspection-details-card{min-height:0;}
+.purchase-inspection.onhold-inspection .purchase-inspection-details:has(.onhold-cancellation-reason) > .onhold-bill-remarks{grid-column:1;}
+.purchase-inspection.onhold-inspection .purchase-inspection-details > .onhold-cancellation-reason{grid-column:2 / -1;}
+.purchase-inspection.onhold-inspection .purchase-inspection-details > :is(.onhold-bill-remarks,.onhold-cancellation-reason) dd{max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;}
+.purchase-inspection.onhold-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details:has(.purchase-inspection-detail-single-line){grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 16px;}
+.purchase-inspection.onhold-inspection .purchase-inspection-details .purchase-inspection-detail-single-line{grid-column:span 2;min-width:0;}
+.purchase-inspection.onhold-inspection .purchase-inspection-detail-single-line dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:none;}
+@media(max-width:700px){.purchase-inspection.onhold-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details:has(.purchase-inspection-detail-single-line){grid-template-columns:repeat(2,minmax(0,1fr));}}

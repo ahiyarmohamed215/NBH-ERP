@@ -12,22 +12,22 @@ test('office editor permits increasing up to allocation and warehouse stock, and
  const bill={id:1,heldNumber:'HLD-1',recordVersion:1,status:'SENT_TO_WAREHOUSE',items:[{id:1,productId:1,warehouseId:1,productSku:'SKU',productName:'Product',quantity:2,unitPrice:10}]};
  await act(async()=>root.render(React.createElement(Editor,{bill,user:{permissions:['SALES_EDIT','INVENTORY_ADJUST']},onBack:()=>{},onSaved:()=>{}})));
  const saveButton=()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Save review');
- assert.equal(saveButton().disabled,false,'An unchanged review can be saved without remarks');
- assert.equal(host.querySelector('.onhold-editor-instructions'),null);
- await act(async()=>saveButton().click());assert.equal(saved.items[0].approvedQuantity,2);assert.equal('physicalStock' in saved.items[0],false);assert.equal(saved.remarks,'Reviewed with no changes.');
- const quantity=host.querySelector('[aria-label="Approved quantity SKU"]');assert.equal(quantity.type,'text');assert.equal(quantity.inputMode,'decimal');assert.equal(quantity.dataset.max,'4');
- const fill=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(input.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new window.Event('input',{bubbles:true}));});
- assert.equal(host.querySelector('textarea'),null,'Warehouse review remarks are removed');
- await fill(quantity,'5');const save=()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Save review');assert.ok(save().disabled);
- await fill(quantity,'4');assert.equal(save().disabled,false);
- assert.equal(host.querySelector('[aria-label="Physical stock SKU"]'),null);
- await act(async()=>save().click());assert.equal(saved.items[0].approvedQuantity,4);assert.equal('physicalStock' in saved.items[0],false);assert.equal(saved.remarks,'Warehouse review completed.');
- const box=host.querySelector('[aria-label="Box count 1"]');
- await fill(box,'');assert.ok(save().disabled,'Blank packing counts must not be submitted');
- await fill(box,'2');await fill(host.querySelector('[aria-label="Bag count 1"]'),'3');
- await fill(host.querySelector('[aria-label="P. Bag count 1"]'),'1');
- await act(async()=>save().click());assert.deepEqual(saved.warehousePacking,{'1':{boxes:2,bags:3,pBags:1,others:0}});
- await fill(quantity,'0');assert.ok(save().disabled,'A removed warehouse cannot retain packing counts');
+ const fill=async(input,value)=>act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new window.Event('input',{bubbles:true}));});
+ assert.equal(host.querySelector('[aria-label="Review warehouse filter"]'),null);assert.ok(host.querySelector('[aria-label="Close warehouse review"]'));
+ assert.match(host.querySelector('.onhold-review-identity').textContent,/HLD-1/);assert.equal(host.querySelector('[aria-label="Box count 1"]'),null);
+ const quantity=host.querySelector('[aria-label="Approved quantity SKU"]');assert.equal(quantity.dataset.max,'4');
+ await fill(quantity,'5');assert.ok(saveButton().disabled);await fill(quantity,'4');assert.equal(saveButton().disabled,true,'A valid product still needs review');
+ await fill(host.querySelector('[aria-label="Discount percentage SKU"]'),'10');await fill(host.querySelector('[aria-label="Discount amount SKU"]'),'2');
+ assert.match(host.querySelector('.onhold-editor-total').textContent,/34.00/);
+ await fill(host.querySelector('[aria-label="Discount percentage SKU"]'),'20');assert.ok(saveButton().disabled);await fill(host.querySelector('[aria-label="Discount percentage SKU"]'),'10');
+ await act(async()=>quantity.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));assert.equal(saveButton().disabled,false);
+ await act(async()=>saveButton().click());assert.equal(saved,undefined,'Packing must be confirmed before saving');
+ const modal=()=>document.querySelector('[role="dialog"]');const confirm=()=>modal().querySelector('[type="submit"]');
+ assert.ok(modal());await act(async()=>confirm().click());assert.match(modal().textContent,/Required/);assert.equal(saved,undefined);
+ await fill(modal().querySelector('[aria-label="Box count 1"]'),'2');
+ assert.equal(modal().querySelector('[aria-label="Bag count 1"]').value,'');
+ await act(async()=>confirm().click());assert.deepEqual(saved.warehousePacking,{'1':{boxes:2,bags:0,pBags:0,others:0}});
+ assert.equal(saved.items[0].approvedQuantity,4);assert.equal(saved.items[0].discountRate,10);assert.equal(saved.items[0].discountAmount,2);assert.equal('physicalStock' in saved.items[0],false);
 
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });

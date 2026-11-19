@@ -1,4 +1,4 @@
-import {packingFields} from './invoicePacking.js';
+import {packingFields,packingValue} from './invoicePacking.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;',
@@ -77,10 +77,11 @@ h1{font-size:24px;line-height:1.15;margin:0 0 3px;font-weight:700;letter-spacing
 .document-number{font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .doc-badge-row{margin-top:3px}
 .status-badge{display:inline-flex;align-items:center;gap:5px;font-size:9px;font-weight:700;padding:2px 7px;border-radius:4px;text-transform:uppercase;letter-spacing:.04em;border:1px solid transparent}
-.status-badge-pending{background:#fef3c7;color:#854d0e;border-color:#fde68a}
+.status-badge-pending{background:#fef3c7;color:#a16207;border-color:#fde68a}
 .status-badge-success{background:#dcfce7;color:#15803d;border-color:#bbf7d0}
 .status-badge-cancelled{background:#fff1f2;color:#be123c;border-color:#fecdd3}
-.status-badge-neutral{background:#f1f5f9;color:#475569;border-color:#e2e8f0}
+.status-badge-service{background:#dbeafe;color:#1d4ed8;border-color:#bfdbfe}
+.status-badge-neutral{background:#f1f5f9;color:#64748b;border-color:#e2e8f0}
 .status-dot{width:5px;height:5px;border-radius:50%;background:currentColor}
 .upper-grid{display:grid;grid-template-columns:minmax(0,1fr) calc(1in + 64px);gap:10px;margin-bottom:4px;align-items:stretch}
 .upper-left{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -205,7 +206,7 @@ td.blank{height:0.8cm;background:#fff;padding:0}
     <div class="packing-panel">
       <div class="packing-heading"><div class="packing-title">Packing counts</div><span class="packing-caption">Package quantities${totalPages > 1 && bill.warehousePacking?.[g.id] ? ' · Saved warehouse totals' : ''}</span></div>
       <div class="packing-form">
-        ${packingFields.map(([key,label])=>`<div class="packing-box"><span class="packing-label">${label}:</span><div class="packing-val">${bill.warehousePacking?.[g.id]?.[key]!=null?escape(bill.warehousePacking[g.id][key]):'&nbsp;'}</div></div>`).join('')}
+        ${packingFields.map(([key,label])=>`<div class="packing-box"><span class="packing-label">${label}:</span><div class="packing-val">${bill.warehousePacking?.[g.id]?.[key]!=null?escape(packingValue(bill.warehousePacking[g.id],key)):'&nbsp;'}</div></div>`).join('')}
       </div>
     </div>
   </div>

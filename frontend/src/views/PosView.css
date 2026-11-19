@@ -495,7 +495,8 @@
 /* Customer results use the same quiet blue accent as the POS controls. */
 .pos-customer-search-dropdown {
   position: absolute;
-  top: calc(100% + 8px);
+  /* Anchor below the 38px search field, before the selected-item metadata. */
+  top: calc(38px + 4px);
   left: 0;
   width: 100%;
   box-sizing: border-box;
@@ -513,13 +514,13 @@
 }
 
 .pos-customer-drop-row {
-  min-height: 64px;
+  min-height: 48px;
   box-sizing: border-box;
-  padding: 11px 12px;
+  padding: 6px 12px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
+  gap: 3px;
   cursor: pointer;
   border-radius: 7px;
   position: relative;
@@ -608,7 +609,7 @@
 .pos-drop-empty { padding: 20px 14px; text-align: center; color: #64748b; font-size: 0.84rem; overflow-wrap: anywhere; }
 
 @media (max-width: 480px) {
-  .pos-customer-drop-row { padding: 10px 8px; }
+  .pos-customer-drop-row { padding: 6px 8px; }
   .pos-drop-name-box { align-items: flex-start; flex-direction: column; gap: 1px; }
   .pos-drop-name { max-width: 100%; }
   .pos-drop-contacts { gap: 7px; }
@@ -800,7 +801,7 @@
 .pos-customer-search-field {display:flex;align-items:center;height:38px;}
 .pos-customer-search-field > input {line-height:normal;text-overflow:ellipsis;}
 .pos-customer-search-field > .customer-range-badge {display:inline-flex;align-items:center;justify-content:center;line-height:1;}
-.pos-route-selection {display:flex;flex-direction:column;position:relative;width:1.5in;flex:0 0 1.5in;min-width:1.5in;max-width:1.5in;}
+.pos-route-selection {display:flex;flex-direction:column;position:relative;width:2in;flex:0 0 2in;min-width:2in;max-width:2in;}
 .pos-route-search-dropdown {width:100% !important;min-width:250px !important;left:0 !important;box-sizing:border-box !important;border:1px solid #cbd5e1 !important;border-radius:8px !important;box-shadow:0 10px 25px -5px rgba(0,0,0,0.12),0 8px 10px -6px rgba(0,0,0,0.08) !important;z-index:600 !important;}
 .pos-route-area-badge {display:inline-flex;align-items:center;justify-content:center;font-size:0.68rem;padding:2px 6px;background:#e0f2fe;color:#0369a1;border-radius:4px;font-weight:600;flex-shrink:0;max-width:85px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2;}
 .pos-route-input-row {height:38px;}
@@ -835,3 +836,11 @@
 
 .pos-credit-block {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 18px;border-top:1px solid #fecaca;background:#fff7f7;color:#991b1b;font-size:var(--erp-text-body,.82rem);flex-shrink:0;}
 .pos-credit-block .erp-button {white-space:nowrap;padding:5px 9px;font-size:var(--erp-text-caption,.74rem);}
+
+.pos-finance-outstanding small{font-size:var(--erp-text-caption,11px);color:#475569;font-weight:400;line-height:1.4}
+
+.pos-route-search-dropdown .pos-drop-name-box{flex-direction:row;align-items:center;flex-wrap:nowrap;min-width:0}
+.pos-route-search-dropdown .pos-drop-code{flex-shrink:0;white-space:nowrap;margin-left:auto}
+.pos-route-search-dropdown .pos-route-area-badge{display:block;width:fit-content;max-width:calc(100% - 18px);box-sizing:border-box;margin-top:0;margin-left:18px;padding:0;text-align:left;font-size:.65rem;font-weight:400;line-height:13px;background:transparent;color:#64748b;border-radius:0}
+.pos-route-search-dropdown .pos-customer-drop-row{height:1cm;min-height:1cm;box-sizing:border-box;padding:3px 10px;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.pos-route-search-dropdown .pos-drop-row-top{width:100%;line-height:16px;min-height:16px}

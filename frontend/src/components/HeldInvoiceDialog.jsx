@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, X, Package, Check, Layers, AlertCircle, Sparkles } from 'lucide-react';
+import { X, Check, AlertCircle, Plus } from 'lucide-react';
+import '../views/InvoicePresentation.css';
+import InvoiceDetailsSummary from './InvoiceDetailsSummary';
 import './HeldInvoiceDialog.css';
 
 const fields = [
@@ -17,16 +19,26 @@ export default function HeldInvoiceDialog({
   onClose,
   onConfirm
 }) {
-  const [enteredPacking, setPacking] = useState({ boxes: '', bags: '', pBags: '', others: '' });
-  const automaticPacking=preview?.packing;
-  const packing=automaticPacking || enteredPacking;
+  const packing=preview?.packing || {boxes:0,bags:0,pBags:0,others:0};
+  const cashDiscount=String(preview?.cashDiscountPercent ?? (preview?.applyCashDiscount?5:0));
+  const cashRate=Number(cashDiscount || 0);
+  const cashValid=/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})?$/.test(cashDiscount) && Number.isFinite(cashRate) && cashRate>=0 && cashRate<=5;
+  const [selectedCredits,setSelectedCredits]=useState(()=>new Set((preview?.selectedReturnCreditIds || []).map(String)));
+  const [returnPickerOpen,setReturnPickerOpen]=useState(false);
+  const invoiceDiscount=preview?.invoiceDiscountPercent!=null?Math.round(Number(preview.cashDiscountBase || 0)*Number(preview.invoiceDiscountPercent))/100:Number(preview?.invoiceDiscount || 0);
+  const cashBase=Math.max(0,Math.round((Number(preview?.cashDiscountBase || 0)-invoiceDiscount)*100)/100);
+  const cashAmount=cashValid?Math.round(cashBase*cashRate)/100:0;
+  const saleTotal=(cashAmount>0 || invoiceDiscount>0)?Number((cashBase-cashAmount+(cashBase-cashAmount)*Number(preview?.taxRate || 0)/100).toFixed(2)):Number(preview?.totalAmount || 0);
+  let remainingCreditBalance=saleTotal;
+  const creditAllocations={};
+  for(const credit of preview?.returnCredits || [])if(selectedCredits.has(String(credit.id))) {
+    const amount=Number(Math.min(remainingCreditBalance,Number(credit.available || 0)).toFixed(2));
+    if(amount>0){creditAllocations[credit.id]=amount;remainingCreditBalance=Number((remainingCreditBalance-amount).toFixed(2));}
+  }
+  const appliedCredit=Number((saleTotal-remainingCreditBalance).toFixed(2));
   const dialog = useRef(null);
   const first = useRef(null);
-
-  // Validation strictly aligns with testing: each field must be non-negative integer <= 1,000,000
-  const valid = fields.every(
-    ([key]) => /^\d+$/.test(String(packing[key])) && Number(packing[key]) <= (automaticPacking?100000000:1000000)
-  );
+  const valid=fields.every(([key])=>Number.isInteger(Number(packing[key])) && Number(packing[key])>=0 && Number(packing[key])<=100000000);
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -56,20 +68,11 @@ export default function HeldInvoiceDialog({
     }
   };
 
-  const handleFillAllZero = () => {
-    setPacking({ boxes: '0', bags: '0', pBags: '0', others: '0' });
-  };
-
   const sourceBillsList = Array.isArray(preview?.sourceBills)
     ? preview.sourceBills
     : typeof preview?.sourceBills === 'string'
     ? preview.sourceBills.split(',').map((s) => s.trim()).filter(Boolean)
     : [];
-
-  const totalQuantity = (preview?.items || []).reduce(
-    (sum, item) => sum + (Number(item.quantity) || 0),
-    0
-  );
 
   return createPortal(
     <div className="modal-backdrop held-invoice-backdrop">
@@ -78,66 +81,44 @@ export default function HeldInvoiceDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="held-invoice-title"
-        className="held-invoice-dialog purchasing-no-shadows"
+        className="held-invoice-dialog invoice-details-popup purchasing-no-shadows"
         onKeyDown={keydown}
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid && !busy) {
+          if (valid && cashValid && !busy) {
             onConfirm(
-              Object.fromEntries(fields.map(([key]) => [key, Number(packing[key])]))
+              Object.fromEntries(fields.map(([key]) => [key, Number(packing[key])])),
+              {cashDiscount:cashRate>0,cashDiscountPercent:cashRate,discountAmount:invoiceDiscount,...(preview?.invoiceDiscountPercent!=null?{discountPercent:preview.invoiceDiscountPercent}:{}),returnCredits:creditAllocations}
             );
           }
         }}
       >
-        <header className="held-invoice-header">
-          <div className="held-invoice-heading">
-            <div className="held-invoice-icon-badge">
-              <FileText size={20} />
-            </div>
-            <div>
-              <div className="held-invoice-title-row">
-                <h2 id="held-invoice-title" className="erp-dialog-title">
-                  Create Commercial Invoice
-                </h2>
-                {sourceBillsList.length > 1 && (
-                  <span className="held-merge-badge">
-                    <Layers size={13} /> Merging {sourceBillsList.length} Bills
-                  </span>
-                )}
-              </div>
-              <p>Review consolidated items and packing dispatch quantities.</p>
-            </div>
+        <header className="held-invoice-header invoice-popup-letterhead"><div className="invoice-letterhead-top">
+          <div className="invoice-letterhead-brand">
+            <span className="invoice-letterhead-logo">NBH</span>
+            <div><strong>NBH ENTERPRISE</strong><span>Direct Import &amp; Distribution</span></div>
+          </div>
+          <div className="held-create-identity invoice-letterhead-identity">
+            <span className="invoice-popup-eyebrow">Sales Invoice · Preview</span>
+            <h2 id="held-invoice-title" className="erp-dialog-title">Create Commercial Invoice</h2>
+            <time>{preview?.date}</time>
           </div>
           <button
             type="button"
             className="purchase-inspection-close held-invoice-close"
             aria-label="Close create invoice"
+            ref={first}
             disabled={busy}
             onClick={onClose}
           >
             <X size={18} />
           </button>
-        </header>
+        </div></header>
 
         <div className="held-invoice-body">
-          {/* Metadata Cards */}
-          <div className="held-invoice-meta-grid">
-            <div className="held-meta-card">
-              <span className="held-meta-label">Billed Customer</span>
-              <strong className="held-meta-value">{preview?.customerName || 'Walk-in'}</strong>
-            </div>
-
-            <div className="held-meta-card">
-              <span className="held-meta-label">Invoice Date</span>
-              <strong className="held-meta-value">{preview?.date || new Date().toISOString().slice(0, 10)}</strong>
-            </div>
-
-            <div className="held-meta-card">
-              <span className="held-meta-label">Total Units</span>
-              <strong className="held-meta-value">{totalQuantity} units ({preview?.items?.length || 0} lines)</strong>
-            </div>
-          </div>
-
+          <InvoiceDetailsSummary invoice={{...preview,netTotal:saleTotal,balanceAmount:remainingCreditBalance,sourceHeldNumbers:[],invoiceNumber:'Preview'}}/>
+          <section className="held-onhold-section" aria-label="Onhold Bills">
+          <h3 className="held-section-title">Onhold Bills</h3>
           {/* Merged Onhold Bills Pill Row */}
           <div className="held-source-bills-section">
             <div className="held-source-bills-label">
@@ -209,85 +190,30 @@ export default function HeldInvoiceDialog({
             </div>
           </div>
 
-          {/* Packing Quantities Card */}
-          <section className="held-invoice-packing" aria-labelledby="held-packing-title">
-            <div className="held-packing-header">
-              <div className="held-packing-title-wrap">
-                <Package size={16} className="held-packing-icon" />
-                <h3 id="held-packing-title">Packing Quantities</h3>
-              </div>
-              {!automaticPacking && <button
-                type="button"
-                className="held-quick-zero-btn"
-                onClick={handleFillAllZero}
-                title="Fill all packing counts with 0"
-                disabled={busy}
-              >
-                <Sparkles size={13} /> Set All to 0
-              </button>}
+          </section>
+          <section className="held-invoice-return-credit" aria-label="Invoice discounts and return credit">
+            <div className="held-return-heading">
+              <div><h3>Sales Returns</h3><p>Select available returns for {preview?.customerName || 'this customer'}.</p></div>
+              <button type="button" className="erp-button held-add-returns" disabled={busy} aria-expanded={returnPickerOpen} aria-controls="held-return-picker" onClick={()=>setReturnPickerOpen(open=>!open)}><Plus size={15}/>Add Sales Returns</button>
             </div>
-            <p className="held-packing-instruction">
-              {automaticPacking?'Combined counts from the selected warehouse-reviewed bills.':<>Enter quantity for each packaging unit. Enter <strong>0</strong> for any unused type.</>}
-            </p>
-
-            <div className="held-invoice-packing-fields">
-              {fields.map(([key, label], index) => {
-                const val = packing[key];
-                const isFilled = /^\d+$/.test(val);
-                return (
-                  <label key={key} htmlFor={`packing-${key}`} className={`held-packing-field ${isFilled ? 'is-valid' : ''}`}>
-                    <span className="held-field-label">{label}</span>
-                    <input
-                      ref={index === 0 ? first : undefined}
-                      id={`packing-${key}`}
-                      className="erp-field held-packing-input"
-                      type="number"
-                      min="0"
-                      max={automaticPacking?100000000:1000000}
-                      step="1"
-                      inputMode="numeric"
-                      required
-                      disabled={busy}
-                      readOnly={Boolean(automaticPacking)}
-                      value={packing[key]}
-                      placeholder="0"
-                      onChange={(event) =>
-                        setPacking((previous) => ({
-                          ...previous,
-                          [key]: event.target.value
-                        }))
-                      }
-                    />
-                  </label>
-                );
-              })}
-            </div>
+            <p className="held-return-summary">{selectedCredits.size?`${selectedCredits.size} return credit(s) selected · LKR ${appliedCredit.toFixed(2)} applied`:'No sales returns added.'}</p>
+            {returnPickerOpen && <div id="held-return-picker" className="held-return-picker">
+              <h4>Available Return Credits</h4>
+            {(preview?.returnCredits || []).map(credit=><label key={credit.id}><input type="checkbox" aria-label={`Use return credit ${credit.number}`} disabled={busy} checked={selectedCredits.has(String(credit.id))} onChange={()=>setSelectedCredits(previous=>{const next=new Set(previous);if(next.has(String(credit.id)))next.delete(String(credit.id));else next.add(String(credit.id));return next;})}/><span><strong>{credit.number}</strong><small>Available LKR {Number(credit.available).toFixed(2)}</small></span><strong className="held-return-applied">Apply LKR {Number(creditAllocations[credit.id] || 0).toFixed(2)}</strong></label>)}
+              {!(preview?.returnCredits || []).length && <p>No available sales return credit for this customer.</p>}
+              <button type="button" className="erp-button" disabled={busy} onClick={()=>setReturnPickerOpen(false)}>Done</button>
+            </div>}
+          </section>
+          <section className="held-confirm-totals" aria-label="Invoice totals">
+            <div><span>Onhold Bill Total</span><strong>LKR {Number(preview?.totalAmount || 0).toFixed(2)}</strong></div>
+            {invoiceDiscount>0 && <div><span>Overall Discount</span><strong>− LKR {invoiceDiscount.toFixed(2)}</strong></div>}
+            {cashAmount>0 && <div><span>Cash Discount ({cashRate}%)</span><strong>− LKR {cashAmount.toFixed(2)}</strong></div>}
+            <div><span>Invoice Total</span><strong className="held-grand-total">LKR {saleTotal.toFixed(2)}</strong></div>
+            <div><span>Sales Returns Deducted</span><strong>− LKR {appliedCredit.toFixed(2)}</strong></div>
+            <div className="held-confirm-due"><span>Amount Due</span><strong>LKR {remainingCreditBalance.toFixed(2)}</strong></div>
           </section>
 
-          {/* Total & Delivery Summary Box */}
-          <div className="held-invoice-total-card">
-            <div className="held-total-left">
-              <span className="held-total-label">Invoice Grand Total</span>
-              <div className="held-total-status-badges">
-                <span className="held-status-pill pending-payment">
-                  <span className="held-status-dot" /> Payment Pending
-                </span>
-                <span className="held-status-pill pending-delivery">
-                  <span className="held-status-dot" /> Delivery Pending
-                </span>
-              </div>
-            </div>
-            <div className="held-total-right">
-              <span className="held-currency-tag">LKR</span>
-              <strong className="held-grand-total">
-                {Number(preview?.totalAmount || 0).toLocaleString('en-LK', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2
-                })}
-              </strong>
-            </div>
-          </div>
-
+          {!cashValid && <p className="held-invoice-error" role="alert">Cash discount must be between 0% and 5%, with at most two decimal places.</p>}
           {error && (
             <div className="held-invoice-error" role="alert">
               <AlertCircle size={16} />
@@ -308,7 +234,7 @@ export default function HeldInvoiceDialog({
           <button
             type="submit"
             className="erp-button erp-button-primary held-btn-submit"
-            disabled={busy || !valid}
+            disabled={busy || !valid || !cashValid}
           >
             {busy ? (
               'Creating…'

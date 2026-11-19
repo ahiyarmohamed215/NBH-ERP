@@ -1,5 +1,6 @@
+import {documentDateTime} from './documentDateTime.js';
 import {posRemarks, isCancelledBill} from './billRemarks.js';
-import {packingFields} from './invoicePacking.js';
+import {packingFields,packingTotals,packingValue} from './invoicePacking.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;',
@@ -13,6 +14,16 @@ export function heldBillHtml(bill) {
   const money = value => Number(value || 0).toFixed(2);
   const isCancelled = isCancelledBill(bill);
   const statusLabel = isCancelled ? 'CANCELLED' : (bill.status === 'STOCK_ADJUSTED' ? 'WAREHOUSE REVIEWED' : (bill.status === 'YET_TO_PRINT' ? 'SENT TO WAREHOUSE' : (bill.status || 'BILLED').replace(/_/g, ' ')));
+  const heldStatusTone = (status, cancelled) => {
+    if (cancelled) return 'cancelled';
+    const upper = String(status || '').toUpperCase().trim();
+    if (['BILLED', 'CREATED', 'ACTIVE', 'PAID', 'APPROVED', 'COMPLETED', 'CONVERTED'].includes(upper)) return 'success';
+    if (['POS_ONHOLD', 'YET_TO_PRINT', 'SENT_TO_WAREHOUSE', 'HELD', 'DRAFT', 'PENDING', 'PROCESSING'].includes(upper)) return 'pending';
+    if (['CANCELLED', 'CANCELED', 'VOIDED', 'REJECTED', 'EXPIRED'].includes(upper)) return 'cancelled';
+    if (['STOCK_ADJUSTED', 'IN_SERVICE', 'CREDIT_AVAILABLE'].includes(upper)) return 'service';
+    return 'neutral';
+  };
+  const statusTone = heldStatusTone(bill.status, isCancelled);
   const remarks = posRemarks(bill);
   const printDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) + ' · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -58,9 +69,13 @@ h1{font-size:21px;line-height:1.15;margin:0 0 4px;font-weight:900;color:#0284c7;
 .document-number-wrap{margin-bottom:3px}
 .document-number{display:inline-block;font-size:13px;font-weight:900;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;letter-spacing:.04em;color:#0369a1;background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:5px;padding:2px 10px;overflow-wrap:anywhere}
 .doc-badge-row{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:4px}
-.status-badge{display:inline-flex;align-items:center;gap:5px;font-size:8.5px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;padding:3px 10px;border-radius:9999px;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd}
-.status-badge-cancelled{background:#fee2e2;color:#dc2626;border-color:#fca5a5}
-.status-dot{width:5px;height:5px;border-radius:50%;background:currentColor;display:inline-block}
+.status-badge{display:inline-flex;align-items:center;gap:4.5px;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:4px;border:1px solid transparent;line-height:1.25}
+.status-badge-pending{background:#fef3c7;color:#a16207;border-color:#fde68a}
+.status-badge-success{background:#dcfce7;color:#15803d;border-color:#bbf7d0}
+.status-badge-cancelled{background:#fff1f2;color:#be123c;border-color:#fecdd3}
+.status-badge-service{background:#dbeafe;color:#1d4ed8;border-color:#bfdbfe}
+.status-badge-neutral{background:#f1f5f9;color:#64748b;border-color:#e2e8f0}
+.status-dot{width:4.5px;height:4.5px;border-radius:50%;background:currentColor;display:inline-block;flex-shrink:0}
 .doc-timestamp{font-size:8.5px;color:#64748b;font-weight:600}
 
 /* ── Metadata Grid ── */
@@ -111,13 +126,16 @@ table.items td.center-col{text-align:center;font-weight:800}
 .totals-table .net-row td{background:#f0f9ff;font-size:12px;font-weight:900;color:#0284c7;border-top:1.5px solid #0284c7;border-bottom:0}
 .totals-table .net-row td:last-child{color:#0284c7;font-size:14px}
 
-.signatures{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:18px;break-inside:avoid}
+.signatures{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:18px;margin-bottom:1.5cm;break-inside:avoid}
 .signatures div{border-top:2px solid #0284c7;padding-top:6px;font-size:8.5px;color:#475569}
 .sig-role{font-weight:800;color:#0f172a;margin-bottom:2px;text-transform:uppercase;letter-spacing:.04em}
 .sig-guide{font-size:7.5px;color:#94a3b8}
 
-.document-footer{margin-top:14px;border-top:1px solid #e2e8f0;padding-top:6px;font-size:8px;color:#64748b;display:flex;justify-content:space-between;gap:16px;break-inside:avoid;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-.document-footer span:last-child{text-align:right}
+.document-footer{margin-top:14px;border-top:2px solid #0284c7;padding-top:6px;font-size:8px;color:#64748b;display:flex;justify-content:space-between;align-items:flex-end;gap:14px;break-inside:avoid}
+.document-footer .footer-left strong{display:block;color:#475569;font-weight:700;margin-bottom:1px;font-size:8.5px}
+.document-footer .footer-center{text-align:center;color:#475569;font-size:8.5px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.document-footer .footer-right{text-align:right;color:#64748b;font-size:8px}
+.document-footer .footer-right strong{display:block;color:#0f172a;font-weight:700;font-size:8.5px}
 
 @media print{html,body{width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;overflow:visible}}
 @media screen{html{background:#e2e8f0}body{max-width:210mm;margin:20px auto;padding:32px 36px;background:#fff;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,0.08)}.document-footer{position:static;margin-top:16px}}
@@ -133,9 +151,9 @@ table.items td.center-col{text-align:center;font-weight:800}
   <div class="document-title">
     <h1>Held Bill ${escape(bill.heldNumber)}</h1>
     <div class="document-number-wrap"><span class="document-number">${escape(bill.heldNumber)}</span></div>
-    <div class="brand-sub">Customer Onhold Copy</div>
+    <div class="brand-sub">Direct Import &amp; Distribution · Customer Onhold Copy</div>
     <div class="doc-badge-row">
-      <span class="status-badge ${isCancelled ? 'status-badge-cancelled' : ''}"><span class="status-dot"></span>${escape(statusLabel)}</span>
+      <span class="status-badge status-badge-${statusTone}"><span class="status-dot"></span>${escape(statusLabel)}</span>
       <span class="doc-timestamp">${escape(printDate)}</span>
     </div>
   </div>
@@ -143,7 +161,7 @@ table.items td.center-col{text-align:center;font-weight:800}
 
 <div class="document-meta">
   <div class="meta-card"><span class="meta-label">Customer</span><div class="meta-value">${escape(bill.customerName)}</div></div>
-  <div class="meta-card"><span class="meta-label">Bill date</span><div class="meta-value">${escape((bill.createdAt || bill.invoiceDate)?.slice(0,10)) || '—'}</div></div>
+  <div class="meta-card"><span class="meta-label">Bill date</span><div class="meta-value">${escape(documentDateTime(bill.createdAt || bill.invoiceDate)) || '—'}</div></div>
   <div class="meta-card"><span class="meta-label">Staff</span><div class="meta-value">${escape([bill.createdByName || bill.createdBy,bill.createdByEmployeeCode].filter(Boolean).join(' · ')) || 'Sales Staff'}</div></div>
   <div class="meta-card"><span class="meta-label">Status</span><div class="meta-value">${escape(statusLabel)}</div></div>
 </div>
@@ -184,7 +202,7 @@ ${isCancelled && bill.cancellationReason ? `<div class="cancel-box"><strong>Canc
       <div class="panel-title">Package Counts</div>
       <div class="packing-grid">
         ${packingFields.map(([key, label]) => {
-          const val = bill.packing?.[key] ?? Object.values(bill.warehousePacking || {}).reduce((s, p) => s + Number(p?.[key] || 0), 0);
+          const val = packingValue(bill.packing || packingTotals(Object.values(bill.warehousePacking || {})),key);
           return `<div class="packing-cell"><span>${label}</span><div class="packing-value">${val != null && val !== '' ? escape(val) : '0'}</div></div>`;
         }).join('')}
       </div>
@@ -217,8 +235,18 @@ ${isCancelled && bill.cancellationReason ? `<div class="cancel-box"><strong>Canc
 </div>
 
 <footer class="document-footer">
-  <span>NBH Enterprise · Confidential Business Record</span>
-  <span>Held bill · System Generated</span>
+  <div class="footer-left">
+    <strong>NBH ENTERPRISE · Customer Onhold Copy</strong>
+    <span>Official Order Record · For inquiries: +94 77 123 4567</span>
+  </div>
+  <div class="footer-center">
+    <div class="page-label">Held Sales Order</div>
+    <span class="footer-sub-label">${escape(bill.heldNumber)}</span>
+  </div>
+  <div class="footer-right">
+    <strong>${escape(bill.heldNumber)}</strong>
+    <span>Generated ${escape(printDate)}</span>
+  </div>
 </footer>
 </body></html>`;
 }

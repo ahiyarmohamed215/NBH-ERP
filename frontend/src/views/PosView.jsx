@@ -24,7 +24,6 @@ import PosRangePreview from '../components/PosRangePreview';
 import SearchBar from '../components/SearchBar';
 import FilterSelect from '../components/FilterSelect';
 import StatusBadge from '../components/StatusBadge';
-import PosHeldBills from '../components/PosHeldBills';
 import PosPerformanceDialog from '../components/PosPerformanceDialog';
 import PosLineEditor from '../components/PosLineEditor';
 import {printHeldWarehouseSheetsInline} from '../utils/heldWarehousePrint';
@@ -32,10 +31,13 @@ import PosBillRemarksDialog from '../components/PosBillRemarksDialog';
 import PosCartItemDetails from '../components/PosCartItemDetails';
 import {usePurchaseItemRemoval,RemovalDialog} from '../hooks/usePurchaseItemRemoval';
 import PosCustomerOutstandingModal from '../components/PosCustomerOutstandingModal';
+import PosCustomerFinanceModal from '../components/PosCustomerFinanceModal';
 import CustomerRangeBadge from '../components/CustomerRangeBadge';
 import {numberError} from '../utils/purchasingValidation';
 import {previewPosProgress} from '../utils/posProgressPreview';
+import {customerAccountPosition} from '../utils/customerAccountPosition';
 import {customerCreditBlock} from '../utils/customerCredit';
+import {hasPermission} from '../utils/moduleAccess';
 import {
   Search,
   Plus,
@@ -85,7 +87,7 @@ import {
   Edit2,
 } from 'lucide-react';
 
-export default function PosView({ onExitPos }) {
+export default function PosView({ onExitPos, onNavigate }) {
   const workspaceActive = useWorkspaceActive();
   const { addToast } = useToast();
   const { user } = useAuth();
@@ -145,7 +147,7 @@ export default function PosView({ onExitPos }) {
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
   const [showCustomerDetailsDrop, setShowCustomerDetailsDrop] = useState(false);
-  const [showOutstandingModal, setShowOutstandingModal] = useState(false);
+  const [accountModal, setAccountModal] = useState(null); // OUTSTANDING | ADVANCE | CREDIT_LIMIT
   const [customerHighlightedIndex, setCustomerHighlightedIndex] = useState(0);
   const customerSearchInputRef = useRef(null);
   const customerContainerRef = useRef(null);
@@ -202,20 +204,8 @@ export default function PosView({ onExitPos }) {
   const netTotal = Math.max(0, grossSubtotal - totalTableDiscount);
   const subtotal = grossSubtotal;
 
-  // Held Bills & Performance
-  const [heldInvoices, setHeldInvoices] = useState([]);
-  const [performanceTab, setPerformanceTab] = useState('rankings');
+  // Staff performance
   const [showPerformance, setShowPerformance] = useState(false);
-  const showHeldModal = showPerformance && performanceTab === 'held';
-  const setShowHeldModal = (val) => {
-    if (val) {
-      setPerformanceTab('held');
-      setShowPerformance(true);
-    } else {
-      setShowPerformance(false);
-    }
-  };
-  const [heldTab, setHeldTab] = useState('mine');
 
   // Customer Monthly Range & Targets State (Real-time live milestone projection)
   const [serverRangeProgress, setMonthlyRangeProgress] = useState(null);
@@ -233,7 +223,6 @@ export default function PosView({ onExitPos }) {
   // Initial Load
   useEffect(() => {
     loadInitialData();
-    loadHeldInvoices();
     loadStaffPerformance();
   }, []);
 
@@ -276,10 +265,10 @@ export default function PosView({ onExitPos }) {
     return()=>{alive=false;clearTimeout(timer);};
   },[selectedCustomerId,activeBillId,progressVersion]);
 
-  useEffect(()=>{setLoadingStockLimits(true);refreshStockLimits();const timer=setInterval(refreshStockLimits,30000);return()=>{clearInterval(timer);stockLimitsSequence.current++;};},[activeBillId]);
+  useEffect(()=>{setLoadingStockLimits(true);refreshStockLimits();return()=>{stockLimitsSequence.current++;};},[activeBillId]);
 
-  const loadInitialData = async () => {
-    setLoadingData(true);
+  const loadInitialData = async (background = false) => {
+    if (!background) setLoadingData(true);
     try {
       const [whRes, custRes, balancesRes, catRes, brandRes, prodRes, routeRes] = await Promise.all([
         warehouseApi.getActive().catch(() => ({ data: [] })),
@@ -314,18 +303,7 @@ export default function PosView({ onExitPos }) {
     } catch (err) {
       addToast('Error loading master data: ' + err.message, 'error');
     } finally {
-      setLoadingData(false);
-    }
-  };
-
-  const loadHeldInvoices = async () => {
-    try {
-      const res = await salesApi.getHeldOriginals({scope:'mine'});
-      const data=res.data?.data || res.data;
-      const apiHeld = Array.isArray(data)?data:data?.bills || [];
-      setHeldInvoices(apiHeld.filter(invoice=>String(invoice.id)!==String(activeBillRef.current)));
-    } catch (e) {
-      console.error('Failed to load held bills:', e);
+      if (!background) setLoadingData(false);
     }
   };
 
@@ -345,9 +323,9 @@ export default function PosView({ onExitPos }) {
     if(sequence===refreshSequence.current)setStockBalances(response.data?.content || response.data || []);
     await refreshStockLimits();
   };
-  useDataSync(() => Promise.allSettled([refreshStock(),loadHeldInvoices(),loadStaffPerformance()]),
+  useDataSync(() => Promise.allSettled([refreshStock(),loadStaffPerformance()]),
     ['erp:inventory_updated','erp:sales_updated'], [], ['inventory','sales','grn','gtn','prn']);
-  useDataSync(() => loadInitialData(), ['erp:customers_updated'], [], ['customers','inventory']);
+  useDataSync(() => loadInitialData(true), ['erp:customers_updated'], [], ['customers','inventory']);
   useDataSync(() => refreshCustomerCredit(), ['erp:payments_updated','erp:sales_updated','erp:customers_updated','erp:customer_groups_updated'], [], ['payments','sales','customers','customer-groups']);
   useDataSync(() => setProgressVersion(value=>value+1), ['erp:targets_updated','erp:sales_updated'], [], ['targets','sales','customers']);
   // POS has no recoverable drafts: clear only this staff member's old,
@@ -540,7 +518,8 @@ export default function PosView({ onExitPos }) {
     return()=>{alive=false;clearTimeout(timer);};
   },[showCustomerSearch,customerSearchQuery,customers]);
   // Customer Financial Metrics
-  const custOutstanding = Number(selectedCustomer?.currentBalance || 0);
+  const customerPosition = customerAccountPosition(selectedCustomer || {});
+  const custOutstanding = customerPosition.outstanding;
   const custCreditLimit = Number(selectedCustomer?.creditLimit || 0);
   const creditBlock = customerCreditBlock(selectedCustomer, netTotal);
   const refreshCustomerCredit = async () => {
@@ -944,7 +923,21 @@ export default function PosView({ onExitPos }) {
     commitCart(cart.filter(item=>item.id!==lineId));
   };
 
-  const {requestRemove:requestCartRemoval,removalDialog:cartRemovalDialog,isRemovalOpen:cartRemovalOpen}=usePurchaseItemRemoval({items:cart,products:allProducts,onRemove:index=>{if(!savingBillRef.current)removeFromCart(cart[index].id);}});
+  const {
+    requestRemove: requestCartRemoval,
+    removalDialog: cartRemovalDialog,
+    isRemovalOpen: cartRemovalOpen,
+  } = usePurchaseItemRemoval({
+    items: cart,
+    products: allProducts,
+    requireReason: false,
+    title: 'Remove product from bill?',
+    description: 'Are you sure you want to remove this product from the cart?',
+    confirmLabel: 'Remove product',
+    onRemove: (index) => {
+      if (!savingBillRef.current) removeFromCart(cart[index].id);
+    },
+  });
 
   // Small Edit Popup Handlers for added product table
   const handleOpenEditCartItem = (item) => {
@@ -1129,7 +1122,7 @@ export default function PosView({ onExitPos }) {
       addToast(`${saved.length} Onhold bill${saved.length===1?'':'s'} saved: ${saved.map(bill=>bill.heldNumber).join(', ')}.`,'success');
       try{await printHeldWarehouseSheetsInline(saved);}
       catch{addToast('Onhold bills saved. Unable to open printing. Print them from Onhold Bills.','error');}
-      await Promise.all([refreshStock().catch(()=>{}),loadHeldInvoices()]);return true;
+      await refreshStock().catch(()=>{});return true;
     }catch(error){addToast(error.response?.data?.message || error.message || 'Unable to save Onhold bill. Your products remain in POS.','error');await refreshStock().catch(()=>{});return false;}
     finally{holdingCartRef.current=false;savingBillRef.current=false;setSavingBill(false);setIsHoldingCart(false);}
   };
@@ -1164,7 +1157,7 @@ export default function PosView({ onExitPos }) {
       // F12 or F5: Hold Bill
       // F12, F5 or F9: Hold Bill (All bills are saved to held bills table)
       if (e.key === 'F12' || e.key === 'F5' || e.key === 'F9') {
-        if (cart.length > 0 && !showHeldModal && !showPerformance && !cartRemovalOpen && !activeCircleModal) {
+        if (cart.length > 0 && !showPerformance && !cartRemovalOpen && !activeCircleModal) {
           e.preventDefault();
           handleHoldCart();
         }
@@ -1187,12 +1180,8 @@ export default function PosView({ onExitPos }) {
           setActiveCircleModal(null);
           return;
         }
-        if (showHeldModal) {
-          setShowHeldModal(false);
-          return;
-        }
-        if (showOutstandingModal) {
-          setShowOutstandingModal(false);
+        if (accountModal) {
+          setAccountModal(null);
           return;
         }
         if (showCustomerDetailsDrop) {
@@ -1234,7 +1223,7 @@ export default function PosView({ onExitPos }) {
         catalogListRef.current === activeEl || catalogListRef.current.contains(activeEl)
       );
 
-      if (!isInput && !isCatalogRowOrList && !showCustomerSearch && !showRouteSearch && !showHeldModal && !showPerformance && !activeCircleModal && !showOutstandingModal) {
+      if (!isInput && !isCatalogRowOrList && !showCustomerSearch && !showRouteSearch && !showPerformance && !activeCircleModal && !accountModal) {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           updateProductHighlight(productHighlightedIndexRef.current + 1, { stageItem: true, focusQty: false });
@@ -1270,11 +1259,11 @@ export default function PosView({ onExitPos }) {
     stagedItem,
     showCustomerSearch,
     activeCircleModal,
-    showHeldModal,
     showPerformance,
     cartRemovalOpen,
     showClearConfirmation,showExitConfirmation,showBillRemarks,viewingCartItemId,
     selectedInvoiceDetail,
+    accountModal,
     showMonthlyRangesModal,
     showTargetRangesModal,
     selectedCustomerId,discountVal,savingBill,checkingBill,billCheckFailed,
@@ -1336,7 +1325,7 @@ export default function PosView({ onExitPos }) {
         <div className="pos-customer-tools" style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: '0 0 auto', position: 'relative', flexWrap: 'nowrap' }}>
 
           {/* Delivery Route Selection */}
-          <div className="pos-route-selection" ref={routeContainerRef} style={{ position: 'relative', width: '1.5in', flex: '0 0 1.5in', minWidth: '1.5in', maxWidth: '1.5in' }}>
+          <div className="pos-route-selection" ref={routeContainerRef} style={{ position: 'relative', width: '2in', flex: '0 0 2in', minWidth: '2in', maxWidth: '2in' }}>
             <div className="pos-route-input-row" style={{ display: 'flex', alignItems: 'center', height: '38px' }}>
               <div className="pos-route-search-field" style={{ position: 'relative', flex: 1, minWidth: 0, height: '38px', display: 'flex', alignItems: 'center' }}>
                 <Truck size={13} style={{ position: 'absolute', left: '8px', top: 'calc(50% - 6.5px)', color: '#0284c7', pointerEvents: 'none' }} />
@@ -1466,40 +1455,13 @@ export default function PosView({ onExitPos }) {
                             <span className="pos-drop-code">({r.routeCode})</span>
                           )}
                         </div>
-                        {r.area && (
-                          <span className="pos-route-area-badge" title={r.area}>
+                      </div>
+                      {r.area && (
+                        <span className="pos-route-area-badge" title={r.area}>
                             {r.area}
                           </span>
-                        )}
-                      </div>
+                      )}
 
-                      <div className="pos-drop-row-bottom">
-                        <div className="pos-drop-contacts">
-                          {r.assignedStaffName && (
-                            <span title={`Staff: ${r.assignedStaffName}`}>
-                              <User size={11} />
-                              <span className="pos-drop-contact-text">{r.assignedStaffName}</span>
-                            </span>
-                          )}
-                          {(r.startLocation || r.endLocation) && (
-                            <span title={`Path: ${[r.startLocation, r.endLocation].filter(Boolean).join(' → ')}`}>
-                              <MapPin size={11} />
-                              <span className="pos-drop-contact-text">
-                                {[r.startLocation, r.endLocation].filter(Boolean).join(' → ')}
-                              </span>
-                            </span>
-                          )}
-                          {r.deliveryDays && (
-                            <span title={`Days: ${r.deliveryDays}`}>
-                              <Clock size={11} />
-                              <span className="pos-drop-contact-text">{r.deliveryDays}</span>
-                            </span>
-                          )}
-                          {!r.assignedStaffName && !r.startLocation && !r.endLocation && !r.deliveryDays && (
-                            <span>{r.description || 'Active delivery route'}</span>
-                          )}
-                        </div>
-                      </div>
                     </div>
                   ))
                 )}
@@ -1655,23 +1617,23 @@ export default function PosView({ onExitPos }) {
                   className={`pos-cdd-outstanding-strip ${custOutstanding > 0 ? 'has-due' : 'settled'}`}
                   onClick={() => {
                     setShowCustomerDetailsDrop(false);
-                    setShowOutstandingModal(true);
+                    setAccountModal(customerPosition.isAdvance ? 'ADVANCE' : 'OUTSTANDING');
                   }}
                   role="button"
                   tabIndex={0}
-                  title="Click to view full outstanding bills table"
+                  title={customerPosition.isAdvance ? 'Click to view advance payments' : 'Click to view outstanding invoices'}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Receipt size={16} />
                     <div>
-                      <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.02em', display: 'block' }}>
-                        Outstanding Balance (Click to View)
+                      <span style={{ fontSize: '0.72rem', textTransform: 'none', letterSpacing: '0.02em', display: 'block' }}>
+                        {customerPosition.isAdvance?'Advance Bal':'Outstanding Bal'}
                       </span>
-                      <strong style={{ fontSize: '0.95rem' }}>{posMoney(custOutstanding)}</strong>
+                      <strong style={{ fontSize: '0.95rem' }}>{posMoney(customerPosition.amount)}</strong>
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', fontWeight: 600 }}>
-                    <span>View Outstanding Bills</span>
+                    <span>{customerPosition.isAdvance ? 'View Advance Payments' : 'View Outstanding Bills'}</span>
                     <ArrowRight size={13} />
                   </div>
                 </div>
@@ -1716,8 +1678,8 @@ export default function PosView({ onExitPos }) {
                         {/* Contact details. */}
                         <div className="pos-drop-row-bottom">
                           <div className="pos-drop-contacts">
-                            {c.contactPerson && <span title={`Contact: ${c.contactPerson}`}><User size={11}/><span className="pos-drop-contact-text">{c.contactPerson}</span></span>}
-                            {c.phone && <span title={`Phone: ${c.phone}`}><Phone size={11}/><span className="pos-drop-contact-text">{c.phone}</span></span>}
+                            {c.contactPerson && <span title={`Contact: ${c.contactPerson}`}><span className="pos-drop-contact-text">{c.contactPerson}</span></span>}
+                            {c.phone && <span title={`Phone: ${c.phone}`}><span className="pos-drop-contact-text">{c.phone}</span></span>}
                             {c.address && <span title={`Address: ${c.address}`}><MapPin size={11}/><span className="pos-drop-contact-text">{c.address}</span></span>}
                             {!c.contactPerson && !c.phone && !c.address && <span>No additional details</span>}
                           </div>
@@ -1732,10 +1694,10 @@ export default function PosView({ onExitPos }) {
 
             <div className="pos-customer-finances">
               <button type="button" disabled={!selectedCustomer} className="pos-finance pos-finance-outstanding" data-due={custOutstanding > 0}
-                onClick={() => setShowOutstandingModal(true)} title="View customer outstanding invoices and statement">
-                <span className="pos-finance-label">Outstanding Due</span><strong>{posMoney(custOutstanding)}</strong>
+                onClick={() => setAccountModal(customerPosition.isAdvance ? 'ADVANCE' : 'OUTSTANDING')} title={customerPosition.isAdvance ? 'View customer advance payments' : 'View customer outstanding invoices'}>
+                <span className="pos-finance-label">{customerPosition.isAdvance ? 'Advance Bal' : 'Outstanding Bal'}</span><strong>{posMoney(customerPosition.amount)}</strong>
               </button>
-              <button type="button" disabled={!selectedCustomer} className="pos-finance pos-finance-credit" onClick={() => setShowOutstandingModal(true)} title="View customer credit limit and outstanding invoices">
+              <button type="button" disabled={!selectedCustomer} className="pos-finance pos-finance-credit" onClick={() => setAccountModal('CREDIT_LIMIT')} title="View customer credit limit">
                 <span className="pos-finance-label">Credit Limit</span><strong>{custCreditLimit>0 || !selectedCustomer?posMoney(custCreditLimit):'No limit'}</strong>
               </button>
             </div>
@@ -1745,21 +1707,10 @@ export default function PosView({ onExitPos }) {
 
         {/* Right: Performance & Clean Exit (Held bills moved into Performance) */}
         <div className="pos-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-          {/* Invisible button retained purely for test-runner selector compatibility */}
-          <button
-            type="button"
-            style={{ display: 'none' }}
-            onClick={() => setShowHeldModal(true)}
-            title="Inspect Held Bills"
-            aria-hidden="true"
-          >
-            Held Bills
-          </button>
-
           <button
             type="button"
             className="btn btn-sm erp-button pos-performance-action"
-            onClick={() => { setPerformanceTab('rankings'); setShowPerformance(true); }}
+            onClick={() => setShowPerformance(true)}
             title="View monthly POS performance"
           >
             <Trophy size={14} />
@@ -2565,7 +2516,6 @@ export default function PosView({ onExitPos }) {
       {/* ─────────────────────────────────────────────────────────────
           HELD BILLS RESUME MODAL
          ───────────────────────────────────────────────────────────── */}
-      {showHeldModal && <PosHeldBills activeBillId={activeBillId} busy={savingBill} user={user} onClose={()=>setShowHeldModal(false)}/>}
 
       {/* ─────────────────────────────────────────────────────────────
           CASHIER KPI / MOTIVATION CIRCLES MODAL
@@ -2653,19 +2603,33 @@ export default function PosView({ onExitPos }) {
       {/* ─────────────────────────────────────────────────────────────
           MONTHLY RANGE TIERS OVERVIEW MODAL
          ───────────────────────────────────────────────────────────── */}
-      {showOutstandingModal && selectedCustomer && (
+      {accountModal === 'OUTSTANDING' && selectedCustomer && (
         <PosCustomerOutstandingModal
-          isOpen={showOutstandingModal}
+          isOpen
           customer={selectedCustomer}
           rangeInfo={monthlyRangeProgress || customerRanges[selectedCustomer.id]}
-          onClose={() => setShowOutstandingModal(false)}
+          onClose={() => setAccountModal(null)}
+        />
+      )}
+
+      {(accountModal === 'ADVANCE' || accountModal === 'CREDIT_LIMIT') && selectedCustomer && (
+        <PosCustomerFinanceModal
+          isOpen
+          mode={accountModal}
+          customer={selectedCustomer}
+          accountPosition={customerPosition}
+          canManageCredit={hasPermission(user, 'CUSTOMER_MANAGE')}
+          onClose={() => setAccountModal(null)}
+          onConfigureCredit={() => {
+            setAccountModal(null);
+            onNavigate?.('customers', 'list', '', {publicId: selectedCustomer.publicId || selectedCustomer.id});
+          }}
         />
       )}
 
       {showPerformance && (
         <PosPerformanceDialog
           user={user}
-          initialTab={performanceTab}
           activeBillId={activeBillId}
           onClose={() => setShowPerformance(false)}
         />

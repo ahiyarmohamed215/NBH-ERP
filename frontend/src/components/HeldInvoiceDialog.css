@@ -496,3 +496,59 @@
     padding: 14px 16px;
   }
 }
+
+.held-invoice-return-credit{padding:14px 16px;margin-top:14px;border:1px solid #dbeafe;border-radius:8px;background:#f5f9ff;display:flex;flex-direction:column;gap:10px}
+.held-invoice-return-credit label{display:flex;align-items:center;gap:8px;font-size:var(--erp-text-small);color:#334155}
+.held-invoice-return-credit input[type="checkbox"]{width:16px;height:16px;accent-color:#0284c7;flex-shrink:0}
+.held-invoice-return-credit dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:4px 0 0;padding-top:12px;border-top:1px solid #dbeafe}
+.held-invoice-return-credit dt{font-size:var(--erp-text-caption);color:#64748b}.held-invoice-return-credit dd{margin:6px 0 0;font-size:var(--erp-text-body);font-weight:600;color:#334155}
+@media(max-width:600px){.held-invoice-return-credit dl{grid-template-columns:1fr}}
+
+.held-invoice-return-credit .held-cash-percent{width:85px;min-width:0;padding:0 10px;border:1px solid var(--erp-field-border);background:#fff;color:var(--erp-text);text-align:right;box-sizing:border-box;}
+
+/* Match the invoice detail document and letterhead. */
+.held-invoice-dialog{width:min(calc(780px + 3in),96vw);border-radius:12px;animation:none}
+.held-invoice-header{background:#fff;padding:16px 24px 14px}
+.held-create-identity{margin-left:auto;text-align:right}
+.held-create-identity h2{margin:4px 0;font-size:18px}
+.held-create-identity p{margin:0;color:#64748b;font-size:12px}
+.held-invoice-body{background:#fff;gap:18px}
+.held-meta-card{background:#fff;border:0;border-radius:0;border-left:3px solid #e2e8f0}
+.held-source-bills-section{background:#f8fafc;border-color:#e2e8f0;border-radius:6px}
+.held-source-bills-label,.held-bill-chip{color:#475569}
+.held-bill-chip{border-color:#cbd5e1}
+.held-invoice-packing{border-radius:6px;padding:14px 16px}
+.held-invoice-total-card{background:#f8fafc;border-color:#e2e8f0;border-radius:6px}
+.held-invoice-return-credit{margin:0;background:#fff;border-color:#e2e8f0;border-radius:6px;gap:14px}
+.held-return-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.held-return-heading h3{margin:0;font-size:14px;color:#0f172a}
+.held-return-heading p,.held-return-summary{margin:4px 0 0;color:#64748b;font-size:12px}
+.held-add-returns{border:1px solid #bae6fd;background:#f0f9ff;color:#0369a1;white-space:nowrap}
+.held-return-picker{border:1px solid #e2e8f0;border-radius:6px;padding:12px;max-height:300px;overflow:auto;background:#f8fafc}
+.held-return-picker h4{margin:0 0 10px;font-size:12px;color:#475569}
+.held-return-picker label{padding:10px;background:#fff;border-bottom:1px solid #e2e8f0}
+.held-return-picker label>span{display:flex;flex-direction:column;gap:4px}
+.held-return-picker small{color:#64748b}
+.held-return-applied{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.held-return-picker>.erp-button{margin-top:12px;float:right}
+.held-invoice-return-credit dl>div:last-child{background:#eff6ff;border-radius:6px;padding:10px}
+.held-invoice-return-credit dl>div:last-child dd{color:#0369a1;font-weight:700}
+@media(max-width:680px){.held-invoice-header{flex-wrap:wrap}.held-create-identity{order:3;flex-basis:100%;text-align:left}.held-return-heading{align-items:flex-start;flex-direction:column}.held-return-applied{white-space:nowrap}}
+
+.held-invoice-dialog .held-invoice-header{display:block;flex-shrink:0}
+.held-invoice-dialog .held-invoice-body{padding:0 24px 24px}
+.held-invoice-dialog .invoice-header-summary{margin:0}
+.held-section-title{margin:0 0 12px;font-size:14px;font-weight:700;color:#0f172a}
+.held-onhold-section{border:1px solid #e2e8f0;border-radius:8px;padding:16px}
+.held-onhold-section .held-source-bills-section{margin-bottom:16px}
+.held-invoice-dialog .held-invoice-items{max-height:280px}
+.held-invoice-dialog .held-add-returns{background:#dc2626;border:1px solid #b91c1c;color:#fff;min-height:40px;box-shadow:0 2px 4px #991b1b20!important}
+.held-invoice-dialog .held-add-returns:hover:not(:disabled){background:#b91c1c;border-color:#991b1b}
+.held-invoice-dialog .held-add-returns:focus-visible{outline:2px solid #f87171;outline-offset:3px}
+.held-confirm-totals{width:min(100%,420px);align-self:flex-end;display:flex;flex-direction:column;gap:12px;padding-top:8px}
+.held-confirm-totals>div{display:flex;justify-content:space-between;gap:24px;font-size:13px;color:#475569}
+.held-confirm-totals strong{font-variant-numeric:tabular-nums;color:#0f172a;white-space:nowrap}
+.held-confirm-totals .held-grand-total{font-size:15px;font-weight:700}
+.held-confirm-totals .held-confirm-due{border-top:2px solid #0284c7;background:#f0f9ff;padding:14px 12px;font-size:16px;font-weight:700;border-radius:0 0 6px 6px}
+.held-confirm-due strong{color:#0369a1}
+@media(max-width:680px){.held-invoice-header .invoice-letterhead-top{flex-wrap:wrap}.held-invoice-header .held-create-identity{order:3}.held-invoice-header .held-invoice-close{margin-left:auto}.held-invoice-dialog .held-invoice-body{padding:0 16px 16px}.held-onhold-section{padding:12px}}

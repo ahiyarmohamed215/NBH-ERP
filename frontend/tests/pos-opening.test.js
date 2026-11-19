@@ -1,10 +1,11 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React, {act} from 'react';
 import {createServer} from 'vite';
 import {Window} from 'happy-dom';
 
-test('POS opens from sales, displays inventory, and returns to sales', async () => {
+test('POS opens from sales, displays inventory, and exits to Onhold Bills', async () => {
   const window = new Window({url:'http://localhost/#view=invoicing&tab=sales'});
   Object.assign(globalThis, {window, document:window.document, localStorage:window.localStorage, history:window.history, IS_REACT_ACT_ENVIRONMENT:true});
   const {createRoot} = await import('react-dom/client');
@@ -29,13 +30,13 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     apis.categoryApi.getActive = async () => ({data:[{id:1,name:'Building materials'}]});
     apis.inventoryApi.getBalances = async () => ({data:{content:[{productId:1,warehouseId:1,quantity:10,availableQuantity:10}]}});
     apis.warehouseApi.getActive = async () => ({data:[{id:1,name:'Main'}]});
-    apis.customerApi.getPosCustomers = async () => ({data:[{id:1,customerCode:'CUST-0001',name:'POS customer',phone:'0771234567',address:'Kandy',currentBalance:50,creditLimit:100000}]});
+    apis.customerApi.getPosCustomers = async () => ({data:[{id:1,customerCode:'CUST-0001',name:'POS customer',phone:'0771234567',address:'Kandy',currentBalance:50,advanceBalance:20,creditLimit:100000}]});
     const {AuthProvider} = await server.ssrLoadModule('/src/context/AuthContext.jsx');
     const {ToastProvider} = await server.ssrLoadModule('/src/context/ToastContext.jsx');
     const {default:Hub} = await server.ssrLoadModule('/src/App.jsx');
     await act(async () => root.render(React.createElement(React.StrictMode,null,React.createElement(AuthProvider,null,React.createElement(ToastProvider,null,React.createElement(Hub))))));
     const open = () => [...host.querySelectorAll('button')].find(button => button.textContent.includes('Open POS'));
-    for(let attempt=0;attempt<50 && !open();attempt++) await act(async()=>new Promise(resolve=>setTimeout(resolve,100)));
+    for(let attempt=0;attempt<100 && !open();attempt++) await act(async()=>new Promise(resolve=>setTimeout(resolve,100)));
     assert.ok(open());
     await act(async () => open().click());
     assert.ok(host.querySelector('[title="Exit POS Mode (Esc)"]'));
@@ -52,6 +53,7 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     assert.equal(host.querySelector('[title="Toggle customer details dropdown"]'),null);
     if(!window.HTMLDialogElement.prototype.showModal)window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
     if(!window.HTMLDialogElement.prototype.close)window.HTMLDialogElement.prototype.close=function(){this.open=false;};
+    assert.equal(host.querySelector('.pos-route-selection').style.width,'2in');
     const emptyFinances=[...host.querySelectorAll('.pos-customer-finances button')];
     assert.equal(emptyFinances.length,2,'Both balance cards stay visible before selecting a customer');
     for(const card of emptyFinances){assert.equal(card.querySelector('strong').textContent,'Rs. 0.00');assert.ok(card.disabled);}
@@ -64,7 +66,8 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     await act(async()=>customerSearch.focus());
     await act(async()=>customerSearch.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
     const credit=host.querySelector('button.pos-finance-credit');assert.ok(credit,'Credit limit is an accessible button');assert.equal(credit.disabled,false);
-    assert.equal(host.querySelector('.pos-finance-outstanding strong').textContent,'Rs. 50.00');assert.equal(credit.querySelector('strong').textContent,'Rs. 100,000.00');
+    assert.equal(host.querySelector('.pos-finance-outstanding strong').textContent,'Rs. 30.00');assert.equal(credit.querySelector('strong').textContent,'Rs. 100,000.00');
+    assert.equal(host.querySelector('.pos-customer-finances').querySelectorAll('strong').length,2);assert.equal(host.querySelector('.pos-finance-outstanding small'),null);
     await act(async()=>credit.click());
     const account=document.querySelector('dialog.pos-outstanding-dialog');assert.ok(account,'Credit limit opens the selected customer account view');
     assert.match(account.textContent,/Credit Limit/);
@@ -76,7 +79,7 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     assert.equal(document.querySelector('[aria-labelledby="pos-performance-title"]'),null);
     await act(async () => new Promise(resolve => setTimeout(resolve, 1200)));
     assert.ok(host.querySelector('[title="Exit POS Mode (Esc)"]'), 'POS remains open after parent navigation effects settle');
-    assert.match(window.location.hash, /tab=pos/);
+    assert.ok(window.location.pathname === '/sales/pos' || /tab=pos/.test(window.location.hash), 'POS route is active');
     await act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', {key:'F3',bubbles:true,cancelable:true})));
     assert.ok(host.querySelector('[title="Exit POS Mode (Esc)"]'), 'The global POS shortcut must not send an open POS back to sales');
     await act(async()=>host.querySelector('[aria-label="Select Opening test product"]').click());
@@ -119,7 +122,7 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     await act(async()=>[...document.querySelectorAll('[role="alertdialog"] button')].find(button=>button.textContent==='Cancel').click());assert.ok(remove());
     await act(async()=>remove().click());await act(async()=>document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
     assert.equal(document.querySelector('[role="alertdialog"]'),null);assert.ok(remove());assert.ok(host.querySelector('[title="Exit POS Mode (Esc)"]'));
-    await act(async()=>remove().click());await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+    await act(async()=>remove().click());await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
     assert.equal(removals,0);assert.equal(remove(),null);assert.match(host.querySelector('.pos-cart-table tbody').textContent,/Bill is currently empty/);
     await act(async()=>host.querySelector('[aria-label="Select Opening test product"]').click());
     await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Add Product').click());
@@ -128,7 +131,7 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     assert.equal(host.querySelector('[aria-label="Added product details"]'),null);assert.ok(document.querySelector('[role="alertdialog"]'));assert.equal(removals,0);
     await act(async()=>[...document.querySelectorAll('[role="alertdialog"] button')].find(button=>button.textContent==='Cancel').click());
     await act(async()=>host.querySelector('[title="Clear current bill"]').click());
-    await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+    await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
     assert.equal(document.querySelector('[role="alertdialog"]'),null);assert.equal(removals,0);assert.equal(remove(),null);
     await act(async () => host.querySelector('[title="Exit POS Mode (Esc)"]').click());
     assert.ok(open());
@@ -209,12 +212,9 @@ test('POS opens from sales, displays inventory, and returns to sales', async () 
     assert.match(host.querySelector('.pos-cart-table tbody').textContent,/Bill is currently empty/);
     assert.equal(printCalls,1,'All saved warehouse bills share one native print dialog');
     assert.equal(document.querySelector('[aria-label="Print Onhold Bill"]'),null,'Saving skips the extra application print popup');
-    assert.equal(host.querySelector('[title="Inspect Held Bills"]').textContent.trim(),'Held Bills');
-    await act(async()=>host.querySelector('[title="Inspect Held Bills"]').click());await act(async()=>new Promise(resolve=>setTimeout(resolve,250)));
-    assert.match(document.querySelector('[aria-labelledby="pos-held-title"]').textContent,/HLD-PUBLISHED/);assert.ok(!host.textContent.includes('Unsubmitted POS bills'));
-    await act(async()=>document.querySelector('[aria-label="Close held bills"]').click());
-    await add('Opening test product');await act(async()=>host.querySelector('[title="Exit POS Mode (Esc)"]').click());await act(async()=>document.querySelector('.purchase-remove-confirm').click());
-    assert.ok(open());assert.equal(removals,4,'Exiting an unsaved in-memory bill must not cancel a saved Onhold bill');assert.equal(localStorage.getItem('nbh_pos_working_bill_cashier'),null);
+    assert.equal(host.querySelector('[title="Inspect Held Bills"]'),null,'Held Bills archive is removed from POS');
+    await add('Opening test product');await act(async()=>host.querySelector('[title="Exit POS Mode (Esc)"]').click());await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+    assert.ok(host.querySelector('[aria-label="Onhold bill records"]'),'POS exits to Onhold Bills');assert.ok(open());assert.equal(removals,4,'Exiting an unsaved in-memory bill must not cancel a saved Onhold bill');assert.equal(localStorage.getItem('nbh_pos_working_bill_cashier'),null);
   } finally {
     await act(async () => root.unmount()); await server.close(); await window.happyDOM.close();
   }

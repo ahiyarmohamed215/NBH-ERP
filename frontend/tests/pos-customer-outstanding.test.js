@@ -126,6 +126,9 @@ test('PosCustomerOutstandingModal shows the account summary, filters invoice sta
     ];
 
     mockInvoices.push({id:503,invoiceNumber:'INV-PAID',invoiceDate:'2026-10-19',netTotal:1000,paidAmount:1000,balanceAmount:0,status:'PAID'}, {id:504,invoiceNumber:'INV-CANCELLED',netTotal:2000,paidAmount:0,balanceAmount:2000,status:'CANCELLED'});
+    mockInvoices.forEach(invoice=>invoice.deliveryStatus='DELIVERED');
+    mockInvoices.push({id:601,invoiceNumber:'NOT-DELIVERED',netTotal:500,balanceAmount:500,status:'COMPLETED',deliveryStatus:'OUT_FOR_DELIVERY'});
+    salesApi.getCustomerAccount=async()=>({data:{outstandingBalance:75000,advanceBalance:5000}});
     salesApi.getCustomerOutstanding = async (id, onlyUnpaid) => {
       assert.equal(id,101); assert.equal(onlyUnpaid,true);
       return {data:mockInvoices};
@@ -166,6 +169,7 @@ test('PosCustomerOutstandingModal shows the account summary, filters invoice sta
     assert.doesNotMatch(document.body.textContent, /to Platinum/);
     assert.doesNotMatch(document.body.textContent, /INV-PAID|INV-CANCELLED/);
 
+    assert.doesNotMatch(document.body.textContent,/NOT-DELIVERED/);assert.match(document.querySelector('.pos-out-finances').textContent,/Outstanding Bal.*70,000.00.*Credit Limit.*250,000.00/);assert.equal(document.querySelectorAll('.pos-out-finances > div').length,2);assert.doesNotMatch(document.querySelector('.pos-out-finances').textContent,/Advance Bal|Net Amount Payable/);
     // 3. Verify Table content
     assert.match(document.body.textContent, /INV-2026-000501/);
     assert.match(document.body.textContent, /INV-2026-000502/);
@@ -224,5 +228,9 @@ test('PosCustomerOutstandingModal shows the account summary, filters invoice sta
       closeBtn.click();
     });
     assert.equal(closed, true, 'Modal triggered onClose');
+    salesApi.getCustomerAccount=async()=>({data:{outstandingBalance:75000,advanceBalance:80000}});
+    await act(async()=>root.render(React.createElement(PosCustomerOutstandingModal,{key:'advance-net',isOpen:true,customer:mockCustomer,onClose:()=>{}})));
+    const finances=document.querySelector('.pos-out-finances');assert.equal(finances.children.length,2);assert.match(finances.textContent,/Advance Bal.*5,000.00.*Credit Limit/);assert.doesNotMatch(finances.textContent,/Outstanding Bal/);
+
   }));
 

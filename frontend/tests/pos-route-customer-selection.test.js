@@ -101,7 +101,7 @@ test('POS route search bar sequences focus to customer and product, filtering cu
     // 1b. Verify no 'Select delivery route first' message in POS UI
     assert.equal(host.textContent.includes('Select delivery route first'), false, 'UI must not display "Select delivery route first"');
 
-    // 2. Open Route dropdown and verify rich route card layout and width
+    // 2. Route dropdown keeps only name, code and area.
     await act(async () => routeInput.focus());
     const routeDropdown = host.querySelector('.pos-route-search-dropdown');
     assert.ok(routeDropdown, 'Route dropdown must be open');
@@ -111,9 +111,9 @@ test('POS route search bar sequences focus to customer and product, filtering cu
     assert.ok(firstRouteRow, 'First route row must exist');
     assert.ok(firstRouteRow.querySelector('.pos-route-area-badge'), 'Area badge must exist in route dropdown');
     assert.ok(firstRouteRow.textContent.includes('Western'), 'Area must be displayed');
-    assert.ok(firstRouteRow.textContent.includes('Sunil Perera'), 'Assigned staff must be displayed in route dropdown');
-    assert.ok(firstRouteRow.textContent.includes('Depot A → Pettah'), 'Route path must be displayed in route dropdown');
-    assert.ok(firstRouteRow.textContent.includes('Mon, Wed, Fri'), 'Delivery days must be displayed in route dropdown');
+    assert.ok(firstRouteRow.textContent.includes('Colombo North'), 'Route name is displayed');
+    assert.ok(firstRouteRow.querySelector('.pos-drop-code'), 'Route code is displayed');
+    assert.doesNotMatch(firstRouteRow.textContent, /Sunil Perera|Depot A|Pettah|Mon, Wed, Fri/);
 
     // Select Colombo North (Route 101)
     await act(async () => routeInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
@@ -144,24 +144,15 @@ test('POS route search bar sequences focus to customer and product, filtering cu
     await act(async () => new Promise(resolve => setTimeout(resolve, 100)));
     assert.equal(document.activeElement, productInput, 'Product search must be focused after selecting customer');
 
-    // 6. Test Performance Dialog with Ranking Navigation Bar
+    // 6. Opening rankings preserves the route/customer selection workflow
     const performanceBtn = host.querySelector('[title="View monthly POS performance"]');
     assert.ok(performanceBtn, 'Performance button must exist');
     await act(async () => performanceBtn.click());
 
     const dialog = document.querySelector('.pos-performance-dialog');
     assert.ok(dialog, 'Performance dialog must be rendered');
-    assert.ok(dialog.querySelector('#tab-pos-rankings'), 'Rankings tab must exist');
-    assert.ok(dialog.querySelector('#tab-pos-held'), 'Onhold Bills tab must exist');
-    assert.equal(dialog.querySelector('#pos-performance-title')?.textContent.trim(), 'Staff Rankings');
-
-    // Switch to Onhold Bills tab
-    await act(async () => dialog.querySelector('#tab-pos-held').click());
-    assert.equal(dialog.querySelector('#pos-held-title')?.textContent.trim(), 'Held Bills');
-
-    // Switch back to Staff Rankings tab
-    await act(async () => dialog.querySelector('#tab-pos-rankings').click());
-    assert.equal(dialog.querySelector('#pos-performance-title')?.textContent.trim(), 'Staff Rankings');
+    assert.equal(dialog.querySelector('#pos-performance-title')?.textContent.trim(), 'Monthly Staff Rankings');
+    assert.ok(dialog.querySelector('[aria-label="Performance month"]'), 'Rankings keep their month filter');
 
     // Close performance dialog
     await act(async () => dialog.querySelector('[aria-label="Close performance"]').click());

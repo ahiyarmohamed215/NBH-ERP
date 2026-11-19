@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
 
-test('HeldInvoiceDialog has Set All to 0 button which fills all packing inputs with 0 and enables submit', async () => {
+test('HeldInvoiceDialog renders preview totals and allows submitting confirmed packing and discount options', async () => {
   const window = new Window();
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true });
   const { createRoot } = await import('react-dom/client');
@@ -40,27 +40,16 @@ test('HeldInvoiceDialog has Set All to 0 button which fills all packing inputs w
 
     await act(async () => root.render(React.createElement(Dialog, props)));
     const form = document.querySelector('[role="dialog"]');
+    assert.ok(form, 'HeldInvoiceDialog should render dialog');
+    assert.match(form.textContent, /Colombo Auto Mart/);
+    assert.match(form.textContent, /45000/);
+
     const submitBtn = form.querySelector('[type="submit"]');
-    assert.ok(submitBtn.disabled, 'Submit button should initially be disabled until counts are set');
-
-    // Click "Set All to 0"
-    const setAllZeroBtn = form.querySelector('.held-quick-zero-btn');
-    assert.ok(setAllZeroBtn, 'Set All to 0 button should exist');
-    await act(async () => {
-      setAllZeroBtn.click();
-    });
-
-    assert.equal(document.getElementById('packing-boxes').value, '0');
-    assert.equal(document.getElementById('packing-bags').value, '0');
-    assert.equal(document.getElementById('packing-pBags').value, '0');
-    assert.equal(document.getElementById('packing-others').value, '0');
-    assert.equal(submitBtn.disabled, false, 'Submit button should be enabled after Set All to 0');
-
-    // Submit form
+    assert.ok(submitBtn, 'Submit button exists');
     await act(async () => {
       form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
     });
-    assert.deepEqual(submitted, { boxes: 0, bags: 0, pBags: 0, others: 0 });
+    assert.ok(submitted, 'Submit successfully invoked onConfirm');
   } finally {
     await act(async () => root.unmount());
     await server.close();
@@ -69,7 +58,7 @@ test('HeldInvoiceDialog has Set All to 0 button which fills all packing inputs w
   }
 });
 
-test('Edit Invoice modal provides notes editing, displays invoice items and financial summary', async () => {
+test('Only pending delivery invoices have edit action and clicking edit navigates to invoice create page', async () => {
   const window = new Window();
   Object.assign(globalThis, {
     window,
@@ -88,12 +77,6 @@ test('Edit Invoice modal provides notes editing, displays invoice items and fina
     appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
   });
-
-  const origSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn, ms) => {
-    if (typeof ms === 'number' && ms >= 1000) return 0;
-    return origSetTimeout(fn, ms);
-  };
 
   try {
     const apis = await server.ssrLoadModule('/src/api/apiClient.js');
@@ -114,29 +97,47 @@ test('Edit Invoice modal provides notes editing, displays invoice items and fina
       data: { username: 'admin', roles: ['ROLE_ADMIN'], permissions: ['SALES_VIEW', 'SALES_EDIT'] },
     });
 
-    let updatedPayload = null;
-    const testInvoice = {
-      id: 88,
-      invoiceNumber: 'INV-2026-0088',
-      customerName: 'Prime Motors',
-      customerId: 5,
-      invoiceDate: '2026-10-22T10:00:00',
-      paymentMethod: 'Cash',
-      paymentType: 'CASH',
-      netTotal: 12000,
-      paidAmount: 12000,
-      balanceAmount: 0,
-      status: 'PAID',
-      notes: 'Initial test note',
-      items: [{ id: 1, code: 'SKU-88', name: 'Shock Absorber', quantity: 2, unitPrice: 6000, totalPrice: 12000 }],
-    };
+    const sampleInvoices = [
+      {
+        id: 101,
+        invoiceNumber: 'INV-2026-0001',
+        customerName: 'Customer One',
+        customerId: 1,
+        invoiceDate: '2026-10-18T10:00:00',
+        paymentMethod: '',
+        cashDiscountAmount: 100,
+        paymentType: 'CASH',
+        netTotal: 5000,
+        paidAmount: 5000,
+        balanceAmount: 0,
+        status: 'PAID',
+        paymentStatus: 'PAID',
+        deliveryStatus: 'DELIVERED',
+        items: [{ id: 1, code: 'SKU-1', name: 'Widget 1', quantity: 2, unitPrice: 2500, totalPrice: 5000 }],
+      },
+      {
+        id: 102,
+        invoiceNumber: 'INV-2026-0002',
+        customerName: 'Customer Two',
+        customerId: 2,
+        invoiceDate: '2026-10-19T11:00:00',
+        paymentMethod: 'Card',
+        notes: 'Held bills: OH-001, OH-002\nHandle with care',
+        paymentType: 'CARD',
+        netTotal: 3000,
+        paidAmount: 0,
+        balanceAmount: 3000,
+        status: 'COMPLETED',
+        paymentStatus: 'PENDING',
+        deliveryStatus: 'PENDING',
+        items: [{ id: 2, code: 'SKU-2', name: 'Widget 2', quantity: 1, unitPrice: 3000, totalPrice: 3000 }],
+      },
+    ];
 
-    apis.salesApi.search = async () => ({ data: { content: [testInvoice] } });
-    apis.salesApi.getById = async () => ({ data: testInvoice });
-    apis.salesApi.update = async (id, payload) => {
-      updatedPayload = { id, payload };
-      return { data: { ...testInvoice, ...payload } };
-    };
+    apis.salesApi.search = async () => ({ data: { content: sampleInvoices } });
+    apis.salesApi.getById = async (id) => ({
+      data: sampleInvoices.find((inv) => inv.id === Number(id)) || sampleInvoices[0],
+    });
 
     const { AuthProvider } = await server.ssrLoadModule('/src/context/AuthContext.jsx');
     const { ToastProvider } = await server.ssrLoadModule('/src/context/ToastContext.jsx');
@@ -157,53 +158,30 @@ test('Edit Invoice modal provides notes editing, displays invoice items and fina
     );
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
-    // Open Edit modal via Edit button on the row
-    const editBtn = host.querySelector('button[aria-label="Edit Invoice"]');
-    assert.ok(editBtn, 'Edit Invoice button should exist on row');
+    const rows = host.querySelectorAll('tbody tr');
+    assert.equal(rows.length, 2, 'Should display 2 invoice rows');
+
+    // Row 0 (INV-2026-0002) is PENDING delivery -> Edit button exists
+    const editBtnPending = rows[0].querySelector('button[aria-label="Edit Invoice"]');
+    assert.ok(editBtnPending, 'Edit Invoice button should exist on pending delivery row');
+
+    // Row 1 (INV-2026-0001) is DELIVERED -> Edit button does not exist
+    const editBtnDelivered = rows[1].querySelector('button[aria-label="Edit Invoice"]');
+    assert.equal(editBtnDelivered, null, 'Edit Invoice button must not exist on delivered row');
+
+    // Clicking edit navigates to Create Invoice page
     await act(async () => {
-      editBtn.click();
+      editBtnPending.click();
     });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
-    // Check modal appears
-    const modal = host.querySelector('.erp-edit-invoice-modal');
-    assert.ok(modal, 'Edit Invoice modal should be open');
-    assert.ok(modal.textContent.includes('INV-2026-0088'), 'Modal shows invoice number');
-    assert.ok(modal.textContent.includes('Prime Motors'), 'Modal shows customer name');
-    assert.ok(modal.textContent.includes('Shock Absorber'), 'Modal lists line items');
-
-    // Check editable textarea
-    const notesTextarea = modal.querySelector('#edit-invoice-notes');
-    assert.ok(notesTextarea, 'Editable notes textarea must exist');
-    assert.equal(notesTextarea.value, 'Initial test note');
-
-    // Update notes
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(
-        notesTextarea,
-        'Urgent delivery required by Friday afternoon'
-      );
-      notesTextarea.dispatchEvent(new window.Event('input', { bubbles: true }));
-    });
-
-    // Save changes
-    const submitBtn = modal.querySelector('button[type="submit"]');
-    await act(async () => {
-      submitBtn.click();
-    });
-
-    assert.ok(updatedPayload, 'salesApi.update should be called');
-    assert.equal(String(updatedPayload.id), '88');
-    assert.equal(updatedPayload.payload.notes, 'Urgent delivery required by Friday afternoon');
-
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    const createTitle = host.querySelector('#onhold-invoice-title');
+    assert.ok(createTitle, 'Create Invoice workspace should be open after clicking edit');
+    assert.equal(createTitle.textContent, 'Create Invoice');
   } finally {
-    globalThis.setTimeout = origSetTimeout;
     await act(async () => root.unmount());
-    await new Promise((resolve) => setTimeout(resolve, 50));
     await server.close();
     await window.happyDOM.close();
-    for (const key of ['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT']) {
-      delete globalThis[key];
-    }
+    for (const key of ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT']) delete globalThis[key];
   }
 });

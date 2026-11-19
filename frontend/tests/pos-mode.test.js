@@ -1,3 +1,4 @@
+import {fillDeletionReason} from './helpers/deletionReason.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React,{act} from 'react';
@@ -49,7 +50,7 @@ test('POS opens from invoicing, loads products, adds a priced item and exits',as
   await act(async()=>host.querySelector('[aria-labelledby="pos-line-title"]').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true})));
   assert.equal(savedBill,null);assert.match(host.querySelector('.pos-cart-table tbody').textContent,/250.00/);
   await act(async()=>host.querySelector('[title="Exit POS Mode (Esc)"]').click());
-  await act(async()=>document.querySelector('.purchase-remove-confirm').click());
+  await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
   assert.ok([...host.querySelectorAll('button')].some(button=>button.textContent.includes('Open POS')));
   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.includes('Open POS')).click());
   assert.match(host.querySelector('.pos-cart-table tbody').textContent,/Bill is currently empty/);
