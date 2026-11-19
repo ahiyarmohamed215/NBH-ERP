@@ -32,6 +32,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -88,14 +89,36 @@ public class QuotationService {
 
         String quotationNumber = sequenceService.generateQuotationNumber();
         LocalDate qDate = request.getQuotationDate() != null ? request.getQuotationDate() : LocalDate.now();
-        LocalDate validUntil = request.getValidUntil() != null ? request.getValidUntil() : qDate.plusDays(30);
+        LocalDateTime validUntil = request.getValidUntil() != null
+                ? request.getValidUntil()
+                : qDate.plusDays(30).atTime(23, 59, 59);
 
-        String initialStatus = "PENDING";
+        String initialStatus = "CREATED";
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
             String s = request.getStatus().trim().toUpperCase();
-            if (List.of("PENDING", "ACCEPTED", "REJECTED").contains(s)) {
+            if (List.of("DRAFT", "CREATED", "CANCELLED", "PENDING", "ACCEPTED", "REJECTED").contains(s)) {
                 initialStatus = s;
             }
+        }
+
+        boolean isDraft = "DRAFT".equalsIgnoreCase(initialStatus);
+        if (isDraft) {
+            boolean hasCustomer = (request.getCustomerName() != null && !request.getCustomerName().trim().isEmpty())
+                    || request.getCustomerId() != null
+                    || customer != null;
+            boolean hasNotes = (request.getNotes() != null && !request.getNotes().trim().isEmpty())
+                    || (request.getTerms() != null && !request.getTerms().trim().isEmpty());
+            boolean hasContact = (request.getCustomerPhone() != null && !request.getCustomerPhone().trim().isEmpty())
+                    || (request.getCustomerEmail() != null && !request.getCustomerEmail().trim().isEmpty());
+            boolean hasItems = request.getItems() != null && !request.getItems().isEmpty();
+            if (!hasCustomer && !hasNotes && !hasContact && !hasItems) {
+                throw new BusinessException("Please fill at least one text field to save as draft");
+            }
+        }
+
+        String custAddress = request.getCustomerAddress();
+        if (customer != null && (custAddress == null || custAddress.isBlank())) {
+            custAddress = customer.getAddress();
         }
 
         Quotation quotation = Quotation.builder()
@@ -104,6 +127,7 @@ public class QuotationService {
                 .customerName(customer != null ? customer.getName() : request.getCustomerName())
                 .customerPhone(customer != null ? customer.getPhone() : request.getCustomerPhone())
                 .customerEmail(customer != null ? customer.getEmail() : request.getCustomerEmail())
+                .customerAddress(custAddress)
                 .quotationDate(qDate)
                 .validUntil(validUntil)
                 .status(initialStatus)
@@ -131,6 +155,9 @@ public class QuotationService {
                 BigDecimal unitPrice = itemReq.getUnitPrice() != null ? itemReq.getUnitPrice()
                         : (product != null && product.getSellingPrice() != null ? product.getSellingPrice() : BigDecimal.ZERO);
                 BigDecimal discRate = itemReq.getDiscountRate() != null ? itemReq.getDiscountRate() : BigDecimal.ZERO;
+                if (discRate.compareTo(new BigDecimal("20")) > 0) {
+                    discRate = new BigDecimal("20");
+                }
                 BigDecimal discAmount = itemReq.getDiscountAmount() != null ? itemReq.getDiscountAmount() : BigDecimal.ZERO;
 
                 BigDecimal gross = unitPrice.multiply(BigDecimal.valueOf(qty));
@@ -179,13 +206,30 @@ public class QuotationService {
         return QuotationDto.from(saved);
     }
 
+    public boolean canManageAllQuotations() {
+        return SecurityUtils.isAdministrator()
+                || SecurityUtils.hasRole("ROLE_MANAGER")
+                || SecurityUtils.hasRole("ROLE_DIRECTOR")
+                || SecurityUtils.hasAuthority("SALES_VIEW_ALL");
+    }
+
+    public void enforceModifyAccess(Quotation quotation) {
+        CustomerRepository.requireActive(quotation.getCustomer());
+        SecurityUtils.enforceCanEdit("QUOTATION", quotation.getQuotationNumber());
+        String currentUsername = SecurityUtils.getCurrentUsername().orElse(null);
+        if (!canManageAllQuotations() && !Objects.equals(quotation.getCreatedBy(), currentUsername)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Access Denied: Quotation '" + quotation.getQuotationNumber() + "' was prepared by '" +
+                    quotation.getCreatedBy() + "'. Only the creator or an authorized supervisor can modify, cancel, or delete it."
+            );
+        }
+    }
+
     @Transactional
     public QuotationDto updateQuotation(Long id, CreateQuotationRequest request) {
         Quotation quotation = quotationRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Quotation", "id", id));
-        CustomerRepository.requireActive(quotation.getCustomer());
-
-        SecurityUtils.enforceCanEdit("QUOTATION", quotation.getQuotationNumber());
+        enforceModifyAccess(quotation);
 
         if ("CONVERTED".equals(quotation.getStatus()) || "CANCELLED".equals(quotation.getStatus())) {
             throw new BusinessException("Cannot update quotation " + quotation.getQuotationNumber() + " because it is already " + quotation.getStatus().toLowerCase() + ".");
@@ -193,7 +237,7 @@ public class QuotationService {
 
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
             String s = request.getStatus().trim().toUpperCase();
-            if (List.of("PENDING", "ACCEPTED", "REJECTED").contains(s)) {
+            if (List.of("DRAFT", "CREATED", "CANCELLED", "PENDING", "ACCEPTED", "REJECTED").contains(s)) {
                 quotation.setStatus(s);
             }
         }
@@ -205,9 +249,14 @@ public class QuotationService {
                 quotation.setCustomerName(customer.getName());
                 quotation.setCustomerPhone(customer.getPhone());
                 quotation.setCustomerEmail(customer.getEmail());
+                quotation.setCustomerAddress(request.getCustomerAddress() != null && !request.getCustomerAddress().isBlank() ? request.getCustomerAddress() : customer.getAddress());
             }
         } else if (request.getCustomerName() != null) {
+            quotation.setCustomer(null);
             quotation.setCustomerName(request.getCustomerName());
+            if (request.getCustomerPhone() != null) quotation.setCustomerPhone(request.getCustomerPhone());
+            if (request.getCustomerEmail() != null) quotation.setCustomerEmail(request.getCustomerEmail());
+            if (request.getCustomerAddress() != null) quotation.setCustomerAddress(request.getCustomerAddress());
         }
 
         if (request.getValidUntil() != null) quotation.setValidUntil(request.getValidUntil());
@@ -223,6 +272,9 @@ public class QuotationService {
                 int qty = itemReq.getQuantity() != null && itemReq.getQuantity() > 0 ? itemReq.getQuantity() : 1;
                 BigDecimal unitPrice = itemReq.getUnitPrice() != null ? itemReq.getUnitPrice() : BigDecimal.ZERO;
                 BigDecimal discRate = itemReq.getDiscountRate() != null ? itemReq.getDiscountRate() : BigDecimal.ZERO;
+                if (discRate.compareTo(new BigDecimal("20")) > 0) {
+                    discRate = new BigDecimal("20");
+                }
                 BigDecimal discAmount = itemReq.getDiscountAmount() != null ? itemReq.getDiscountAmount() : BigDecimal.ZERO;
                 BigDecimal gross = unitPrice.multiply(BigDecimal.valueOf(qty));
                 BigDecimal rateDisc = discRate.signum() > 0 ? gross.multiply(discRate).divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO;
@@ -235,7 +287,7 @@ public class QuotationService {
                         .productName(itemReq.getProductName())
                         .quantity(qty)
                         .unitPrice(unitPrice)
-                        .discountRate(itemReq.getDiscountRate() != null ? itemReq.getDiscountRate() : BigDecimal.ZERO)
+                        .discountRate(discRate)
                         .discountAmount(discAmount)
                         .totalPrice(itemTotal)
                         .build();
@@ -280,9 +332,7 @@ public class QuotationService {
     public QuotationDto cancelQuotation(Long id, String reason) {
         Quotation quotation = quotationRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Quotation", "id", id));
-        CustomerRepository.requireActive(quotation.getCustomer());
-
-        SecurityUtils.enforceCanEdit("QUOTATION", quotation.getQuotationNumber());
+        enforceModifyAccess(quotation);
 
         if ("CONVERTED".equals(quotation.getStatus())) {
             throw new BusinessException("Cannot cancel quotation " + quotation.getQuotationNumber() + " because it is already converted to invoice " + quotation.getConvertedInvoiceNumber());
@@ -319,6 +369,9 @@ public class QuotationService {
 
     @Transactional
     public void deleteQuotation(Long id) {
+        Quotation quotation = quotationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Quotation", "id", id));
+        enforceModifyAccess(quotation);
         SecurityUtils.enforceNoDelete("Quotation", id);
     }
 
@@ -333,6 +386,9 @@ public class QuotationService {
         }
         if ("CANCELLED".equals(quotation.getStatus())) {
             throw new BusinessException("Cannot convert cancelled quotation " + quotation.getQuotationNumber());
+        }
+        if ("DRAFT".equals(quotation.getStatus())) {
+            throw new BusinessException("Draft quotation " + quotation.getQuotationNumber() + " cannot be converted to invoice. Please create/finalize the quotation first.");
         }
 
         Warehouse warehouse;

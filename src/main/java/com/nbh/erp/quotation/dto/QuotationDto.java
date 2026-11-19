@@ -1,5 +1,6 @@
 package com.nbh.erp.quotation.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.nbh.erp.quotation.entity.Quotation;
 import com.nbh.erp.quotation.entity.QuotationItem;
 import lombok.AllArgsConstructor;
@@ -26,9 +27,13 @@ public class QuotationDto {
     private String customerName;
     private String customerPhone;
     private String customerEmail;
+    private String customerAddress;
+    private String address; // Frontend alias
     private LocalDate quotationDate;
     private String date; // Frontend alias
-    private LocalDate validUntil;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime validUntil;
     private BigDecimal subtotal;
     private BigDecimal discountAmount;
     private BigDecimal taxAmount;
@@ -82,6 +87,9 @@ public class QuotationDto {
         if (q == null) return null;
         String custName = q.getCustomer() != null ? q.getCustomer().getName() : (q.getCustomerName() != null ? q.getCustomerName() : "Walk-in");
         Long custId = q.getCustomer() != null ? q.getCustomer().getId() : null;
+        String custAddress = q.getCustomerAddress() != null && !q.getCustomerAddress().isBlank()
+                ? q.getCustomerAddress()
+                : (q.getCustomer() != null ? q.getCustomer().getAddress() : null);
 
         List<QuotationItemDto> itemDtos = new ArrayList<>();
         if (q.getItems() != null) {
@@ -98,6 +106,8 @@ public class QuotationDto {
                 .customerName(custName)
                 .customerPhone(q.getCustomerPhone())
                 .customerEmail(q.getCustomerEmail())
+                .customerAddress(custAddress)
+                .address(custAddress)
                 .quotationDate(q.getQuotationDate())
                 .date(q.getQuotationDate() != null ? q.getQuotationDate().toString() : null)
                 .validUntil(q.getValidUntil())

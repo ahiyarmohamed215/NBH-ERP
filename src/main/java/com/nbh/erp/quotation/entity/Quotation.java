@@ -45,11 +45,14 @@ public class Quotation extends BaseEntity {
     @Column(name = "customer_email", length = 100)
     private String customerEmail;
 
+    @Column(name = "customer_address", length = 255)
+    private String customerAddress;
+
     @Column(name = "quotation_date", nullable = false)
     private LocalDate quotationDate;
 
     @Column(name = "valid_until")
-    private LocalDate validUntil;
+    private LocalDateTime validUntil;
 
     @Column(name = "subtotal", precision = 15, scale = 2)
     @Builder.Default
@@ -69,7 +72,7 @@ public class Quotation extends BaseEntity {
 
     @Column(nullable = false, length = 30)
     @Builder.Default
-    private String status = "PENDING"; // PENDING, ACCEPTED, REJECTED, CONVERTED, CANCELLED, EXPIRED
+    private String status = "CREATED"; // DRAFT, CREATED, CANCELLED, CONVERTED
 
     @Column(name = "converted_invoice_id")
     private Long convertedInvoiceId;

@@ -69,7 +69,7 @@ class QuotationCancellationIntegrationTest {
                 .customerId(testCustomer.getId())
                 .customerName(testCustomer.getName())
                 .quotationDate(LocalDate.now())
-                .validUntil(LocalDate.now().plusDays(14))
+                .validUntil(java.time.LocalDateTime.now().plusDays(14))
                 .discountAmount(BigDecimal.valueOf(500.00))
                 .items(List.of(
                         CreateQuotationRequest.CreateQuotationItemRequest.builder()
@@ -86,7 +86,7 @@ class QuotationCancellationIntegrationTest {
 
         QuotationDto created = quotationService.createQuotation(createReq);
         assertNotNull(created.getId());
-        assertEquals("PENDING", created.getStatus());
+        assertEquals("CREATED", created.getStatus());
         assertEquals(0, BigDecimal.valueOf(9000.00).compareTo(created.getTotalAmount()));
 
         // Cancel quotation
@@ -130,5 +130,39 @@ class QuotationCancellationIntegrationTest {
         assertThrows(BusinessException.class, () ->
                 quotationService.cancelQuotation(created.getId(), null)
         );
+    }
+
+    @Test
+    void createDraftQuotationAndPromoteToCreated() {
+        java.time.LocalDateTime validDateTime = java.time.LocalDateTime.now().plusDays(7).withHour(18).withMinute(30).withSecond(0).withNano(0);
+        CreateQuotationRequest draftReq = CreateQuotationRequest.builder()
+                .customerId(testCustomer.getId())
+                .customerName(testCustomer.getName())
+                .status("DRAFT")
+                .validUntil(validDateTime)
+                .totalAmount(BigDecimal.valueOf(1500.00))
+                .build();
+
+        QuotationDto draft = quotationService.createQuotation(draftReq);
+        assertEquals("DRAFT", draft.getStatus());
+        assertEquals(validDateTime, draft.getValidUntil());
+
+        // Draft cannot be converted directly to invoice
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                quotationService.convertToInvoice(draft.getId(), null)
+        );
+        assertTrue(ex.getMessage().toLowerCase().contains("draft quotation"));
+
+        // Promote draft to CREATED
+        CreateQuotationRequest updateReq = CreateQuotationRequest.builder()
+                .customerId(testCustomer.getId())
+                .customerName(testCustomer.getName())
+                .status("CREATED")
+                .validUntil(validDateTime)
+                .totalAmount(BigDecimal.valueOf(1500.00))
+                .build();
+
+        QuotationDto updated = quotationService.updateQuotation(draft.getId(), updateReq);
+        assertEquals("CREATED", updated.getStatus());
     }
 }
