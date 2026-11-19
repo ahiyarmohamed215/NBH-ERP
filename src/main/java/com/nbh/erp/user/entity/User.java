@@ -21,16 +21,16 @@ public class User extends com.nbh.erp.common.entity.RecyclableEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 50)
+    @Column(unique = true, length = 50)
     private String username;
 
     @Column(nullable = false)
     private String password;
 
-    @Column(nullable = false, unique = true, length = 100)
+    @Column(unique = true, length = 100)
     private String email;
 
-    @Column(name = "full_name", nullable = false, length = 100)
+    @Column(name = "full_name", length = 100)
     private String fullName;
 
     @Column(length = 30)
@@ -62,6 +62,16 @@ public class User extends com.nbh.erp.common.entity.RecyclableEntity {
 
     @Column(name = "password_reset_notes", length = 255)
     private String passwordResetNotes;
+
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
+    @Column(name = "employee_type", length = 30)
+    private String employeeType;
+
+    @Column(name = "must_change_password", nullable = false)
+    @Builder.Default
+    private boolean mustChangePassword = false;
 
     @Column(nullable = false)
     @Builder.Default

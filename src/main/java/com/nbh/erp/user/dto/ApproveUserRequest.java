@@ -17,4 +17,5 @@ public class ApproveUserRequest {
     private String email;
     private String phone;
     private String employeeCode;
+    private String employeeType;
 }

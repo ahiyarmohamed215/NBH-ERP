@@ -11,9 +11,15 @@ import java.util.List;
 @AllArgsConstructor
 public class UpdateRoleRequest {
 
+    private String name;
+
+    private String roleCode;
+
     private String description;
 
     private String status;
 
     private List<String> permissions;
+
+    private List<Long> employeeIds;
 }

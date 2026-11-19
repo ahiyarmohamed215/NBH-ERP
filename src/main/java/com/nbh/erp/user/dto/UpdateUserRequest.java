@@ -13,6 +13,8 @@ import java.util.Set;
 @AllArgsConstructor
 public class UpdateUserRequest {
 
+    private String username;
+
     @NotBlank(message = "Email is required")
     @Email(message = "Invalid email format")
     private String email;
@@ -21,6 +23,8 @@ public class UpdateUserRequest {
     private String fullName;
 
     private String phone;
+
+    private String employeeType;
 
     private String password; // Optional update
 

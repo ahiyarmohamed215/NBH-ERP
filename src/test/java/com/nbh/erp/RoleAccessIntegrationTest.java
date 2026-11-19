@@ -103,4 +103,115 @@ class RoleAccessIntegrationTest {
   asAdmin();Role legacy=Role.builder().name("SUPER_ADMIN").permissions(new HashSet<>()).build();
   assertThrows(org.springframework.security.access.AccessDeniedException.class,()->com.nbh.erp.security.SecurityUtils.checkRoleGrant(legacy));
  }
+
+  @Test void inactiveRolesDoNotShowInUserRolesAndCannotBeAssigned() throws Exception {
+   asAdmin();
+   String key = UUID.randomUUID().toString();
+   Role role = roles.save(Role.builder().name("ROLE_CUSTOM_" + key).description("Custom role").status("INACTIVE")
+    .permissions(new HashSet<>(List.of(permissions.findByName("PRODUCT_VIEW").orElseThrow()))).build());
+
+   User staff = users.save(User.builder().username("staff-" + key).email(key + "@example.test").fullName("Test staff")
+    .password("secret").isActive(true).approvalStatus("APPROVED").roles(new HashSet<>()).build());
+   UpdateUserRequest update = new UpdateUserRequest();
+   update.setEmail(staff.getEmail()); update.setFullName(staff.getFullName());
+   update.setRoles(Set.of(role.getName()));
+   assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> userService.updateUser(staff.getId(), update));
+
+   role.setStatus("ACTIVE"); roles.save(role);
+   update.setRoles(Set.of(role.getName()));
+   userService.updateUser(staff.getId(), update);
+   assertEquals(1, userService.getUserById(staff.getId()).getRoles().size());
+
+   UpdateRoleRequest roleUpdate = new UpdateRoleRequest();
+   roleUpdate.setDescription("Now inactive");
+   roleUpdate.setStatus("INACTIVE");
+   roleService.updateRole(role.getId(), roleUpdate);
+
+   var userDto = userService.getUserById(staff.getId());
+   assertTrue(userDto.getRoles().isEmpty(), "User roles should be empty when their only assigned role is inactive");
+   assertTrue(userDto.getPermissions().isEmpty(), "User permissions should be empty when their role is inactive");
+
+   var activeRoles = roleService.getAllRoles(null, "ACTIVE");
+   assertFalse(activeRoles.stream().anyMatch(r -> r.getName().equals(role.getName())));
+  }
+  @Test void roleCodeAndEmployeeAssignmentLikeDeliveryRoute() throws Exception {
+    asAdmin();
+    String key = UUID.randomUUID().toString().substring(0, 8);
+    User u1 = users.save(User.builder().username("emp1-" + key).email("emp1-" + key + "@example.test").fullName("Staff One")
+            .password("secret").isActive(true).approvalStatus("APPROVED").roles(new HashSet<>()).build());
+    User u2 = users.save(User.builder().username("emp2-" + key).email("emp2-" + key + "@example.test").fullName("Staff Two")
+            .password("secret").isActive(true).approvalStatus("APPROVED").roles(new HashSet<>()).build());
+
+    // 1. Create role with employeeIds and roleCode
+    var createReq = new com.nbh.erp.role.dto.CreateRoleRequest();
+    createReq.setName("ROLE_ROUTE_MGR_" + key);
+    createReq.setRoleCode("ROL-T" + key.substring(0, 4));
+    createReq.setDescription("Delivery route manager role");
+    createReq.setStatus("ACTIVE");
+    createReq.setPermissions(List.of("DELIVERY_VIEW"));
+    createReq.setEmployeeIds(List.of(u1.getId()));
+
+    var created = roleService.createRole(createReq);
+    assertNotNull(created.getId());
+    assertEquals("ROL-T" + key.substring(0, 4).toUpperCase(), created.getRoleCode());
+    assertEquals(1, created.getEmployeeCount());
+    assertTrue(created.getEmployeeIds().contains(u1.getId()));
+
+    // Verify employee has role assigned
+    var u1FromDb = users.findById(u1.getId()).orElseThrow();
+    assertTrue(u1FromDb.getRoles().stream().anyMatch(r -> r.getId().equals(created.getId())));
+
+    // 2. Update role with additional employee
+    var updateReq = new com.nbh.erp.role.dto.UpdateRoleRequest();
+    updateReq.setDescription("Updated route manager role");
+    updateReq.setPermissions(List.of("DELIVERY_VIEW"));
+    updateReq.setEmployeeIds(List.of(u1.getId(), u2.getId()));
+
+    var updated = roleService.updateRole(created.getId(), updateReq);
+    assertEquals(2, updated.getEmployeeCount());
+    assertTrue(updated.getEmployeeIds().contains(u1.getId()));
+    assertTrue(updated.getEmployeeIds().contains(u2.getId()));
+
+    var u2FromDb = users.findById(u2.getId()).orElseThrow();
+    assertTrue(u2FromDb.getRoles().stream().anyMatch(r -> r.getId().equals(created.getId())));
+
+    // 3. Get by ID returns employee assignments
+    var fetched = roleService.getRoleById(created.getId());
+    assertEquals(2, fetched.getEmployeeCount());
+    assertEquals("ROL-T" + key.substring(0, 4).toUpperCase(), fetched.getRoleCode());
+  }
+
+  @Test void statusChangesWithReasonForUserAndRole() throws Exception {
+    asAdmin();
+    String key = UUID.randomUUID().toString();
+    Role role = roles.save(Role.builder().name("ROLE_STATUS_" + key).description("Testing status reasons").status("ACTIVE")
+     .permissions(new HashSet<>()).build());
+
+    User staff = users.save(User.builder().username("status-user-" + key).email("status-" + key + "@example.test").fullName("Status Staff")
+     .password("secret").isActive(true).approvalStatus("APPROVED").roles(new HashSet<>(List.of(role))).build());
+
+    // 1. User status change with reason
+    var inactiveUser = userService.changeStatus(staff.getId(), "INACTIVE", "Employee on sabbatical");
+    assertFalse(inactiveUser.getIsActive());
+    assertEquals("Employee on sabbatical", inactiveUser.getStatusReason());
+
+    var activeUser = userService.changeStatus(staff.getId(), "ACTIVE", "Employee returned from sabbatical");
+    assertTrue(activeUser.getIsActive());
+    assertEquals("Employee returned from sabbatical", activeUser.getStatusReason());
+
+    // Missing reason must be rejected
+    assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> userService.changeStatus(staff.getId(), "INACTIVE", "   "));
+
+    // 2. Role status change with reason
+    var inactiveRole = roleService.changeStatus(role.getId(), "INACTIVE", "Role temporarily disabled during audit");
+    assertEquals("INACTIVE", inactiveRole.getStatus());
+    assertEquals("Role temporarily disabled during audit", inactiveRole.getStatusReason());
+
+    var activeRole = roleService.changeStatus(role.getId(), "ACTIVE", "Audit passed, role re-enabled");
+    assertEquals("ACTIVE", activeRole.getStatus());
+    assertEquals("Audit passed, role re-enabled", activeRole.getStatusReason());
+
+    // Missing reason must be rejected
+    assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> roleService.changeStatus(role.getId(), "INACTIVE", ""));
+  }
 }

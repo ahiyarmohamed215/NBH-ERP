@@ -45,6 +45,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     filterChain.doFilter(request, response);
                     return;
                 }
+                if (((com.nbh.erp.security.UserPrincipal) userDetails).isMustChangePassword()) {
+                    String path = request.getRequestURI().substring(request.getContextPath().length());
+                    boolean allowed = ("GET".equals(request.getMethod()) && "/api/v1/auth/me".equals(path))
+                            || ("POST".equals(request.getMethod()) && java.util.Set.of(
+                                "/api/v1/auth/change-password", "/api/v1/auth/logout", "/api/v1/auth/activity").contains(path));
+                    if (!allowed) {
+                        response.setStatus(403);
+                        response.setContentType("application/json");
+                        response.getWriter().write("{\"success\":false,\"code\":\"PASSWORD_CHANGE_REQUIRED\",\"message\":\"Change your temporary password before using the system.\"}");
+                        return;
+                    }
+                }
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                         userDetails,
                         null,

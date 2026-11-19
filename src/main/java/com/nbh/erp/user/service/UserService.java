@@ -35,6 +35,7 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
+    @org.springframework.beans.factory.annotation.Autowired private PasswordResetMailService passwordResetMailService;
 
     @Transactional(readOnly = true)
     public PagedResponse<UserDto> getAllUsers(Pageable pageable) {
@@ -47,6 +48,68 @@ public class UserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
         return UserDto.from(user);
+    }
+
+    @Transactional
+    public UserDto saveDraft(Long id, CreateUserRequest request, boolean complete) {
+        User user = id == null ? User.builder().isActive(false).approvalStatus("DRAFT").build()
+                : userRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
+        if (!"DRAFT".equals(user.getApprovalStatus())) throw new BusinessException("Only employee drafts can be edited here.");
+        if (id != null) { SecurityUtils.enforceCanEdit("USER", "Employee draft"); SecurityUtils.protectUser(user); }
+        String username = org.springframework.util.StringUtils.hasText(request.getUsername()) ? request.getUsername().trim() : null;
+        String email = org.springframework.util.StringUtils.hasText(request.getEmail()) ? request.getEmail().trim().toLowerCase(java.util.Locale.ROOT) : null;
+        if (!complete && !java.util.stream.Stream.of(username, email, request.getFullName(), request.getPhone(), request.getPassword(), request.getEmployeeType()).anyMatch(StringUtils::hasText)
+                && (request.getRoles() == null || request.getRoles().isEmpty())) throw new BusinessException("Enter at least one field to save a draft.");
+        if (username != null && username.length() > 50 || email != null && email.length() > 100
+                || request.getFullName() != null && request.getFullName().length() > 100
+                || request.getPhone() != null && request.getPhone().length() > 30) throw new BusinessException("Employee details exceed the allowed length.");
+        if (username != null) userRepository.findByUsernameIgnoreCase(username).ifPresent(other -> {
+            if (!other.getId().equals(id)) throw new DuplicateResourceException("User", "username", username);
+        });
+        if (email != null) userRepository.findByEmailIgnoreCase(email).ifPresent(other -> {
+            if (!other.getId().equals(id)) throw new DuplicateResourceException("User", "email", email);
+        });
+        if (StringUtils.hasText(request.getPhone()) && userRepository.findMatchingPhone(request.getPhone(), request.getPhone(), request.getPhone().replaceAll("[^0-9]", ""))
+                .stream().anyMatch(other -> !other.getId().equals(id))) throw new DuplicateResourceException("User", "phone", request.getPhone());
+        Set<Role> assigned = new HashSet<>();
+        for (String name : request.getRoles() == null ? Set.<String>of() : request.getRoles()) {
+            Role role = roleRepository.findByName(name).orElseThrow(() -> new ResourceNotFoundException("Role", "name", name));
+            SecurityUtils.checkRoleGrant(role);
+            if (role.getStatus() != null && !"ACTIVE".equalsIgnoreCase(role.getStatus())) throw new BusinessException("Select an active role.");
+            assigned.add(role);
+        }
+        user.setUsername(username); user.setEmail(email); user.setFullName(request.getFullName());
+        user.setPhone(StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null);
+        user.setEmployeeType(request.getEmployeeType()); user.setRoles(assigned);
+        if (StringUtils.hasText(request.getPassword())) user.setPassword(passwordEncoder.encode(request.getPassword()));
+        else if (user.getPassword() == null) user.setPassword(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
+        if (complete) { user.setApprovalStatus("APPROVED"); user.setIsActive(true); }
+        User saved = userRepository.save(user);
+        saved.setEmployeeCode(saved.getEmployeeCode());
+        return UserDto.from(userRepository.save(saved));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<UserDto> getPasswordResetRequests() {
+        return userRepository.findByPasswordResetRequestedTrueAndDeletedAtIsNullOrderByUpdatedAtAsc().stream().map(UserDto::from).toList();
+    }
+
+    @Transactional
+    public void resetPassword(Long id, String password) {
+        User user = userRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
+        SecurityUtils.enforceCanEdit("USER", "Employee password reset");
+        SecurityUtils.protectUser(user);
+        if (!Boolean.TRUE.equals(user.getPasswordResetRequested())) throw new BusinessException("There is no pending password reset request for this employee.");
+        if (!Boolean.TRUE.equals(user.getIsActive()) || !"APPROVED".equals(user.getApprovalStatus())) throw new BusinessException("Only active approved accounts can receive temporary passwords.");
+        if (!com.nbh.erp.common.validation.SignupFieldValidator.validEmail(user.getEmail())) throw new BusinessException("A valid registered email is required.");
+        com.nbh.erp.common.validation.PasswordValidator.validate(password, user.getUsername(), user.getEmail());
+        if (passwordEncoder.matches(password, user.getPassword())) throw new BusinessException("Choose a different temporary password.");
+        user.setPassword(passwordEncoder.encode(password)); user.setMustChangePassword(true);
+        user.setPasswordResetRequested(false); user.setPasswordResetNotes(null);
+        user.setTokenVersion(user.getTokenVersion() + 1);
+        userRepository.saveAndFlush(user);
+        passwordResetMailService.send(user, password);
+        auditLogService.log("PASSWORD_RESET", "EMPLOYEES", "User", user.getUsername(), "Temporary password sent to registered email; password change required.");
     }
 
     @Transactional
@@ -78,7 +141,10 @@ public class UserService {
             Role role = roleRepository.findByName(roleName)
                     .orElseThrow(() -> new ResourceNotFoundException("Role", "name", roleName));
             SecurityUtils.checkRoleGrant(role);
-                    roles.add(role);
+            if (role.getStatus() != null && "INACTIVE".equalsIgnoreCase(role.getStatus())) {
+                throw new BusinessException("Cannot assign inactive role: " + role.getName());
+            }
+            roles.add(role);
         }
 
         User user = User.builder()
@@ -87,6 +153,7 @@ public class UserService {
                 .email(request.getEmail())
                 .fullName(request.getFullName())
                 .phone(normalizedPhone != null ? normalizedPhone : request.getPhone())
+                .employeeType(request.getEmployeeType())
                 .isActive(true)
                 .approvalStatus("APPROVED")
                 .roles(roles)
@@ -111,6 +178,17 @@ public class UserService {
         if (StringUtils.hasText(request.getPassword()) ||
                 (Boolean.FALSE.equals(request.getIsActive()) && Boolean.TRUE.equals(user.getIsActive()))) {
             user.setTokenVersion(user.getTokenVersion() + 1);
+        }
+
+        if (StringUtils.hasText(request.getUsername())) {
+            String cleanUsername = request.getUsername().trim();
+            userRepository.findByUsernameIgnoreCase(cleanUsername)
+                    .ifPresent(existing -> {
+                        if (!existing.getId().equals(id)) {
+                            throw new DuplicateResourceException("User", "username", cleanUsername);
+                        }
+                    });
+            user.setUsername(cleanUsername);
         }
 
         userRepository.findByEmail(request.getEmail())
@@ -140,8 +218,10 @@ public class UserService {
 
         user.setEmail(request.getEmail());
         user.setFullName(request.getFullName());
+        user.setEmployeeType(request.getEmployeeType());
         user.setEmployeeCode(user.getEmployeeCode());
 
+        if ("DRAFT".equals(user.getApprovalStatus())) throw new BusinessException("Save or complete this draft using the draft editor.");
         boolean isSuperAdmin = SecurityUtils.isSuperAdmin(user);
 
         if (isSuperAdmin && Boolean.FALSE.equals(request.getIsActive())) {
@@ -155,8 +235,7 @@ public class UserService {
 
         if (StringUtils.hasText(request.getPassword())) {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
-            user.setPasswordResetRequested(false);
-            user.setPasswordResetNotes(null);
+            user.setMustChangePassword(true);
         }
 
         if (request.getRoles() != null && (!isSuperAdmin || !request.getRoles().isEmpty())) {
@@ -175,6 +254,9 @@ public class UserService {
                             .or(() -> roleRepository.findByName("ROLE_" + cleanName))
                             .orElseThrow(() -> new ResourceNotFoundException("Role", "name", roleName));
                     SecurityUtils.checkRoleGrant(role);
+                    if (role.getStatus() != null && "INACTIVE".equalsIgnoreCase(role.getStatus())) {
+                        throw new BusinessException("Cannot assign inactive role: " + role.getName());
+                    }
                     roles.add(role);
                 }
             }
@@ -192,6 +274,41 @@ public class UserService {
         return UserDto.from(updatedUser);
     }
 
+
+    @Transactional
+    public UserDto changeStatus(Long id, String target, String reason) {
+        reason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
+        if (!"ACTIVE".equalsIgnoreCase(target) && !"INACTIVE".equalsIgnoreCase(target)) {
+            throw new BusinessException("Invalid user status: " + target);
+        }
+        User user = userRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
+
+        SecurityUtils.enforceCanEdit("USER", "Employee: " + user.getUsername());
+        SecurityUtils.protectUser(user);
+        if (!"APPROVED".equals(user.getApprovalStatus())) throw new BusinessException("Complete drafts or approve registrations before changing account status.");
+        if (SecurityUtils.isSuperAdmin(user)) {
+            throw new BusinessException("Super Administrator cannot be deactivated. Full access to all system modules must remain active at all times.");
+        }
+
+        String previousStatus = Boolean.TRUE.equals(user.getIsActive()) ? "ACTIVE" : "INACTIVE";
+        boolean newActive = "ACTIVE".equalsIgnoreCase(target);
+
+        user.setIsActive(newActive);
+        user.setStatusReason(reason);
+
+        if (!newActive) {
+            user.setTokenVersion(user.getTokenVersion() + 1);
+        }
+
+        User saved = userRepository.save(user);
+
+        auditLogService.log("USER_STATUS", "EMPLOYEES", "User", user.getUsername(),
+                String.format("Status changed from %s to %s. Reason: %s", previousStatus, target.toUpperCase(), reason));
+
+        return UserDto.from(saved);
+    }
+
     @Transactional
     public void toggleUserActive(Long id) {
         User user = userRepository.findByIdForUpdate(id)
@@ -199,6 +316,7 @@ public class UserService {
 
         SecurityUtils.enforceCanEdit("USER", "Employee: " + user.getUsername());
         SecurityUtils.protectUser(user);
+        if (!"APPROVED".equals(user.getApprovalStatus())) throw new BusinessException("Complete drafts or approve registrations before changing account status.");
         if (SecurityUtils.isSuperAdmin(user)) {
             throw new BusinessException("Super Administrator cannot be deactivated. Full access to all system modules must remain active at all times.");
         }
@@ -232,13 +350,20 @@ public class UserService {
 
         SecurityUtils.enforceCanEdit("USER", "Employee: " + user.getUsername());
         SecurityUtils.protectUser(user);
+        if ("DRAFT".equals(user.getApprovalStatus())) throw new BusinessException("Complete the employee draft before activation.");
         user.setTokenVersion(user.getTokenVersion() + 1);
 
         if (StringUtils.hasText(request.getFullName())) {
             user.setFullName(request.getFullName().trim());
         }
         if (StringUtils.hasText(request.getPhone())) {
-            user.setPhone(request.getPhone().trim());
+            String rawPhone = request.getPhone().trim();
+            String normalizedPhone = com.nbh.erp.common.validation.PhoneValidator.normalize(rawPhone);
+            if (userRepository.findMatchingPhone(rawPhone, normalizedPhone, rawPhone.replaceAll("[^0-9]", ""))
+                    .stream().anyMatch(existing -> !existing.getId().equals(id))) {
+                throw new DuplicateResourceException("User", "phone", "submitted number");
+            }
+            user.setPhone(normalizedPhone);
         }
         if (StringUtils.hasText(request.getEmail())) {
             String newEmail = request.getEmail().trim();
@@ -253,6 +378,9 @@ public class UserService {
         if (StringUtils.hasText(request.getEmployeeCode())) {
             user.setEmployeeCode(request.getEmployeeCode().trim());
         }
+        if (StringUtils.hasText(request.getEmployeeType())) {
+            user.setEmployeeType(request.getEmployeeType());
+        }
 
         if (request.getRoles() != null) {
             Set<Role> roles = new HashSet<>();
@@ -263,6 +391,9 @@ public class UserService {
                             .or(() -> roleRepository.findByName("ROLE_" + cleanName))
                             .orElseThrow(() -> new ResourceNotFoundException("Role", "name", roleName));
                     SecurityUtils.checkRoleGrant(role);
+                    if (role.getStatus() != null && "INACTIVE".equalsIgnoreCase(role.getStatus())) {
+                        throw new BusinessException("Cannot assign inactive role: " + role.getName());
+                    }
                     roles.add(role);
                 }
             }

@@ -9,10 +9,21 @@ import java.util.Optional;
 
 @Repository
 public interface RoleRepository extends JpaRepository<Role, Long> {
+    @org.springframework.data.jpa.repository.Query(value = "select count(*) from user_roles where role_id = :id", nativeQuery = true)
+    long countAssignments(@org.springframework.data.repository.query.Param("id") Long id);
+
+    @org.springframework.data.jpa.repository.Query(value = "select user_id from user_roles where role_id = :id", nativeQuery = true)
+    List<Long> findAssignedUserIds(@org.springframework.data.repository.query.Param("id") Long id);
+
     Optional<Role> findByName(String name);
+
+    Optional<Role> findByRoleCode(String roleCode);
+
+    boolean existsByRoleCode(String roleCode);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select r from Role r where r.id = :id")
     Optional<Role> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
     List<Role> findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(String name, String description);
 }
-

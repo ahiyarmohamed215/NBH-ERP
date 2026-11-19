@@ -231,4 +231,37 @@ class SignupValidationTest {
         BusinessException exBadPhone = assertThrows(BusinessException.class, () -> authService.signup(badPhone));
         assertTrue(exBadPhone.getMessage().contains("valid contact number"));
     }
+
+    @Test
+    void reportsAllConflictingRegistrationFieldsWithoutSaving() {
+        when(userRepository.existsByUsernameIgnoreCase(anyString())).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase(anyString())).thenReturn(Optional.of(new User()));
+        when(userRepository.findMatchingPhone(anyString(), anyString(), anyString())).thenReturn(List.of(new User()));
+        var request = new SignupRequest("employee", "River#Stone2026", "River#Stone2026", "EXAMPLE@example.test", "Example Employee", "0771234567");
+        var conflict = assertThrows(com.nbh.erp.common.exception.SignupConflictException.class, () -> authService.signup(request));
+        assertEquals(3, conflict.getErrors().size());
+        assertTrue(conflict.getErrors().stream().anyMatch(value -> value.startsWith("email:")));
+        assertTrue(conflict.getErrors().stream().anyMatch(value -> value.startsWith("phone:")));
+        var response = new com.nbh.erp.common.handler.GlobalExceptionHandler().handleBusinessException(conflict);
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(conflict.getErrors(), response.getBody().getErrors());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {".name@example.com", "name..other@example.com", "name@example..com", "name@-example.com", "name@example-.com"})
+    void rejectsMalformedEmailsInService(String email) {
+        var request = new SignupRequest("employee", "River#Stone2026", email, "Example Employee", "0771234567");
+        assertThrows(BusinessException.class, () -> authService.signup(request));
+        verifyNoInteractions(userRepository);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"--", "..", "Name123", "Name\nOther"})
+    void rejectsMalformedNamesInService(String name) {
+        var request = new SignupRequest("employee", "River#Stone2026", "example@example.test", name, "0771234567");
+        assertThrows(BusinessException.class, () -> authService.signup(request));
+        verifyNoInteractions(userRepository);
+    }
 }

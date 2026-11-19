@@ -20,26 +20,37 @@ public class UserDto {
     private String email;
     private String fullName;
     private String phone;
+    private String employeeType;
+    private String status;
     private String employeeCode;
     private java.math.BigDecimal commissionRate;
     private Boolean isActive;
     private String approvalStatus;
     private Boolean passwordResetRequested;
     private String passwordResetNotes;
+    private String statusReason;
     private List<String> roles;
     private List<String> permissions;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
     public static UserDto from(User user) {
-        List<String> perms = user.getRoles() != null
+        List<com.nbh.erp.role.entity.Role> activeRoles = user.getRoles() != null
                 ? user.getRoles().stream()
-                        .filter(r -> r.getPermissions() != null)
-                        .flatMap(r -> r.getPermissions().stream())
-                        .map(p -> p.getName())
-                        .distinct()
+                        .filter(r -> r != null && (r.getStatus() == null || !"INACTIVE".equalsIgnoreCase(r.getStatus())))
                         .collect(Collectors.toList())
                 : java.util.Collections.emptyList();
+
+        List<String> perms = activeRoles.stream()
+                .filter(r -> r.getPermissions() != null)
+                .flatMap(r -> r.getPermissions().stream())
+                .map(p -> p.getName())
+                .distinct()
+                .collect(Collectors.toList());
+
+        List<String> roleNames = activeRoles.stream()
+                .map(com.nbh.erp.role.entity.Role::getName)
+                .collect(Collectors.toList());
 
         return UserDto.builder()
                 .id(user.getId())
@@ -47,13 +58,16 @@ public class UserDto {
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .phone(user.getPhone())
+                .employeeType(user.getEmployeeType())
+                .status("DRAFT".equals(user.getApprovalStatus()) ? "DRAFT" : Boolean.TRUE.equals(user.getIsActive()) ? "ACTIVE" : "INACTIVE")
                 .employeeCode(user.getEmployeeCode())
                 .commissionRate(user.getCommissionRate())
                 .isActive(user.getIsActive())
                 .approvalStatus(user.getApprovalStatus())
                 .passwordResetRequested(user.getPasswordResetRequested())
                 .passwordResetNotes(user.getPasswordResetNotes())
-                .roles(user.getRoles().stream().map(r -> r.getName()).collect(Collectors.toList()))
+                .statusReason(user.getStatusReason())
+                .roles(roleNames)
                 .permissions(perms)
                 .createdAt(user.getCreatedAt())
                 .updatedAt(user.getUpdatedAt())

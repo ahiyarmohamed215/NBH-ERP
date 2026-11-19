@@ -27,6 +27,14 @@ public interface UserRepository extends com.nbh.erp.common.repository.Recyclable
             "AND u.deletedAt IS NULL")
     Optional<User> findByUsernameOrEmailWithRolesAndPermissions(@org.springframework.data.repository.query.Param("usernameOrEmail") String usernameOrEmail);
 
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT u FROM User u " +
+            "JOIN u.roles r " +
+            "WHERE (UPPER(r.name) = UPPER(:roleName) OR UPPER(r.name) = CONCAT('ROLE_', UPPER(:roleName))) " +
+            "AND u.deletedAt IS NULL " +
+            "AND u.isActive = true " +
+            "ORDER BY u.updatedAt DESC, u.id ASC")
+    java.util.List<User> findActiveUsersByRoleName(@org.springframework.data.repository.query.Param("roleName") String roleName);
+
     boolean existsByUsername(String username);
     boolean existsByEmail(String email);
     boolean existsByUsernameIgnoreCase(String username);
@@ -35,9 +43,15 @@ public interface UserRepository extends com.nbh.erp.common.repository.Recyclable
     Optional<User> findByPhone(String phone);
     boolean existsByPhone(String phone);
 
+    String PHONE_DIGITS = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(u.phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '+', '')";
+
     @org.springframework.data.jpa.repository.Query("SELECT u FROM User u WHERE u.phone IS NOT NULL AND (" +
             "u.phone = :phone OR " +
             "(:normalizedPhone IS NOT NULL AND u.phone = :normalizedPhone) OR " +
+            "(:normalizedPhone IS NOT NULL AND (" + PHONE_DIGITS + " = REPLACE(:normalizedPhone, '+', '') OR " +
+            "(" + PHONE_DIGITS + " LIKE '0%' AND " + PHONE_DIGITS + " NOT LIKE '00%' AND " +
+            "CONCAT('94', SUBSTRING(" + PHONE_DIGITS + ", 2)) = REPLACE(:normalizedPhone, '+', '')) OR " +
+            "(" + PHONE_DIGITS + " LIKE '00%' AND SUBSTRING(" + PHONE_DIGITS + ", 3) = REPLACE(:normalizedPhone, '+', '')))) OR " +
             "(:cleanDigits IS NOT NULL AND :cleanDigits <> '' AND " +
             "REPLACE(REPLACE(REPLACE(REPLACE(u.phone, ' ', ''), '-', ''), '(', ''), ')', '') = :cleanDigits))")
     java.util.List<User> findMatchingPhone(
@@ -46,5 +60,6 @@ public interface UserRepository extends com.nbh.erp.common.repository.Recyclable
             @org.springframework.data.repository.query.Param("cleanDigits") String cleanDigits);
 
     org.springframework.data.domain.Page<User> findByApprovalStatusAndDeletedAtIsNull(String approvalStatus, org.springframework.data.domain.Pageable pageable);
+    java.util.List<User> findByPasswordResetRequestedTrueAndDeletedAtIsNullOrderByUpdatedAtAsc();
     long countByApprovalStatusAndDeletedAtIsNull(String approvalStatus);
 }

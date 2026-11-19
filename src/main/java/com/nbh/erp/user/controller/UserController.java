@@ -49,6 +49,39 @@ public class UserController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("User created successfully", created));
     }
 
+    @PostMapping("/drafts")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    public ResponseEntity<ApiResponse<UserDto>> createDraft(@RequestBody CreateUserRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(userService.saveDraft(null, request, false)));
+    }
+
+    @PutMapping("/{id}/draft")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    public ResponseEntity<ApiResponse<UserDto>> saveDraft(@PathVariable Long id, @RequestBody CreateUserRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(userService.saveDraft(id, request, false)));
+    }
+
+    @PostMapping("/{id}/complete")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    public ResponseEntity<ApiResponse<UserDto>> completeDraft(@PathVariable Long id, @Valid @RequestBody CreateUserRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(userService.saveDraft(id, request, true)));
+    }
+
+    @GetMapping("/password-reset-requests")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('USER')")
+    public ResponseEntity<ApiResponse<java.util.List<UserDto>>> passwordResetRequests() {
+        return ResponseEntity.ok(ApiResponse.ok(userService.getPasswordResetRequests()));
+    }
+
+    public record ResetPasswordRequest(@jakarta.validation.constraints.NotBlank String password) {}
+
+    @PostMapping("/{id}/reset-password")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request) {
+        userService.resetPassword(id, request.password());
+        return ResponseEntity.ok(ApiResponse.ok("Temporary password emailed. Employee must change it at next sign-in.", null));
+    }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
     @Operation(summary = "Update an existing user")
@@ -58,6 +91,17 @@ public class UserController {
     ) {
         UserDto updated = userService.updateUser(id, request);
         return ResponseEntity.ok(ApiResponse.ok("User updated successfully", updated));
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @Operation(summary = "Change user active status with reason")
+    public ResponseEntity<ApiResponse<UserDto>> changeStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.user.dto.UserStatusRequest request
+    ) {
+        UserDto updated = userService.changeStatus(id, request.status(), request.reason());
+        return ResponseEntity.ok(ApiResponse.ok("User status updated successfully", updated));
     }
 
     @PatchMapping("/{id}/toggle-active")

@@ -24,12 +24,25 @@ public class Role {
     @Column(nullable = false, unique = true, length = 50)
     private String name;
 
+    @Column(name = "role_code", length = 30)
+    private String roleCode;
+
+    public String getRoleCode() {
+        if (roleCode != null && !roleCode.isBlank()) {
+            return roleCode.trim();
+        }
+        return id != null ? String.format("ROL-%03d", id) : null;
+    }
+
     @Column(length = 255)
     private String description;
 
     @Column(length = 20)
     @Builder.Default
     private String status = "ACTIVE";
+
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
 
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(

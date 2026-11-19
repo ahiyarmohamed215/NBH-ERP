@@ -15,11 +15,15 @@ public class CreateRoleRequest {
     @NotBlank(message = "Role name is required")
     private String name;
 
+    private String roleCode;
+
     private String description;
 
     private String status;
 
     private List<String> permissions;
+
+    private List<Long> employeeIds;
 
     public CreateRoleRequest(String name, String description, List<String> permissions) {
         this.name = name;

@@ -27,24 +27,32 @@ public class RoleController {
 
     @GetMapping
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('ROLE')")
-    @Operation(summary = "Get all available system roles and their permissions, optionally filtered by search query")
+    @Operation(summary = "Get all available system roles and their permissions, optionally filtered by search query and status")
     public ResponseEntity<ApiResponse<List<RoleDto>>> getAllRoles(
-            @RequestParam(value = "search", required = false) String search
+            @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "status", required = false) String status
     ) {
-        List<RoleDto> roles = roleService.getAllRoles(search);
+        List<RoleDto> roles = roleService.getAllRoles(search, status);
         return ResponseEntity.ok(ApiResponse.ok(roles));
     }
 
     @GetMapping("/search")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('ROLE')")
-    @Operation(summary = "Search roles by name or description")
+    @Operation(summary = "Search roles by name or description, optionally filtered by status")
     public ResponseEntity<ApiResponse<List<RoleDto>>> searchRoles(
-            @RequestParam("query") String query
+            @RequestParam("query") String query,
+            @RequestParam(value = "status", required = false) String status
     ) {
-        List<RoleDto> roles = roleService.getAllRoles(query);
+        List<RoleDto> roles = roleService.getAllRoles(query, status);
         return ResponseEntity.ok(ApiResponse.ok(roles));
     }
 
+    @GetMapping("/{id}")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('ROLE')")
+    @Operation(summary = "Get role details by ID with assigned employee IDs")
+    public ResponseEntity<ApiResponse<RoleDto>> getRoleById(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.ok(roleService.getRoleById(id)));
+    }
 
     @GetMapping("/permissions")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('ROLE')")
@@ -56,7 +64,7 @@ public class RoleController {
 
     @PostMapping
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
-    @Operation(summary = "Create a custom user role")
+    @Operation(summary = "Create a custom user role with permissions and assigned employees")
     public ResponseEntity<ApiResponse<RoleDto>> createRole(@Valid @RequestBody CreateRoleRequest request) {
         RoleDto created = roleService.createRole(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Role created successfully", created));
@@ -64,13 +72,24 @@ public class RoleController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
-    @Operation(summary = "Update custom role permissions and description")
+    @Operation(summary = "Update custom role permissions, description, and assigned employees")
     public ResponseEntity<ApiResponse<RoleDto>> updateRole(
             @PathVariable Long id,
             @Valid @RequestBody UpdateRoleRequest request
     ) {
         RoleDto updated = roleService.updateRole(id, request);
         return ResponseEntity.ok(ApiResponse.ok("Role updated successfully", updated));
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
+    @Operation(summary = "Change role status with reason")
+    public ResponseEntity<ApiResponse<RoleDto>> changeStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.role.dto.RoleStatusRequest request
+    ) {
+        RoleDto updated = roleService.changeStatus(id, request.status(), request.reason());
+        return ResponseEntity.ok(ApiResponse.ok("Role status updated successfully", updated));
     }
 
     @DeleteMapping("/{id}")

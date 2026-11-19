@@ -25,7 +25,9 @@ public class UserPrincipal implements UserDetails {
     private final String email;
     private final String fullName;
     private final String phone;
+    private final String employeeCode;
     private final boolean active;
+    private final boolean mustChangePassword;
     private final long tokenVersion;
     private final java.util.List<String> roles;
     private final java.util.List<String> permissions;
@@ -38,7 +40,7 @@ public class UserPrincipal implements UserDetails {
 
         if (user.getRoles() != null) {
             user.getRoles().forEach(role -> {
-                if (role == null || !"ACTIVE".equals(role.getStatus())) return;
+                if (role == null || (role.getStatus() != null && "INACTIVE".equalsIgnoreCase(role.getStatus()))) return;
                 authorities.add(new SimpleGrantedAuthority(role.getName()));
                 roleNames.add(role.getName());
                 // Preserve the legacy stored role alias without granting unrelated roles.
@@ -65,8 +67,10 @@ public class UserPrincipal implements UserDetails {
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .phone(user.getPhone())
+                .employeeCode(user.getEmployeeCode())
                 .active(!user.isDeleted() && Boolean.TRUE.equals(user.getIsActive()) && "APPROVED".equals(user.getApprovalStatus()))
                 .tokenVersion(user.getTokenVersion())
+                .mustChangePassword(user.isMustChangePassword())
                 .roles(sortedRoles)
                 .permissions(sortedPermissions)
                 .authorities(authorities)

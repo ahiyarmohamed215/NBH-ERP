@@ -32,6 +32,8 @@ public class CreateUserRequest {
 
     private String phone;
 
+    private String employeeType;
+
     @NotEmpty(message = "At least one role must be assigned")
     private Set<String> roles;
 }
