@@ -61,9 +61,9 @@ app:
       retention-days: ${REFRESH_SESSION_RETENTION_DAYS:1}
       cleanup-cron: ${REFRESH_SESSION_CLEANUP_CRON:0 0 3 * * ?}
     initial-admin:
-      enabled: ${INITIAL_ADMIN_ENABLED:true}
+      enabled: ${INITIAL_ADMIN_ENABLED:false}
       username: ${INITIAL_ADMIN_USERNAME:superadmin}
-      password: ${INITIAL_ADMIN_PASSWORD:Mohamed@2662}
+      password: ${INITIAL_ADMIN_PASSWORD:}
       email: ${INITIAL_ADMIN_EMAIL:superadmin@nbh.com}
   company:
     name: ${APP_COMPANY_NAME:${COMPANY_NAME:NBH Direct Imports & Distributions}}
