@@ -16,6 +16,23 @@ export function usePurchasingStatusChange() {
     catch(error) {addToast(error.response?.data?.message || error.message || 'Status change failed','error');}
     finally {setBusy(false);}
   };
-  const statusChangeDialog=pending && <PurchasingStatusDialog pending={pending} reason={reason} onReasonChange={setReason} busy={busy} onClose={()=>setPending(null)} onConfirm={confirm}/>;
+  const statusChangeDialog = pending && (
+    <PurchasingStatusDialog
+      pending={pending}
+      title={pending.title}
+      confirmLabel={pending.confirmLabel}
+      closeLabel={pending.closeLabel}
+      reasonPlaceholder={pending.reasonPlaceholder}
+      targetOptions={pending.targetOptions}
+      onTargetChange={pending.onTargetChange}
+      confirmation={pending.confirmation}
+      zIndex={pending.zIndex || 2000}
+      reason={reason}
+      onReasonChange={setReason}
+      busy={busy}
+      onClose={() => setPending(null)}
+      onConfirm={confirm}
+    />
+  );
   return {requestStatusChange,statusChangeDialog};
 }

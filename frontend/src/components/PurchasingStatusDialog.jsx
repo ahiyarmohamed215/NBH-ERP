@@ -6,7 +6,7 @@ import './SupplierStatusDialog.css';
 import './PurchasingAppearance.css';
 
 const statusLabel=value=>String(value || '').toLowerCase().replaceAll('_',' ').replace(/\b\w/g,letter=>letter.toUpperCase());
-export default function PurchasingStatusDialog({pending,reason,onReasonChange,busy,onClose,onConfirm,confirmation,title:customTitle,confirmLabel,closeLabel,reasonPlaceholder,targetOptions,onTargetChange}) {
+export default function PurchasingStatusDialog({pending,reason,onReasonChange,busy,onClose,onConfirm,confirmation,title:customTitle,confirmLabel,closeLabel,reasonPlaceholder,targetOptions,onTargetChange,zIndex = 2000}) {
   const [touched,setTouched]=useState(false);
   const supplier=pending.type==='Supplier';
   const toneStatus = String((pending.type === 'Vehicle' ? pending.current : pending.target) || pending.current || pending.target || '').toUpperCase();
@@ -32,8 +32,8 @@ export default function PurchasingStatusDialog({pending,reason,onReasonChange,bu
 
   const error=!reason.trim()?'Enter a reason for this status change.':reason.trim().length>1000?'Reason must be 1000 characters or fewer.':'';
   const title=customTitle || (supplier?`${pending.target==='INACTIVE'?'Deactivate':'Activate'} supplier`:`Change ${pending.type} status`);
-  return <div className="modal-backdrop purchasing-no-shadows" style={{padding:12,zIndex:1300}}>
-    <div className={`glass-modal supplier-status-dialog ${toneClass}`} role="dialog" aria-modal="true" aria-label={`Change ${pending.type} status`}>
+  return <div className="modal-backdrop purchasing-no-shadows purchasing-status-backdrop" style={{padding:12,zIndex:zIndex || 2000}} onClick={(e)=>{if(e.target===e.currentTarget && !busy){setTouched(false);onClose();}}}>
+    <div className={`glass-modal supplier-status-dialog ${toneClass}`} role="dialog" aria-modal="true" aria-label={`Change ${pending.type} status`} onClick={(e)=>e.stopPropagation()}>
       <header><div className="purchasing-status-symbol"><Icon size={19}/></div><h3>{title}</h3><button type="button" aria-label="Close status change" disabled={busy} onClick={()=>{setTouched(false);onClose();}}><X size={18}/></button></header>
       <div className="purchasing-status-body">
         <div className="supplier-status-summary">
