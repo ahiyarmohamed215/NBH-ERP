@@ -1,0 +1,154 @@
+import {getReturnLifecycleStatus,getReturnCondition,getSettlementStatus,getSettlementLabel,returnConditionLabel,returnStatusLabel,canEditSalesReturn,conditionLabel} from '../utils/salesReturnStatus';
+export {getReturnCondition,getSettlementStatus,getSettlementLabel,canEditSalesReturn} from '../utils/salesReturnStatus';
+import StatusBadge from '../components/StatusBadge';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
+import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
+import {Plus} from 'lucide-react';
+import {salesReturnApi,salesApi,customerApi} from '../api/apiClient';
+import {useToast} from '../context/ToastContext';
+import {useAuth} from '../context/AuthContext';
+import {hasPermission} from '../utils/moduleAccess';
+import {useDataSync} from '../hooks/useDataSync';
+import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
+import DeliveryDirectory from '../components/DeliveryDirectory';
+import DateRangePicker,{matchesDateRange} from '../components/DateRangePicker';
+import FilterSelect from '../components/FilterSelect';
+import SalesReturnDetailsModal,{salesReturnDetails,salesReturnDetailsColumns} from '../components/SalesReturnDetailsModal';
+import SalesReturnProductModal from '../components/SalesReturnProductModal';
+import SalesReturnWorkspace from '../components/SalesReturnWorkspace';
+import {returnMoney,combineReturnDocuments} from '../utils/salesReturnPlan';
+import {printA4Report} from '../utils/printReport';
+import '../views/DeliveryTheme.css';
+import '../components/SalesReturnWorkspace.css';
+
+const unwrap=response=>response.data?.data || response.data;
+const escape=value=>String(value ?? '—').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const matchesStatus=(row,filter)=>!filter || filter==='ALL' || getSettlementStatus(row)===filter;
+const getItemCondition=row=>{if(row._item?.conditionType){const c=String(row._item.conditionType).toUpperCase();return c==='RESTOCKABLE'||c==='APPROVED'?'GOOD_RETURN':c;}return getReturnCondition(row);};
+const matchesCondition=(row,filter)=>!filter || filter==='ALL' || getItemCondition(row)===filter;
+const sortNewestFirst=(a,b)=>{
+ const idA=Number(a.id)||0;
+ const idB=Number(b.id)||0;
+ if(idA && idB && idA!==idB)return idB-idA;
+ const dateA=a.createdAt||a.returnDate||'';
+ const dateB=b.createdAt||b.returnDate||'';
+ return String(dateB).localeCompare(String(dateA));
+};
+
+
+function ApplyReturnCredit({record,onClose,onApplied}) {
+ const saveKey=useRef(null);
+ const [invoices,setInvoices]=useState([]),[invoiceId,setInvoiceId]=useState(''),[amount,setAmount]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{let active=true;salesApi.search({customerId:record.customerId}).then(response=>{const data=unwrap(response);if(active)setInvoices((Array.isArray(data)?data:data?.content || []).filter(invoice=>invoice.id!==record.invoiceId && invoice.customerId===record.customerId && ['COMPLETED','PARTIAL','PAID'].includes(invoice.status) && Number(invoice.balanceAmount)>0 && invoice.invoiceDate>=record.returnDate));}).catch(()=>{if(active)setError('Could not load customer invoices. Close and retry.');});return()=>{active=false;};},[record]);
+ const invoice=invoices.find(invoice=>String(invoice.id)===String(invoiceId));
+ const apply=async event=>{event.preventDefault();const value=Number(amount);if(!invoice || value<=0 || value>Number(record.availableCredit) || value>Number(invoice.balanceAmount)){setError('Choose an invoice and an amount within its balance and available credit.');return;}setBusy(true);setError('');try{await salesReturnApi.applyCredit(record.creditNoteId,{invoiceId:Number(invoiceId),amount:value},saveKey.current ||= crypto.randomUUID());onApplied();}catch(error){setError(error.response?.data?.message || 'Could not apply credit.');}finally{setBusy(false);}};
+ return <div className="modal-backdrop sales-return-credit-backdrop"><form className="glass-modal sales-return-credit" role="dialog" aria-modal="true" aria-label="Apply sales return credit" onSubmit={apply}>
+  <h2>Apply Return Credit</h2><p>Available: {returnMoney(record.availableCredit)}</p>
+  <label>Customer invoice *<FilterSelect variant="field" aria-label="Invoice for return credit" value={invoiceId} disabled={busy} onChange={event=>{setInvoiceId(event.target.value);saveKey.current=null;const row=invoices.find(invoice=>String(invoice.id)===event.target.value);setAmount(row?Math.min(Number(row.balanceAmount),Number(record.availableCredit)).toFixed(2):'');}}><option value="">Select next invoice</option>{invoices.map(invoice=><option value={invoice.id} key={invoice.id}>{invoice.invoiceNumber} · {returnMoney(invoice.balanceAmount)}</option>)}</FilterSelect></label>
+  {!invoices.length && <p>No later invoice with an unpaid balance is available. The credit stays available for a future invoice.</p>}
+  <label>Amount *<input className="erp-field" inputMode="decimal" aria-label="Return credit amount" value={amount} disabled={busy} onChange={event=>{if(/^\d*(?:\.\d{0,2})?$/.test(event.target.value)){setAmount(event.target.value);saveKey.current=null;}}}/></label>
+  {error && <p role="alert" className="sales-return-error">{error}</p>}
+  <footer><button type="button" className="erp-button" disabled={busy} onClick={onClose}>Cancel</button><button className="erp-button erp-button-primary" disabled={busy || !invoice}>{busy?'Applying...':'Apply Credit'}</button></footer>
+ </form></div>;
+}
+
+export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceChange},ref) {
+ const {addToast}=useToast(),{user}=useAuth();
+ const {requestStatusChange,statusChangeDialog}=usePurchasingStatusChange();
+ const canCreate=hasPermission(user,'SALES_RETURN'),canApply=hasPermission(user,'PAYMENT_CREATE');
+ const [returns,setReturns]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState('ALL'),[conditionFilter,setConditionFilter]=useState('ALL'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[editor,setEditor]=useState(false),[viewing,setViewing]=useState(null),[viewingProduct,setViewingProduct]=useState(null),[credit,setCredit]=useState(null),[customersMap,setCustomersMap]=useState({});
+ const load=useCallback(async()=>{setLoading(true);setError('');try{const response=await salesReturnApi.search({size:100,sort:'id,desc'});const data=unwrap(response);const list=Array.isArray(data)?data:data?.content || [];setReturns(list.slice().sort(sortNewestFirst));}catch(error){setError(error.response?.data?.message || 'Could not load sales returns. Refresh to retry.');}finally{setLoading(false);}},[]);
+ useEffect(()=>{load();},[load]);useDataSync(load,['erp:sales_updated'],[],['sales','returns','payments']);
+ useEffect(()=>{let active=true;customerApi.getAll().then(res=>{const list=unwrap(res);if(active && Array.isArray(list)){const map={};for(const c of list){map[c.id]=c;}setCustomersMap(map);}}).catch(()=>{});return()=>{active=false;};},[]);
+ const getCustomerAddress=useCallback(row=>row.customerAddress || (row.customerId?customersMap[row.customerId]?.address:'') || '',[customersMap]);
+ useEffect(()=>{onWorkspaceChange?.(editor);return()=>onWorkspaceChange?.(false);},[editor,onWorkspaceChange]);
+ useImperativeHandle(ref,()=>({openCreate:()=>{if(canCreate)setEditor(true);}}),[canCreate]);
+ const fetchDetails=async row=>{const detail=unwrap(await salesReturnApi.getById(row.id));return detail.documents?.length?detail:combineReturnDocuments(detail.batchReference?unwrap(await salesReturnApi.getBatch(detail.batchReference)):[detail]);};
+ const handleCancelReturn = (record) => {
+  if (!record) return;
+  const isDraft = record.status === 'DRAFT' || getReturnLifecycleStatus(record) === 'DRAFT';
+  requestStatusChange({
+   type: 'Return',
+   number: record.returnNumber,
+   title: `Cancel Sales Return #${record.returnNumber}`,
+   confirmLabel: isDraft ? 'Cancel Draft' : 'Cancel Return',
+   closeLabel: 'Keep Return',
+   current: getSettlementStatus(record) || record.status,
+   target: 'CANCELLED',
+   zIndex: 2000,
+   reasonPlaceholder: 'Explain why this sales return is being cancelled (e.g. returned in error, duplicate entry)...',
+   description: isDraft
+    ? `Cancel draft ${record.returnNumber}? This draft will be marked as cancelled.`
+    : `Are you sure you want to cancel return ${record.returnNumber}? Restocked items will be removed from inventory. Applied credit will be reversed, and customer balances and sales progress recalculated.`,
+   onConfirm: async (reason) => {
+    await salesReturnApi.cancel(record.id, reason);
+    addToast(`Sales return ${record.returnNumber} has been cancelled`, 'success');
+    setViewing(null);
+    setViewingProduct(null);
+    await load();
+   },
+  });
+ };
+ const handleEditReturn = async (row,productId) => {
+  if (!canCreate || !canEditSalesReturn(row)) {
+   addToast('This sales return cannot be edited.', 'error');
+   return;
+  }
+  try {
+   const detail = await fetchDetails(row);
+   if(!canEditSalesReturn(detail)){setViewing(current=>current?.id===detail.id?detail:current);addToast('This sales return can no longer be edited because its credit or delivery has been processed.','error');load();return;}
+   setViewing(null);
+   setEditor({
+    mode: 'edit',
+    customerId: detail.customerId,
+    deliveryId: detail.deliveryId,
+    record: detail,
+    productId
+   });
+  } catch (err) {
+   addToast(err.response?.data?.message || 'Could not load sales return for editing.', 'error');
+  }
+ };
+
+ const inspect=async row=>{try{setViewing(await fetchDetails(row));}catch(error){addToast(error.response?.data?.message || 'Could not open sales return.','error');}};
+ const inspectProduct=async row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;try{const detail=await fetchDetails(orig);const item=row._item?(detail.items?.find(it=>(it.id!=null && row._item.id!=null && it.id===row._item.id) || (it.productId===row._item.productId && it.conditionType===row._item.conditionType)) || row._item):(detail.items?.[0] || null);if(item){setViewingProduct({record:detail,item});}else{setViewing(detail);}}catch{if(row._item || orig.items?.[0]){setViewingProduct({record:orig,item:row._item || orig.items?.[0]});}else{inspect(orig);}}};
+ const print=record=>{
+  const columns=salesReturnDetailsColumns(record);
+  printA4Report({title:`Sales Return ${escape(record.returnNumber)}`,metaItems:[{label:'Status',value:getReturnLifecycleStatus(record)==='CREATED'?'Created':getSettlementLabel(getReturnLifecycleStatus(record))},...salesReturnDetails(record).map(detail=>({...detail,value:escape(detail.value)}))],columns:columns.map((column,index)=>({header:column.label,accessor:String(index),align:column.numeric?'right':'left'})),data:(record.items || []).map(line=>Object.fromEntries(columns.map((column,index)=>[String(index),escape(column.value(line))])))});
+ };
+
+ 
+ const sorted=[...returns].sort(sortNewestFirst);
+ const filtered=sorted.filter(row=>matchesStatus(row,statusFilter) && matchesDateRange(row.returnDate,from,to) && `${row.returnNumber} ${row.customerName} ${row.customerCode} ${getCustomerAddress(row)} ${row.invoiceNumber} ${row.creditNoteNumber || ''} ${row.deliveryNumber || ''} ${row.rejectedDeliveryNumber || ''}`.toLowerCase().includes(query.toLowerCase()));
+ const rows=filtered.flatMap(row=>{const items=(row.items || []);if(!items.length)return [row];return items.map((item,index)=>({...row,_item:item,id:items.length===1?row.id:`${row.id}-${index}`}));}).filter(row=>matchesCondition(row,conditionFilter));
+ 
+ if(editor)return <SalesReturnWorkspace initialCustomerId={editor.customerId} initialDeliveryId={editor.deliveryId} initialReturn={editor.record} initialEditProductId={editor.productId} onDraftSaved={draft=>{setEditor(false);if(draft?.id){setReturns(prev=>{const remaining=prev.filter(r=>r.id!==draft.id);return [draft,...remaining].sort(sortNewestFirst);});}load();addToast('Sales return draft saved.','success');}} onClose={()=>setEditor(false)} onSaved={created=>{setEditor(false);if(Array.isArray(created) && created.length>0){setReturns(prev=>{const existingIds=new Set(created.map(c=>c.id));const remaining=prev.filter(r=>!existingIds.has(r.id));return [...created,...remaining].sort(sortNewestFirst);});}load();const count=new Set((created || []).map(record=>record.batchReference || record.id)).size;addToast(editor.record && editor.record.status!=='DRAFT'?`Sales return ${editor.record.returnNumber} updated. Balances updated.`:`${count} sales return${count===1?'':'s'} created.`,'success');}}/>;
+ return <div className="sales-returns-page" data-embedded={embedded}>
+  {!embedded && <header className="erp-page-header"><div><h1 className="erp-page-title">Sales Returns</h1><p className="erp-page-description">Return invoiced products and manage customer credit.</p></div></header>}
+  {error && <p role="alert" className="sales-return-error">{error}</p>}
+  <DeliveryDirectory className="sales-return-directory" title="Sales Returns" rows={rows} query={query} onQuery={setQuery} loading={loading} onRefresh={load} canEdit={row =>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;return canCreate && canEditSalesReturn(orig);}} onEdit={row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;handleEditReturn(orig,row._item?.productId);}} onView={inspectProduct} onPrint={async row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;try{print(await fetchDetails(orig));}catch{addToast('Could not load sales return for printing.','error');}}}
+   emptyState={<SalesTableEmptyState colSpan={8} title={returns.length?'No Sales Returns Match Your Filters':'No Sales Returns Found'} description={returns.length?'Try a different search or clear the filters to see more sales returns.':'Click + New Sales Return to return products from a customer invoice.'}/>}
+   toolbarActions={<button type="button" className="erp-button erp-button-primary sales-return-create" disabled={!canCreate} onClick={()=>setEditor(true)}><Plus size={15}/>New Sales Return</button>}
+   filters={<><DateRangePicker documentType="Sales Return" placeholder="Date Range" from={from} to={to} onChange={(from,to)=>{setFrom(from);setTo(to);}}/><FilterSelect searchable={false} aria-label="Sales return status" title="Filter by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="CREDIT_AVAILABLE">Credit Available</option><option value="DEDUCTED_IN_INVOICE">Deducted in Invoice</option><option value="NOT_ADDED_TO_DELIVERY">Not Added to Delivery</option><option value="ADDED_TO_DELIVERY">Added to Delivery</option><option value="RETURNED_TO_CUSTOMER">Returned to Customer</option><option value="DRAFT">Draft</option><option value="CANCELLED">Cancelled</option></FilterSelect><FilterSelect searchable={false} aria-label="Sales return condition" title="Filter by condition" value={conditionFilter} onChange={event=>setConditionFilter(event.target.value)}><option value="ALL">All Conditions</option><option value="GOOD_RETURN">Good Return</option><option value="DAMAGED">Damaged</option><option value="REJECTED">Rejected</option></FilterSelect></>}
+   columns={[
+    {label:'Return number',code:true,value:row=>row.returnNumber},
+    {label:'Customer',className:'onhold-customer-name',render:row=>{
+      const address=getCustomerAddress(row);
+      return <>
+       <span>{row.customerName || '—'}</span>
+       {address ? <small className="onhold-customer-address">{address}</small> : null}
+      </>;
+    }},
+    {label:'Product',value:row=>row._item?row._item.productName:(row.items||[]).map(item=>item.productName).filter((v,i,a)=>a.indexOf(v)===i).join(' / ')},
+    {label:'Return amount',numeric:true,value:row=>row._item?returnMoney(row._item.totalAmount):returnMoney(row.totalAmount)},
+    {label:'Date',value:row=>row.returnDate},
+    {label:'Condition',render:row=>{if(row._item){const c=row._item.conditionType==='RESTOCKABLE'?'GOOD_RETURN':row._item.conditionType;return c?<StatusBadge status={c} label={conditionLabel(c)}/>:'—';}return getReturnCondition(row)?<StatusBadge status={getReturnCondition(row)} label={returnConditionLabel(row)}/>:'—';}},
+    {label:'Status',render:row=><StatusBadge status={getSettlementStatus(row)} label={returnStatusLabel(row)}/>}
+
+   ]}/>
+  {viewingProduct && <SalesReturnProductModal record={viewingProduct.record} item={viewingProduct.item} canManage={canCreate} onClose={()=>setViewingProduct(null)} onPrint={()=>print(viewingProduct.record)} onEdit={item=>{const rec=viewingProduct.record;setViewingProduct(null);handleEditReturn(rec,item.productId);}} onCancel={()=>handleCancelReturn(viewingProduct.record)}/>}
+  {viewing && <SalesReturnDetailsModal record={viewing} canManage={canCreate} canApply={canApply} onClose={()=>setViewing(null)} onPrint={()=>print(viewing)} onEdit={()=>handleEditReturn(viewing)} onEditProduct={item=>handleEditReturn(viewing,item.productId)} onCancel={()=>handleCancelReturn(viewing)} onApplyCredit={setCredit}/>}
+  {credit && <ApplyReturnCredit record={credit} onClose={()=>setCredit(null)} onApplied={()=>{setCredit(null);setViewing(null);setViewingProduct(null);load();addToast('Return credit applied to invoice.','success');}}/>}
+  {statusChangeDialog}
+ </div>;
+});

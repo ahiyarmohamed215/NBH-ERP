@@ -1,0 +1,7 @@
+.sr-product-modal.purchase-inspection{width:min(860px,calc(100vw - 24px));max-width:860px;}
+.sr-product-modal .master-details-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:16px 28px!important;}
+.sr-product-modal-badges{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.sr-product-modal-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+@media(max-width:640px){
+ .sr-product-modal .master-details-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px 16px!important;}
+}

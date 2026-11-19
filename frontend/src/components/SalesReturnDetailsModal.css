@@ -1,0 +1,25 @@
+.sales-return-inspection .purchase-inspection-details-card{height:auto;min-height:96px}
+.sales-return-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{max-height:none;overflow:visible;grid-template-columns:repeat(3,minmax(0,1fr))}
+.sales-return-inspection .purchase-inspection-table table{min-width:850px}
+.sales-return-inspection .purchase-inspection-table td{vertical-align:middle}
+.sales-return-inspection .sales-return-source-cell{display:flex;flex-direction:column;gap:3px;white-space:nowrap}
+.sales-return-inspection .sales-return-source-cell small{color:#64748b;font-size:11px}
+.sales-return-inspection .sales-return-detail-edit{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#475569;cursor:pointer}
+.sales-return-inspection .sales-return-detail-edit:hover{background:#eff6ff;border-color:#93c5fd;color:#0284c7}
+.sales-return-inspection .sales-return-detail-edit:focus-visible{outline:2px solid #0284c7;outline-offset:2px}
+.sales-return-inspection .sales-return-detail-locked{color:#94a3b8}
+@media(max-width:760px){.sales-return-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.sales-return-inspection .sales-return-invoice-link{padding:0;border:0;background:transparent;color:#0284c7;text-align:left;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.sales-return-inspection .sales-return-invoice-link:hover{color:#0369a1}
+.sales-return-inspection .sales-return-invoice-link:focus-visible{outline:2px solid #0284c7;outline-offset:3px;border-radius:2px}
+.sales-return-inspection .sales-return-invoice-link:disabled{opacity:.6;cursor:wait}
+.sales-return-invoice-error{margin:0 20px 12px;padding:8px 12px;border:1px solid #fecdd3;border-radius:6px;background:#fff1f2;color:#be123c;font-size:12px}
+
+.sales-return-inspection .sales-return-product-cell{display:block;min-width:150px;white-space:normal;overflow-wrap:anywhere;font-family:var(--font-sans);font-weight:400;color:var(--erp-text)}
+.sales-return-inspection .sales-return-product-cell strong{display:block;font:inherit;font-weight:600;color:var(--erp-text)}
+.sales-return-inspection .sales-return-product-cell small{display:block;font:inherit;margin-top:2px;font-size:var(--erp-text-small);font-weight:400;color:var(--erp-muted)}
+
+.sales-return-inspection .purchase-inspection-detail-actions{display:flex;align-items:center;flex-wrap:nowrap;max-width:none;gap:8px;white-space:nowrap}
+.sales-return-inspection .purchase-inspection-detail-actions .btn{flex-shrink:0}
+@media(max-width:600px){.sales-return-inspection .purchase-inspection-detail-actions{max-width:100%;min-width:0;overflow-x:auto;justify-content:flex-start}}
