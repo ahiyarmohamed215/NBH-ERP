@@ -10,7 +10,7 @@ sql = sorted((root / "src/main/resources/db/migration").glob("V*__*.sql"))
 java = sorted((root / "src/main/java/db/migration").glob("V*__*.java"))
 files = sql + java
 versions = [int(re.match(r"V(\d+)__", path.name)[1]) for path in files]
-assert len(files) == 53 and sorted(versions) == list(range(1, 54)), "Expected exactly V1-V53"
+assert versions and max(versions) >= 53 and sorted(versions) == list(range(1, max(versions) + 1)), "Expected contiguous migrations including original V1-V53"
 tracked = set(subprocess.check_output(["git", "ls-files"], cwd=root, text=True).splitlines())
 for path in files:
     relative = path.relative_to(root).as_posix()
@@ -30,4 +30,4 @@ with zipfile.ZipFile(sys.argv[1]) as jar:
     for path in java:
         assert f"BOOT-INF/classes/db/migration/{path.stem}.class" in names, f"Missing Java migration: {path.name}"
     assert "BOOT-INF/classes/application-prod.yml" in names, "Missing production profile"
-print(f"PASS: {len(sql)} SQL + {len(java)} Java migrations; V1-V53 tracked and packaged; SQL bytes match source.")
+print(f"PASS: {len(sql)} SQL + {len(java)} Java migrations; V1-V{max(versions)} tracked and packaged; SQL bytes match source.")

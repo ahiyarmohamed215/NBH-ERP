@@ -1,0 +1,4 @@
+ALTER TABLE deliveries ADD COLUMN delivery_type VARCHAR(20) NOT NULL DEFAULT 'DELIVERY';
+ALTER TABLE deliveries ADD COLUMN pickup_name VARCHAR(100) NULL;
+ALTER TABLE deliveries ADD COLUMN pickup_nic VARCHAR(12) NULL;
+ALTER TABLE deliveries ADD COLUMN pickup_collected_at DATETIME NULL;

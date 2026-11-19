@@ -1,0 +1,1 @@
+ALTER TABLE vehicles ADD COLUMN status_reason VARCHAR(1000) NULL;
