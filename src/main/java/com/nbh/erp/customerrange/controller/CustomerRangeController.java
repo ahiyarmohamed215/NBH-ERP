@@ -76,8 +76,11 @@ public class CustomerRangeController {
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET') or hasAuthority('SALES_CREATE')")
     public ResponseEntity<ApiResponse<CustomerMonthlyProgressDto>> getCustomerProgress(
             @PathVariable Long customerId,
-            @RequestParam(required = false) BigDecimal cartTotal) {
-        CustomerMonthlyProgressDto dto = customerRangeService.getCustomerProgress(customerId, cartTotal);
+            @RequestParam(required = false) BigDecimal cartTotal,
+            @RequestParam(required = false) String yearMonth) {
+        String month = yearMonth == null || yearMonth.isBlank() ? customerRangeService.getCurrentYearMonth() : yearMonth;
+        try { java.time.YearMonth.parse(month); } catch (java.time.format.DateTimeParseException e) { throw new com.nbh.erp.common.exception.BusinessException("Select a valid calculation month"); }
+        CustomerMonthlyProgressDto dto = customerRangeService.getCustomerProgress(customerId, cartTotal, month);
         return ResponseEntity.ok(ApiResponse.ok(dto));
     }
 
@@ -118,7 +121,7 @@ public class CustomerRangeController {
     // =========================================================================
 
     @GetMapping("/manager-dashboard")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET')")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','ROLE_MANAGER','ROLE_DIRECTOR','CUSTOMER_TARGET_MANAGE')")
     public ResponseEntity<ApiResponse<ManagerRangeDashboardDto>> getManagerDashboard(
             @RequestParam(required = false) String yearMonth,
             @RequestParam(required = false) Long staffId,
@@ -132,7 +135,7 @@ public class CustomerRangeController {
     }
 
     @GetMapping("/staff-performance")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET')")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','ROLE_MANAGER','ROLE_DIRECTOR','CUSTOMER_TARGET_MANAGE')")
     public ResponseEntity<ApiResponse<List<StaffPerformanceDto>>> getStaffPerformance(
             @RequestParam(required = false) String yearMonth) {
         List<StaffPerformanceDto> report = customerRangeService.getStaffPerformanceReport(yearMonth);

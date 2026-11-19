@@ -27,6 +27,7 @@ public class CustomerService {
     @org.springframework.beans.factory.annotation.Autowired private com.nbh.erp.recyclebin.RecycleBinService recycleBin;
 
     private final CustomerRepository customerRepository;
+    private final CustomerAccountService accounts;
     private final InvoiceRepository invoiceRepository;
     private final AuditLogService auditLogService;
     private final CustomerAssignmentPolicy assignmentPolicy;
@@ -34,19 +35,19 @@ public class CustomerService {
     @Transactional(readOnly = true)
     public List<CustomerDto> getAllCustomers() {
         return customerRepository.findByIsActiveTrue().stream()
-                .map(CustomerDto::from)
+                .map(c -> accounts.enrich(CustomerDto.from(c)))
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<CustomerDto> getDirectoryCustomers() {
-        return customerRepository.findAll().stream().map(CustomerDto::from).toList();
+        return customerRepository.findAll().stream().map(c -> accounts.enrich(CustomerDto.from(c))).toList();
     }
 
     @Transactional(readOnly = true)
     public List<CustomerDto> getActiveCustomers() {
         return customerRepository.findByIsActiveTrue().stream()
-                .map(CustomerDto::from)
+                .map(c -> accounts.enrich(CustomerDto.from(c)))
                 .collect(Collectors.toList());
     }
 
@@ -56,15 +57,37 @@ public class CustomerService {
             return getAllCustomers();
         }
         return customerRepository.searchCustomers(query).stream()
-                .map(CustomerDto::from)
+                .map(c -> accounts.enrich(CustomerDto.from(c)))
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
+    public Customer findEntityByIdOrPublicId(String idOrPublicId) {
+        if (idOrPublicId == null || idOrPublicId.isBlank()) {
+            throw new ResourceNotFoundException("Customer identifier cannot be blank");
+        }
+        if (idOrPublicId.matches("^\\d+$")) {
+            return customerRepository.findById(Long.valueOf(idOrPublicId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", idOrPublicId));
+        }
+        if (idOrPublicId.startsWith("cus_")) {
+            return customerRepository.findByPublicId(idOrPublicId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Customer", "publicId", idOrPublicId));
+        }
+        return customerRepository.findByCustomerCode(idOrPublicId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer", "customerCode", idOrPublicId));
+    }
+
+    public CustomerDto getCustomerByIdOrPublicId(String idOrPublicId) {
+        Customer customer = findEntityByIdOrPublicId(idOrPublicId);
+        CustomerRepository.requireActive(customer);
+        return accounts.enrich(CustomerDto.from(customer));
+    }
+
     public CustomerDto getCustomerById(Long id) {
         Customer customer = customerRepository.findByIdAndIsActiveTrue(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", id));
-        return CustomerDto.from(customer);
+        return accounts.enrich(CustomerDto.from(customer));
     }
 
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)

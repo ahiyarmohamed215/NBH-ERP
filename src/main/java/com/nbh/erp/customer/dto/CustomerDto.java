@@ -18,6 +18,7 @@ import java.util.Set;
 @AllArgsConstructor
 public class CustomerDto {
     private Long id;
+    private String publicId;
     private String customerCode;
     private String code;
     private String name;
@@ -27,6 +28,7 @@ public class CustomerDto {
     private String address;
     private BigDecimal creditLimit;
     private BigDecimal currentBalance;
+    private BigDecimal advanceBalance;
     private Boolean isActive;
     private Boolean draft;
 
@@ -82,6 +84,7 @@ public class CustomerDto {
 
         return CustomerDto.builder()
                 .id(c.getId())
+                .publicId(c.getPublicId())
                 .customerCode(c.getCustomerCode())
                 .code(c.getCustomerCode())
                 .name(c.getName())

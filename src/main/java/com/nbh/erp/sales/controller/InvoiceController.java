@@ -27,15 +27,20 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Sales & Invoicing", description = "Point of Sale, Billing, and Held Carts APIs")
 public class InvoiceController {
-    public record CompleteHeldRequest(@jakarta.validation.constraints.NotEmpty java.util.List<@jakarta.validation.constraints.NotNull Long> ids,java.util.Map<Long,Long> expectedVersions,com.nbh.erp.sales.dto.InvoicePacking packing) {}
+    public record CompleteHeldRequest(@jakarta.validation.constraints.NotEmpty java.util.List<@jakarta.validation.constraints.NotNull Long> ids,java.util.Map<Long,Long> expectedVersions,com.nbh.erp.sales.dto.InvoicePacking packing,Boolean cashDiscount,java.util.Map<Long,java.math.BigDecimal> returnCredits,java.math.BigDecimal discountAmount,java.math.BigDecimal discountPercent,java.math.BigDecimal cashDiscountPercent) {}
     @PostMapping("/complete-held")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_EDIT')")
     public com.nbh.erp.common.dto.ApiResponse<?> completeHeld(@Valid @RequestBody CompleteHeldRequest request) {
-        return com.nbh.erp.common.dto.ApiResponse.ok(invoiceService.completeHeldInvoices(request.ids(),request.expectedVersions(),request.packing()));
+        return com.nbh.erp.common.dto.ApiResponse.ok(invoiceService.completeHeldInvoices(request.ids(),request.expectedVersions(),request.packing(),Boolean.TRUE.equals(request.cashDiscount()),request.returnCredits(),request.discountAmount(),request.discountPercent(),request.cashDiscountPercent()));
     }
 
 
     private final InvoiceService invoiceService;
+    private final com.nbh.erp.customer.service.CustomerAccountService customerAccounts;
+    @GetMapping("/customer/{customerId}/account")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMERS') or hasAuthority('SALES_CREATE')")
+    public ApiResponse<?> customerAccount(@PathVariable Long customerId){return ApiResponse.ok(customerAccounts.account(customerId));}
+
     private final com.nbh.erp.sales.service.PosAllocationService posAllocations;
     @GetMapping("/pos/stock-limits")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE','SALES_EDIT')")
@@ -44,7 +49,7 @@ public class InvoiceController {
     private final com.nbh.erp.sales.service.PosProgressService posProgress;
 
     @GetMapping("/held/workspace")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     public ApiResponse<?> heldWorkspace(@RequestParam(defaultValue="mine") String scope,@RequestParam(required=false) String query,@RequestParam(required=false) Long excludeId,@RequestParam(defaultValue="false") boolean history){return ApiResponse.ok(invoiceService.heldWorkspace(scope,query,excludeId,history));}
 
     @PostMapping("/held/merge-preview")
@@ -56,7 +61,7 @@ public class InvoiceController {
     public ApiResponse<?> progress(@RequestParam Long customerId,@RequestParam(required=false) Long billId,@RequestParam(required=false) String month){return ApiResponse.ok(posProgress.progress(customerId,billId,month));}
 
     @GetMapping
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     @Operation(summary = "Search sales invoices with date, warehouse, customer, and cashier filters")
     public ResponseEntity<ApiResponse<PagedResponse<InvoiceDto>>> searchInvoices(
             @RequestParam(required = false) Long warehouseId,
@@ -77,7 +82,7 @@ public class InvoiceController {
     }
 
     @GetMapping("/held")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     @Operation(summary = "Get list of held sales invoices (isolated per cashier for regular sales staff)")
     public ResponseEntity<ApiResponse<List<InvoiceDto>>> getHeldInvoices(
             @RequestParam(required = false) String cashier
@@ -86,7 +91,7 @@ public class InvoiceController {
     }
 
     @GetMapping("/cashiers/summary")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     @Operation(summary = "Get per-cashier sales and held billing summary")
     public ResponseEntity<ApiResponse<List<CashierSalesSummaryDto>>> getCashierSalesSummary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -97,9 +102,12 @@ public class InvoiceController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     @Operation(summary = "Get invoice by ID")
-    public ResponseEntity<ApiResponse<InvoiceDto>> getInvoiceById(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<InvoiceDto>> getInvoiceById(@PathVariable String id) {
+        return ResponseEntity.ok(ApiResponse.ok(invoiceService.getInvoiceByIdOrPublicId(id)));
+    }
+    public ResponseEntity<ApiResponse<InvoiceDto>> legacyGetInvoiceById(Long id) {
         return ResponseEntity.ok(ApiResponse.ok(invoiceService.getInvoiceById(id)));
     }
 
@@ -114,7 +122,7 @@ public class InvoiceController {
     }
 
     @GetMapping("/number/{number}")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES') or T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     @Operation(summary = "Get invoice by invoice number (e.g. INV-2026-000001)")
     public ResponseEntity<ApiResponse<InvoiceDto>> getInvoiceByNumber(@PathVariable String number) {
         return ResponseEntity.ok(ApiResponse.ok(invoiceService.getInvoiceByNumber(number)));

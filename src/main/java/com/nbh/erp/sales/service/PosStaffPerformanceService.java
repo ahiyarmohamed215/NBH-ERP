@@ -35,93 +35,140 @@ public class PosStaffPerformanceService {
         List<TargetAchievement> achievements=new ArrayList<>();
         Totals(String username,String name){this.username=username;this.name=name;}
     }
-    private BigDecimal amount(Invoice bill){return bill.getOriginalHeldTotal()!=null?bill.getOriginalHeldTotal():originals.read(bill).getNetTotal();}
+    private static boolean cancelled(Invoice bill) {
+        return bill == null || Set.of("CANCELLED", "VOIDED", "INVOICE_CANCELLED").contains(bill.getStatus());
+    }
+    private static BigDecimal money(BigDecimal value) {
+        return com.nbh.erp.customerrange.service.RangeContributions.money(value);
+    }
+    private record Contribution(Invoice bill, LocalDate date, BigDecimal amount) {}
+
     @Transactional(readOnly=true)
-    public Performance performance(String requestedMonth){
+    public Performance performance(String requestedMonth) {
         YearMonth month;
-        try{month=requestedMonth==null || requestedMonth.isBlank()?YearMonth.from(LocalDate.now(clock)):YearMonth.parse(requestedMonth);}
-        catch(java.time.DateTimeException error){throw new BusinessException("Choose a valid month (YYYY-MM)");}
+        try { month=requestedMonth==null || requestedMonth.isBlank()?YearMonth.from(LocalDate.now(clock)):YearMonth.parse(requestedMonth); }
+        catch (DateTimeException error) { throw new BusinessException("Choose a valid month (YYYY-MM)"); }
         LocalDate start=month.atDay(1),end=month.atEndOfMonth();
         Map<String,Totals> totals=new HashMap<>();
         var people=users.findAll();
-        for(var person:people)if(Boolean.TRUE.equals(person.getIsActive()) && "APPROVED".equals(person.getApprovalStatus()) && person.getRoles().stream().filter(r->"ACTIVE".equals(r.getStatus())).anyMatch(r->Set.of("ADMIN","ROLE_ADMIN","SUPER_ADMIN","ROLE_SUPER_ADMIN").contains(r.getName()) || r.getPermissions().stream().anyMatch(p->"SALES_CREATE".equals(p.getName()))))
-            totals.put(person.getUsername(),new Totals(person.getUsername(),person.getFullName()));
-        Map<String,String> names=new HashMap<>();people.forEach(p->names.put(p.getUsername(),p.getFullName()));
-        var copies=invoices.findWarehouseOriginals();
+        Map<String,String> names=new HashMap<>();
+        for(var person:people) {
+            names.put(person.getUsername(),person.getFullName());
+            if(Boolean.TRUE.equals(person.getIsActive()) && "APPROVED".equals(person.getApprovalStatus()) && person.getRoles().stream()
+                    .filter(role->"ACTIVE".equals(role.getStatus())).anyMatch(role->Set.of("ADMIN","ROLE_ADMIN","SUPER_ADMIN","ROLE_SUPER_ADMIN").contains(role.getName())
+                    || role.getPermissions().stream().anyMatch(permission->"SALES_CREATE".equals(permission.getName()))))
+                totals.put(person.getUsername(),new Totals(person.getUsername(),person.getFullName()));
+        }
+        var submitted=invoices.findMonthlyPosStaffBills(start.atStartOfDay(),end.plusDays(1).atStartOfDay());
+        Set<Long> cancelledParents=new HashSet<>();
+        invoices.findAllById(submitted.stream().map(Invoice::getMergedInvoiceId).filter(Objects::nonNull).distinct().toList())
+                .stream().filter(PosStaffPerformanceService::cancelled).forEach(bill->cancelledParents.add(bill.getId()));
         Map<Long,com.nbh.erp.customer.entity.Customer> customers=new HashMap<>();
-        var parentIds=copies.stream().map(Invoice::getMergedInvoiceId).filter(Objects::nonNull).distinct().toList();
-        Set<Long> voided=new HashSet<>();invoices.findAllById(parentIds).stream().filter(i->Set.of("VOIDED","CANCELLED").contains(i.getStatus())).forEach(i->voided.add(i.getId()));
-        for(var bill:copies){
-            if(bill.getInvoiceDate()==null || bill.getInvoiceDate().isBefore(start) || bill.getInvoiceDate().isAfter(end) || Set.of("CANCELLED","VOIDED").contains(bill.getStatus()) || voided.contains(bill.getMergedInvoiceId()) || bill.getCreatedBy()==null)continue;
-            var t=totals.computeIfAbsent(bill.getCreatedBy(),n->new Totals(n,names.getOrDefault(n,n)));
-            var value=amount(bill);t.bills++;t.amount=t.amount.add(value);t.customers.add(bill.getCustomer().getId());
+        for(var bill:submitted) {
+            if(cancelled(bill) || cancelledParents.contains(bill.getMergedInvoiceId()) || bill.getCreatedBy()==null)continue;
+            var staff=totals.computeIfAbsent(bill.getCreatedBy(),name->new Totals(name,names.getOrDefault(name,name)));
+            BigDecimal amount=money(bill.getNetTotal());
+            staff.bills++;staff.amount=staff.amount.add(amount);staff.customers.add(bill.getCustomer().getId());
+            staff.customerValues.merge(bill.getCustomer().getId(),amount,BigDecimal::add);
+            staff.customerBills.merge(bill.getCustomer().getId(),1L,Long::sum);
+            if(Set.of("YET_TO_PRINT","SENT_TO_WAREHOUSE").contains(bill.getStatus()))staff.pending++;
             customers.put(bill.getCustomer().getId(),bill.getCustomer());
-            t.customerValues.merge(bill.getCustomer().getId(),value,BigDecimal::add);t.customerBills.merge(bill.getCustomer().getId(),1L,Long::sum);
-            if(bill.getOriginalHeldSentAt()!=null)t.confirmed=t.confirmed.add(value);else t.pending++;
         }
-        // Use the same qualifying documents as customer range progress. A threshold is credited once,
-        // to the POS bill that crosses it, including earlier purchases made with another staff member.
+        // Achievements are monthly, independently calculated for each staff/customer pair.
+        // Another cashier's bills never help this staff member reach a threshold.
+        List<Contribution> contributions=new ArrayList<>();
+        var reviewed=invoices.findRangeQualifiedBills(null,start.atStartOfDay(),end.plusDays(1).atStartOfDay());
+        for(var entry:com.nbh.erp.customerrange.service.RangeContributions.calculate(reviewed,invoices)) {
+            var bill=entry.bill();
+            if(cancelled(bill) || bill.getCreatedBy()==null)continue;
+            contributions.add(new Contribution(bill,com.nbh.erp.customerrange.service.RangeContributions.reviewedAt(bill).toLocalDate(),entry.amount()));
+            customers.put(bill.getCustomer().getId(),bill.getCustomer());
+            totals.computeIfAbsent(bill.getCreatedBy(),name->new Totals(name,names.getOrDefault(name,name))).customers.add(bill.getCustomer().getId());
+        }
+        // Returns belong to the original POS authors, not the staff recording the return.
+        // Merged invoice returns are shared once, using the same source-value proportions as invoice discounts.
+        Map<Long,List<Invoice>> returnSources=new HashMap<>();
+        for(var credit:returns.findCompletedForPerformance(start,end)) {
+            Invoice invoice=credit.getInvoice();
+            if(cancelled(invoice))continue;
+            var sources=returnSources.computeIfAbsent(invoice.getId(),id->{
+                var sourceBills=new ArrayList<>(invoices.findByMergedInvoiceId(id));
+                sourceBills.removeIf(PosStaffPerformanceService::cancelled);
+                if(sourceBills.isEmpty() && invoice.getCreatedBy()!=null)sourceBills.add(invoice);
+                sourceBills.sort(Comparator.comparing(Invoice::getId));return sourceBills;
+            });
+            BigDecimal weight=sources.stream().map(bill->money(bill.getNetTotal()).max(BigDecimal.ZERO)).reduce(BigDecimal.ZERO,BigDecimal::add);
+            if(weight.signum()<=0)continue;
+            BigDecimal cumulative=BigDecimal.ZERO,allocated=BigDecimal.ZERO;
+            for(var source:sources) {
+                cumulative=cumulative.add(money(source.getNetTotal()).max(BigDecimal.ZERO));
+                BigDecimal through=money(credit.getTotalAmount()).multiply(cumulative).divide(weight,2,RoundingMode.HALF_UP);
+                BigDecimal share=through.subtract(allocated);allocated=through;
+                if(source.getCreatedBy()==null)continue;
+                contributions.add(new Contribution(source,credit.getReturnDate(),share.negate()));
+                customers.put(source.getCustomer().getId(),source.getCustomer());
+            }
+        }
         var rangeConfigs=ranges.findByIsActiveTrueOrderByMinSpendAsc();
-        var thresholds=rangeConfigs.stream().map(r->r.getMinSpend()).filter(v->v.signum()>0).distinct().toList();
-        record Event(LocalDate date,LocalDateTime at,Long id,Long customer,BigDecimal change,String author) {}
-        var events=new ArrayList<Event>();
-        for(var bill:invoices.findPerformanceDocuments(start,end))events.add(new Event(bill.getInvoiceDate(),bill.getOriginalHeldSentAt()!=null?bill.getOriginalHeldSentAt():bill.getCreatedAt(),bill.getId(),bill.getCustomer().getId(),bill.getOriginalHeldSnapshot()!=null?amount(bill):bill.getNetTotal(),bill.getOriginalHeldSnapshot()!=null?bill.getCreatedBy():null));
-        for(var credit:returns.findCompletedForPerformance(start,end))events.add(new Event(credit.getReturnDate(),credit.getCreatedAt(),credit.getId(),credit.getCustomer().getId(),credit.getTotalAmount().negate(),null));
-        events.sort(Comparator.comparing(Event::date).thenComparing(Event::at,Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(Event::id));
-        Map<Long,BigDecimal> customerAmounts=new HashMap<>();
-        Map<Long,Map<BigDecimal,String>> owners=new HashMap<>();
-        for(var event:events){
-            var before=customerAmounts.getOrDefault(event.customer(),BigDecimal.ZERO);var after=before.add(event.change());customerAmounts.put(event.customer(),after);
-            var reached=owners.computeIfAbsent(event.customer(),key->new HashMap<>());
-            for(var threshold:thresholds){
-                if(after.compareTo(threshold)<0)reached.remove(threshold);
-                else if(before.compareTo(threshold)<0)reached.put(threshold,event.author());
-            }
+        var thresholds=rangeConfigs.stream().map(config->config.getMinSpend().stripTrailingZeros()).filter(value->value.signum()>0).distinct().toList();
+        Map<String,Map<Long,BigDecimal>> progress=new HashMap<>();
+        for(var entry:contributions)progress.computeIfAbsent(entry.bill().getCreatedBy(),key->new HashMap<>())
+                .merge(entry.bill().getCustomer().getId(),entry.amount(),BigDecimal::add);
+        for(var staff:totals.values()) {
+            var own=progress.getOrDefault(staff.username,Map.of());
+            staff.milestones=own.values().stream().mapToLong(amount->thresholds.stream().filter(goal->amount.compareTo(goal)>=0).count()).sum();
+            staff.confirmed=own.values().stream().reduce(BigDecimal.ZERO,BigDecimal::add);
         }
-        for(var customer:owners.values())for(var author:customer.values())if(author!=null && totals.containsKey(author))totals.get(author).milestones++;
-        // Campaign progress uses its complete date window. Only milestones crossed during
-        // the selected month are credited, so a multi-month target is not awarded twice.
-        for(var target:targets.findAllWithTiers()){
+        for(var target:targets.findAllWithTiers()) {
             if(!Boolean.TRUE.equals(target.getIsActive()) || target.getStartDate().isAfter(end) || target.getEndDate().isBefore(start))continue;
-            var until=target.getEndDate().isBefore(end)?target.getEndDate():end;
-            var campaignEvents=new ArrayList<Event>();
-            for(var bill:invoices.findPerformanceDocuments(target.getStartDate(),until)){
-                var customer=bill.getCustomer();if(!applies(target,customer))continue;
-                campaignEvents.add(new Event(bill.getInvoiceDate(),bill.getOriginalHeldSentAt()!=null?bill.getOriginalHeldSentAt():bill.getCreatedAt(),bill.getId(),customer.getId(),bill.getOriginalHeldSnapshot()!=null?amount(bill):bill.getNetTotal(),bill.getOriginalHeldSnapshot()!=null?bill.getCreatedBy():null));
-                customers.putIfAbsent(customer.getId(),customer);
-            }
-            for(var credit:returns.findCompletedForPerformance(target.getStartDate(),until))if(applies(target,credit.getCustomer()))campaignEvents.add(new Event(credit.getReturnDate(),credit.getCreatedAt(),credit.getId(),credit.getCustomer().getId(),credit.getTotalAmount().negate(),null));
-            campaignEvents.sort(Comparator.comparing(Event::date).thenComparing(Event::at,Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(Event::id));
+            LocalDate from=target.getStartDate().isAfter(start)?target.getStartDate():start;
+            LocalDate until=target.getEndDate().isBefore(end)?target.getEndDate():end;
             Map<BigDecimal,String> goals=new LinkedHashMap<>();
             if(target.getTargetAmount().signum()>0)goals.put(target.getTargetAmount().stripTrailingZeros(),"Overall target");
             for(var tier:target.getTiers())if(tier.getMinAmount().signum()>0)goals.putIfAbsent(tier.getMinAmount().stripTrailingZeros(),tier.getTierName());
-            Map<Long,BigDecimal> progress=new HashMap<>();Map<Long,Map<BigDecimal,Event>> crossed=new HashMap<>();
-            for(var event:campaignEvents){
-                var before=progress.getOrDefault(event.customer(),BigDecimal.ZERO);var after=before.add(event.change());progress.put(event.customer(),after);
-                var reached=crossed.computeIfAbsent(event.customer(),key->new HashMap<>());
-                for(var goal:goals.keySet())if(after.compareTo(goal)<0)reached.remove(goal);else if(before.compareTo(goal)<0)reached.put(goal,event);
+            Map<String,Map<Long,BigDecimal>> ownTarget=new HashMap<>();
+            Map<String,Map<Long,Map<BigDecimal,LocalDate>>> reached=new HashMap<>();
+            for(var entry:contributions.stream().sorted(Comparator.comparing(Contribution::date).thenComparing(entry->entry.bill().getId())).toList()) {
+                var bill=entry.bill();
+                if(entry.date().isBefore(from) || entry.date().isAfter(until) || !applies(target,bill.getCustomer()))continue;
+                if(target.getSalesman()!=null && !Objects.equals(target.getSalesman().getUsername(),bill.getCreatedBy()))continue;
+                var customerProgress=ownTarget.computeIfAbsent(bill.getCreatedBy(),key->new HashMap<>());
+                BigDecimal before=customerProgress.getOrDefault(bill.getCustomer().getId(),BigDecimal.ZERO);
+                BigDecimal after=before.add(entry.amount());customerProgress.put(bill.getCustomer().getId(),after);
+                var dates=reached.computeIfAbsent(bill.getCreatedBy(),key->new HashMap<>()).computeIfAbsent(bill.getCustomer().getId(),key->new HashMap<>());
+                for(var goal:goals.keySet()) {
+                    if(after.compareTo(goal)<0)dates.remove(goal);
+                    else if(before.compareTo(goal)<0)dates.put(goal,entry.date());
+                }
             }
-            for(var customer:crossed.entrySet())for(var entry:customer.getValue().entrySet()){
-                var event=entry.getValue();var owner=totals.get(event.author());
-                if(owner!=null && !event.date().isBefore(start))owner.achievements.add(new TargetAchievement(event.customer(),customers.get(event.customer()).getName(),target.getName(),goals.get(entry.getKey()),entry.getKey(),event.date()));
+            for(var author:ownTarget.entrySet()) {
+                var staff=totals.get(author.getKey());if(staff==null)continue;
+                for(var customer:author.getValue().entrySet())for(var goal:goals.entrySet())if(customer.getValue().compareTo(goal.getKey())>=0) {
+                    var date=reached.get(author.getKey()).get(customer.getKey()).get(goal.getKey());
+                    staff.achievements.add(new TargetAchievement(customer.getKey(),customers.get(customer.getKey()).getName(),target.getName(),goal.getValue(),goal.getKey(),date));
+                }
             }
         }
-        var ordered=totals.values().stream().sorted(Comparator.comparing((Totals t)->t.amount).reversed().thenComparing(t->t.username)).toList();
+        var ordered=totals.values().stream().sorted(Comparator.comparing((Totals staff)->staff.amount).reversed().thenComparing(staff->staff.username)).toList();
         var rows=new ArrayList<Staff>();int rank=0;BigDecimal previous=null;
-        for(int i=0;i<ordered.size();i++){
-            var t=ordered.get(i);if(previous==null || t.amount.compareTo(previous)!=0)rank=i+1;previous=t.amount;
-            BigDecimal gap=BigDecimal.ZERO;for(int j=i-1;j>=0;j--)if(ordered.get(j).amount.compareTo(t.amount)>0){gap=ordered.get(j).amount.subtract(t.amount);break;}
-            var customerRows=t.customers.stream().map(id->{
-                var customer=customers.get(id);var monthly=customerAmounts.getOrDefault(id,BigDecimal.ZERO);String range="No range";
+        for(int i=0;i<ordered.size();i++) {
+            var staff=ordered.get(i);if(previous==null || staff.amount.compareTo(previous)!=0)rank=i+1;previous=staff.amount;
+            BigDecimal gap=BigDecimal.ZERO;
+            for(int j=i-1;j>=0;j--)if(ordered.get(j).amount.compareTo(staff.amount)>0){gap=ordered.get(j).amount.subtract(staff.amount);break;}
+            var own=progress.getOrDefault(staff.username,Map.of());
+            var customerRows=staff.customers.stream().map(id->{
+                var customer=customers.get(id);var monthly=own.getOrDefault(id,BigDecimal.ZERO).max(BigDecimal.ZERO);String range="No range";
                 for(var config:rangeConfigs)if(monthly.compareTo(config.getMinSpend())>=0)range=config.getName()==null?"Range "+config.getMinSpend().stripTrailingZeros().toPlainString():config.getName();
-                return new CustomerPerformance(id,customer.getName(),customer.getCustomerCode(),t.customerBills.get(id),t.customerValues.get(id),range,monthly);
+                return new CustomerPerformance(id,customer.getName(),customer.getCustomerCode(),staff.customerBills.getOrDefault(id,0L),staff.customerValues.getOrDefault(id,BigDecimal.ZERO),range,monthly);
             }).sorted(Comparator.comparing(CustomerPerformance::originalAmount).reversed().thenComparing(CustomerPerformance::id)).toList();
             var distribution=new LinkedHashMap<String,Long>();for(var customer:customerRows)distribution.merge(customer.range(),1L,Long::sum);
-            rows.add(new Staff(rank,t.username,t.name,t.bills,t.amount,t.confirmed,t.pending,t.customers.size(),t.milestones,t.bills==0?BigDecimal.ZERO:t.amount.divide(BigDecimal.valueOf(t.bills),2,RoundingMode.HALF_UP),gap,customerRows,distribution.entrySet().stream().map(e->new RangeCount(e.getKey(),e.getValue())).toList(),List.copyOf(t.achievements)));
+            rows.add(new Staff(rank,staff.username,staff.name,staff.bills,staff.amount,staff.confirmed,staff.pending,staff.customers.size(),staff.milestones,
+                    staff.bills==0?BigDecimal.ZERO:staff.amount.divide(BigDecimal.valueOf(staff.bills),2,RoundingMode.HALF_UP),gap,customerRows,
+                    distribution.entrySet().stream().map(entry->new RangeCount(entry.getKey(),entry.getValue())).toList(),List.copyOf(staff.achievements)));
         }
         return new Performance(start,end,rows.stream().map(Staff::originalAmount).reduce(BigDecimal.ZERO,BigDecimal::add),rows.stream().mapToLong(Staff::billCount).sum(),rows.stream().mapToLong(Staff::rangeMilestones).sum(),rows);
     }
-    private static boolean applies(com.nbh.erp.customertarget.entity.CustomerTarget target,com.nbh.erp.customer.entity.Customer customer){
+    private static boolean applies(com.nbh.erp.customertarget.entity.CustomerTarget target,com.nbh.erp.customer.entity.Customer customer) {
         if(target.getCustomer()!=null)return target.getCustomer().getId().equals(customer.getId());
         return target.getCustomerGroup()==null || customer.getCustomerGroups().stream().anyMatch(group->group.getId().equals(target.getCustomerGroup().getId()));
     }

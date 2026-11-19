@@ -39,6 +39,31 @@ public class PaymentService {
     private final com.nbh.erp.customer.service.CustomerBalanceService customerBalances;
     private final com.nbh.erp.payment.repository.PaymentAllocationRepository allocations;
 
+    private PaymentDto toDto(Payment payment) {
+        var dto=PaymentDto.from(payment);
+        if("ADVANCE".equals(payment.getPaymentType())) {
+            var used=allocations.findByPaymentIdAndReversedFalse(payment.getId()).stream().map(com.nbh.erp.payment.entity.PaymentAllocation::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+            dto.setAllocatedAmount(used);dto.setAvailableAmount("COMPLETED".equals(payment.getStatus())?payment.getAmount().subtract(used).max(BigDecimal.ZERO):BigDecimal.ZERO);
+            // Advances made before V71 did not persist their source. The split receipt was
+            // written immediately before the advance; expose that verified pair without guessing.
+            if(payment.getSourceInvoice()==null && payment.getId()!=null && payment.getId()>1
+                    && payment.getNotes()!=null && payment.getNotes().contains("Excess collection retained as customer advance")) {
+                paymentRepository.findById(payment.getId()-1).filter(source -> source.getInvoice()!=null
+                        && "INVOICE_PAYMENT".equals(source.getPaymentType())
+                        && source.getCustomer().getId().equals(payment.getCustomer().getId())
+                        && source.getPaymentDate().equals(payment.getPaymentDate())
+                        && source.getPaymentMethod().equals(payment.getPaymentMethod())).ifPresent(source -> {
+                    dto.setSourceInvoiceId(source.getInvoice().getId());
+                    dto.setSourceInvoiceNumber(source.getInvoice().getInvoiceNumber());
+                    dto.setSourceInvoiceAmount(source.getInvoice().getNetTotal());
+                    dto.setSourcePaymentNumber(source.getPaymentNumber());
+                    dto.setCollectedAmount(source.getAmount().add(payment.getAmount()));
+                });
+            }
+        }
+        return dto;
+    }
+
     @Transactional(readOnly = true)
     public PagedResponse<PaymentDto> searchPayments(
             Long customerId,
@@ -53,7 +78,7 @@ public class PaymentService {
     ) {
         Page<PaymentDto> page = paymentRepository
                 .searchPayments(customerId, invoiceId, paymentType, paymentMethod, status, startDate, endDate, query, pageable)
-                .map(PaymentDto::from);
+                .map(this::toDto);
         return PagedResponse.from(page);
     }
 
@@ -62,7 +87,7 @@ public class PaymentService {
         Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "id", id));
         CustomerRepository.requireActive(payment.getCustomer());
-        return PaymentDto.from(payment);
+        return toDto(payment);
     }
 
     @Transactional
@@ -74,6 +99,19 @@ public class PaymentService {
             throw new BusinessException("Payment amount must be greater than zero");
         }
 
+        var result=receive(request);return idempotency.complete(ticket,result.getId(),result);
+    }
+
+    /** Called inside the delivery completion transaction; the trip lock prevents duplicate receipts. */
+    @Transactional
+    public PaymentDto receiveForDelivery(CreatePaymentRequest request){return receive(request);}
+
+    private PaymentDto receive(CreatePaymentRequest request){
+        return receive(request,null,null,null);
+    }
+
+    private PaymentDto receive(CreatePaymentRequest request, Invoice sourceInvoice, String sourcePaymentNumber, BigDecimal collectedAmount){
+        if(request.getAmount()==null || request.getAmount().signum()<=0)throw new BusinessException("Payment amount must be greater than zero");
         Invoice invoice = null;
         if(request.getInvoiceId()!=null) invoice=invoiceRepository.findByIdForUpdate(request.getInvoiceId()).orElseThrow(() -> new BusinessException("Unknown invoice"));
         else if(request.getInvoiceNumber()!=null && !request.getInvoiceNumber().isBlank()) invoice=invoiceRepository.findByNumberForUpdate(request.getInvoiceNumber().trim()).orElseThrow(() -> new BusinessException("Unknown invoice number"));
@@ -82,7 +120,15 @@ public class PaymentService {
             if(!com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) throw new BusinessException("Invoice is not payable");
             if(request.getCustomerId()!=null && !request.getCustomerId().equals(invoice.getCustomer().getId())) throw new BusinessException("Customer does not match invoice");
             customer=customerRepository.findByIdForUpdate(invoice.getCustomer().getId()).orElseThrow();
-            if(request.getAmount().compareTo(invoice.getBalanceAmount())>0) throw new BusinessException("Payment exceeds invoice balance; record excess as a separate advance");
+            if(request.getPaymentType()!=null && !java.util.Set.of("INVOICE_PAYMENT","REFUND").contains(request.getPaymentType().toUpperCase(java.util.Locale.ROOT)))throw new BusinessException("Payment type does not match invoice selection");
+            if(request.getAmount().compareTo(invoice.getBalanceAmount())>0) {
+                if("REFUND".equalsIgnoreCase(request.getPaymentType()))throw new BusinessException("Refund exceeds the invoice balance");
+                BigDecimal payable=invoice.getBalanceAmount().max(BigDecimal.ZERO), excess=request.getAmount().subtract(payable);
+                PaymentDto receipt=payable.signum()>0?receive(copy(request,invoice.getId(),customer.getId(),payable,null)):null;
+                PaymentDto advance=receive(copy(request,null,customer.getId(),excess,"ADVANCE"),invoice,receipt==null?null:receipt.getPaymentNumber(),request.getAmount());
+                if(receipt==null)return advance;
+                receipt.setAdvanceAmount(excess);receipt.setAdvancePaymentNumber(advance.getPaymentNumber());return receipt;
+            }
             invoice.setPaidAmount(invoice.getPaidAmount().add(request.getAmount()));
             com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);
             invoiceRepository.save(invoice);
@@ -125,6 +171,9 @@ public class PaymentService {
                 .referenceNumber(request.getReferenceNumber())
                 .paymentDate(paymentDate)
                 .status("COMPLETED")
+                .sourceInvoice(sourceInvoice)
+                .sourcePaymentNumber(sourcePaymentNumber)
+                .collectedAmount(collectedAmount)
                 .notes(request.getNotes())
                 .build();
 
@@ -151,7 +200,37 @@ public class PaymentService {
         log.info("Payment receipt {} processed for amount {} (Invoice: {})",
                 saved.getPaymentNumber(), saved.getAmount(), invoice != null ? invoice.getInvoiceNumber() : "Direct");
 
-        return idempotency.complete(ticket,saved.getId(),PaymentDto.from(saved));
+        return toDto(saved);
+    }
+
+    private CreatePaymentRequest copy(CreatePaymentRequest original,Long invoiceId,Long customerId,BigDecimal amount,String type) {
+        return CreatePaymentRequest.builder().invoiceId(invoiceId).customerId(customerId).amount(amount).paymentType(type)
+                .paymentMethod(original.getPaymentMethod()).paymentDate(original.getPaymentDate()).referenceNumber(original.getReferenceNumber())
+                .notes((original.getNotes()==null?"":original.getNotes()+"; ")+(invoiceId==null?"Excess collection retained as customer advance":"Invoice collection")).build();
+    }
+
+    /** Allocate existing, unspent advances once, using the same ledger as manual allocations. */
+    @Transactional
+    public BigDecimal applyAvailableAdvances(Long invoiceId) {
+        Invoice invoice=invoiceRepository.findByIdForUpdate(invoiceId).orElseThrow();
+        if(!com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus()))throw new BusinessException("Only posted invoices can use customer advances");
+        customerRepository.findByIdForUpdate(invoice.getCustomer().getId()).orElseThrow();
+        BigDecimal applied=BigDecimal.ZERO;
+        var candidates=paymentRepository.findByCustomerId(invoice.getCustomer().getId()).stream()
+                .filter(p->"ADVANCE".equals(p.getPaymentType()) && "COMPLETED".equals(p.getStatus()))
+                .sorted(java.util.Comparator.comparing(Payment::getId)).toList();
+        for(var candidate:candidates) {
+            if(invoice.getBalanceAmount().signum()<=0)break;
+            var payment=paymentRepository.findByIdForUpdate(candidate.getId()).orElseThrow();
+            if(!"COMPLETED".equals(payment.getStatus()))continue;
+            var used=allocations.findByPaymentIdAndReversedFalse(payment.getId()).stream().map(com.nbh.erp.payment.entity.PaymentAllocation::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+            var amount=payment.getAmount().subtract(used).max(BigDecimal.ZERO).min(invoice.getBalanceAmount());
+            if(amount.signum()<=0)continue;
+            var allocation=new com.nbh.erp.payment.entity.PaymentAllocation();allocation.setPayment(payment);allocation.setInvoice(invoice);allocation.setAmount(amount);allocations.save(allocation);
+            invoice.setPaidAmount(invoice.getPaidAmount().add(amount));com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);invoiceRepository.save(invoice);
+            applied=applied.add(amount);auditLogService.log("ADVANCE_ALLOCATE","Payment",payment.getPaymentNumber(),"Applied "+amount+" on delivery to "+invoice.getInvoiceNumber());
+        }
+        customerBalances.reconcile(invoice.getCustomer().getId());return applied;
     }
 
     @Transactional
@@ -159,11 +238,21 @@ public class PaymentService {
         Payment payment = paymentRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "id", id));
 
+        if (!SecurityUtils.isAdministrator()
+                && !SecurityUtils.hasRole("ROLE_MANAGER")
+                && !SecurityUtils.hasRole("ROLE_DIRECTOR")
+                && !SecurityUtils.hasAuthority("SALES_VOID")) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Access Denied: Only supervisors, managers, or personnel with SALES_VOID can void customer payments."
+            );
+        }
+
         if ("VOIDED".equalsIgnoreCase(payment.getStatus())) {
             throw new BusinessException("Payment " + payment.getPaymentNumber() + " is already voided.");
         }
 
-        if(reason==null || reason.isBlank()) throw new BusinessException("A reversal reason is required");
+        if (reason == null || reason.trim().isBlank()) throw new BusinessException("A reversal reason is required");
+        if (reason.trim().length() > 1000) throw new BusinessException("Reversal reason cannot exceed 1000 characters");
         Customer customer=customerRepository.findByIdForUpdate(payment.getCustomer().getId()).orElseThrow();
         if(payment.getInvoice()!=null) reverseInvoicePayment(payment.getInvoice().getId(),payment.getAmount());
         for(var allocation:allocations.findByPaymentIdAndReversedFalse(payment.getId())) {
@@ -189,7 +278,7 @@ public class PaymentService {
         );
 
         log.info("Payment receipt {} voided.", saved.getPaymentNumber());
-        return PaymentDto.from(saved);
+        return toDto(saved);
     }
 
     private void reverseInvoicePayment(Long id, BigDecimal amount) {
@@ -218,6 +307,6 @@ public class PaymentService {
         invoice.setPaidAmount(invoice.getPaidAmount().add(amount)); com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);
         invoiceRepository.save(invoice); customerBalances.reconcile(payment.getCustomer().getId());
         auditLogService.log("ADVANCE_ALLOCATE","Payment",payment.getPaymentNumber(),"Allocated "+amount+" to "+invoice.getInvoiceNumber());
-        return idempotency.complete(ticket,paymentId,PaymentDto.from(payment));
+        return idempotency.complete(ticket,paymentId,toDto(payment));
     }
 }

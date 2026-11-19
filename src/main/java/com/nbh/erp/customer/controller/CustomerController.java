@@ -55,7 +55,10 @@ public class CustomerController {
     @GetMapping("/{id}")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER')")
     @Operation(summary = "Get customer by ID")
-    public ResponseEntity<ApiResponse<CustomerDto>> getCustomerById(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<CustomerDto>> getCustomerById(@PathVariable String id) {
+        return ResponseEntity.ok(ApiResponse.ok(customerService.getCustomerByIdOrPublicId(id)));
+    }
+    public ResponseEntity<ApiResponse<CustomerDto>> legacyGetCustomerById(Long id) {
         return ResponseEntity.ok(ApiResponse.ok(customerService.getCustomerById(id)));
     }
 

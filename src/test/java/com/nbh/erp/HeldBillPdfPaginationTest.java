@@ -23,7 +23,7 @@ class HeldBillPdfPaginationTest {
     @ValueSource(ints = {0, 1, 17, 18, 19, 25, 35, 36, 37})
     void everyPageHasAtMostEighteenProductsAndBothStaffSignatures(int itemCount) throws Exception {
         var repository = mock(InvoiceRepository.class);
-        var service = new PdfGenerationService(repository, null, null, null, null, null);
+        var service = new PdfGenerationService(repository, org.mockito.Mockito.mock(com.nbh.erp.salesreturn.repository.CreditAllocationRepository.class), null, null, null, null, null);
         var bill = new Invoice();
         bill.setId(1L);
         bill.setHeldNumber("HLD-PAGES");

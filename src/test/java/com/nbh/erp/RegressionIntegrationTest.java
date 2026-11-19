@@ -49,6 +49,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 @Transactional
 class RegressionIntegrationTest {
  @org.springframework.test.context.bean.override.mockito.MockitoBean com.nbh.erp.customer.service.PosCustomerAccess posCustomerAccess;
+ @Autowired com.nbh.erp.salesreturn.service.SalesReturnReasonService returnReasons;
  @Autowired InvoiceService invoices; @Autowired InvoiceRepository invoiceRepository;
  @Autowired CustomerRepository customers; @Autowired WarehouseRepository warehouses; @Autowired ProductRepository products; @Autowired CategoryRepository categories;
  @Autowired SupplierRepository suppliers; @Autowired PaymentService payments; @Autowired SalesReturnService returns; @Autowired StockService stock;
@@ -121,6 +122,121 @@ class RegressionIntegrationTest {
  CreateSalesReturnRequest returnRequest(InvoiceDto invoice,String quantity) {
   var req=new CreateSalesReturnRequest();req.setInvoiceId(invoice.getId());req.setReturnType("REFUND");
   var line=new CreateSalesReturnRequest.CreateSalesReturnItemRequest();line.setInvoiceItemId(invoice.getItems().get(0).getId());line.setProductId(product.getId());line.setQuantity(n(quantity));line.setUnitPrice(n("9999"));req.setItems(List.of(line));return req;
+ }
+ @Test void savedReturnReasonsAreSharedNormalizedAndPermissionChecked() {
+  var reason=returnReasons.add("  Packaging    Damage  ");
+  assertEquals("Packaging Damage",reason.name());
+  assertEquals(reason.id(),returnReasons.add("packaging damage").id());
+  assertTrue(returnReasons.list().stream().anyMatch(row->row.id().equals(reason.id())));
+  assertThrows(BusinessException.class,()->returnReasons.add(" "));
+  assertThrows(BusinessException.class,()->returnReasons.add("x".repeat(121)));
+  var previous=SecurityContextHolder.getContext().getAuthentication();
+  SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("viewer","",List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("SALES_VIEW"))));
+  try {assertThrows(org.springframework.security.access.AccessDeniedException.class,()->returnReasons.add("Denied"));assertThrows(org.springframework.security.access.AccessDeniedException.class,()->returnReasons.list());}
+  finally {SecurityContextHolder.getContext().setAuthentication(previous);}
+ }
+ @Autowired com.nbh.erp.salesreturn.service.CreditNoteService returnCreditService;
+ @Test void returnCreditStatusTracksPartialApplicationAndReversal() {
+  var original=invoices.createInvoice(sale(false));
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(original.getItems().getFirst().getId(),n("1"))));
+  var returned=returns.createCustomerReturn(request).getFirst();
+  assertEquals("GOOD_RETURN",returned.getStatus());
+  assertEquals(0,n("1").compareTo(returns.eligibleLines(customer.getId(),product.getSku()).getFirst().availableQuantity()));
+  var next=invoices.createInvoice(sale(false));
+  returnCreditService.apply(returned.getCreditNoteId(),next.getId(),n("4"));
+  assertEquals(0,n("4").compareTo(invoices.getInvoiceById(next.getId()).getAppliedSalesReturns().getFirst().amount()));
+  var displayedReturn=invoices.getInvoiceById(next.getId()).getAppliedSalesReturns().getFirst();
+  assertEquals(0,returned.getTotalAmount().compareTo(displayedReturn.totalAmount()));
+  assertEquals(1,displayedReturn.items().size());
+  assertEquals(0,returned.getItems().getFirst().getTotalAmount().compareTo(displayedReturn.items().getFirst().getTotalAmount()));
+  assertNotNull(displayedReturn.items().getFirst().getGrossAmount());
+
+  assertEquals("PARTIALLY_APPLIED_TO_INVOICE",returns.getSalesReturnById(returned.getId()).getStatus());
+  assertEquals(1,returns.searchSalesReturns(null,customer.getId(),"PARTIALLY_APPLIED_TO_INVOICE",null,org.springframework.data.domain.PageRequest.of(0,20)).getTotalElements());
+  var allocation=returnCreditService.allocations(returned.getCreditNoteId()).getFirst();
+  returnCreditService.reverse(allocation.id(),"Correction");
+  assertTrue(invoices.getInvoiceById(next.getId()).getAppliedSalesReturns().isEmpty());
+  assertEquals("GOOD_RETURN",returns.getSalesReturnById(returned.getId()).getStatus());
+  assertEquals(1,returns.searchSalesReturns(null,customer.getId(),"APPROVED",null,org.springframework.data.domain.PageRequest.of(0,20)).getTotalElements());
+  returnCreditService.apply(returned.getCreditNoteId(),next.getId(),n("10"));
+  var applied=returns.getSalesReturnById(returned.getId());
+  assertEquals("APPLIED_TO_INVOICE",applied.getStatus());assertEquals(0,n("10").compareTo(applied.getAppliedCredit()));
+  assertEquals(returned.getReturnNumber(),invoices.getInvoiceById(next.getId()).getAppliedSalesReturns().getFirst().returnNumber());
+  assertEquals(1,returns.searchSalesReturns(null,customer.getId(),"APPLIED_TO_INVOICE",null,org.springframework.data.domain.PageRequest.of(0,20)).getTotalElements());
+  assertEquals(0,returns.searchSalesReturns(null,customer.getId(),"APPROVED",null,org.springframework.data.domain.PageRequest.of(0,20)).getTotalElements());
+ }
+ @Test void customerReturnUsesNewestInvoicesAndAppliesCreditOnlyToNextMergedInvoice() {
+  var olderReq=sale(false);olderReq.setInvoiceDate(LocalDate.now().minusDays(2));olderReq.setCashDiscount(true);olderReq.setDiscountAmount(n("3"));
+  var oldLine=olderReq.getItems().getFirst();oldLine.setQuantity(n("5"));oldLine.setDiscountRate(n("10"));oldLine.setDiscountAmount(n("2"));
+  var older=invoices.createInvoice(olderReq);
+  var newerReq=sale(false);newerReq.setInvoiceDate(LocalDate.now().minusDays(1));newerReq.setCashDiscount(true);newerReq.setDiscountAmount(n("2"));
+  var newLine=newerReq.getItems().getFirst();newLine.setQuantity(n("3"));newLine.setDiscountRate(n("5"));newLine.setDiscountAmount(n("0.5"));
+  var newer=invoices.createInvoice(newerReq);
+  assertEquals(0,n("38").compareTo(older.getNetTotal()));assertEquals(0,n("24.7").compareTo(newer.getNetTotal()));
+  var stockBeforeReturn=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var eligible=returns.eligibleLines(customer.getId(),product.getSku());assertEquals(newer.getId(),eligible.getFirst().invoiceId());
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Customer returned five pieces",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("5"),"RESTOCKABLE","Packaging damaged")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(newer.getItems().getFirst().getId(),n("3")),new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(older.getItems().getFirst().getId(),n("2"))));
+  var servlet=new org.springframework.mock.web.MockHttpServletRequest();servlet.addHeader("Idempotency-Key","customer-return-example");org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(servlet));
+  var documents=returns.createCustomerReturn(request);assertEquals(2,documents.size());assertEquals(newer.getId(),documents.getFirst().getInvoiceId());assertEquals(2,returns.getReturnBatch(documents.getFirst().getBatchReference()).size());
+  assertTrue(documents.stream().flatMap(document->document.getItems().stream()).allMatch(item->"Packaging damaged".equals(item.getReason())));
+  assertTrue(documents.stream().flatMap(document->document.getItems().stream()).allMatch(item->Boolean.TRUE.equals(item.getIsRestocked())));
+  assertEquals(0,stockBeforeReturn.add(n("5")).compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertEquals(0,n("39.9").compareTo(documents.stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto::getTotalAmount).reduce(BigDecimal.ZERO,BigDecimal::add)));
+  assertEquals(0,n("1.3").compareTo(documents.getFirst().getItems().getFirst().getCashDiscount()));
+  assertEquals(0,n("62.7").compareTo(invoiceRepository.findById(older.getId()).orElseThrow().getBalanceAmount().add(invoiceRepository.findById(newer.getId()).orElseThrow().getBalanceAmount())),"Carry-forward credit must not also reduce either original invoice balance");
+  var replay=returns.createCustomerReturn(request);assertEquals(documents.stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto::getId).toList(),replay.stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto::getId).toList());
+  assertEquals(0,stockBeforeReturn.add(n("5")).compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())),"Retry must not restock twice");
+  org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  var heldReq=sale(true);heldReq.getItems().getFirst().setQuantity(n("5"));var held=invoices.createInvoice(heldReq);var source=invoiceRepository.findById(held.getId()).orElseThrow();source.setStatus("STOCK_ADJUSTED");invoiceRepository.saveAndFlush(source);
+  var credits=new java.util.HashMap<Long,BigDecimal>();documents.forEach(document->credits.put(document.getCreditNoteId(),document.getAvailableCredit()));
+  var merged=invoices.completeHeldInvoices(List.of(source.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),true,credits).getFirst();
+  assertEquals(0,n("2.5").compareTo(merged.getCashDiscountAmount()));assertEquals(0,n("47.5").compareTo(merged.getNetTotal()));assertEquals(0,n("39.9").compareTo(merged.getPaidAmount()));assertEquals(0,n("7.6").compareTo(merged.getBalanceAmount()));
+  assertEquals(0,n("38").compareTo(invoiceRepository.findById(older.getId()).orElseThrow().getNetTotal()));
+  assertEquals(0,n("24.7").compareTo(invoiceRepository.findById(newer.getId()).orElseThrow().getNetTotal()));
+  assertEquals(0,returns.getSalesReturnById(documents.getFirst().getId()).getAvailableCredit().signum());
+  assertEquals("APPLIED_TO_INVOICE",returns.getSalesReturnById(documents.getFirst().getId()).getStatus());
+ }
+
+ @Test void damagedCustomerReturnDoesNotRestock() {
+  var invoice=invoices.createInvoice(sale(false));
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Damaged",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"DAMAGED")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(invoice.getItems().getFirst().getId(),n("1"))));
+  var returned=returns.createCustomerReturn(request).getFirst();
+  assertFalse(returned.getItems().getFirst().getIsRestocked());
+  assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertEquals("DAMAGED",returned.getStatus());
+ }
+
+ @Test void rejectedCustomerReturnDoesNotRestockAndCreatesNoCredit() {
+  var invoice=invoices.createInvoice(sale(false));
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Customer rejected item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"REJECTED")),List.of());
+  var returned=returns.createCustomerReturn(request).getFirst();
+  assertFalse(returned.getItems().getFirst().getIsRestocked());
+  assertEquals("REJECTED",returned.getStatus());
+  assertEquals(0,BigDecimal.ZERO.compareTo(returned.getTotalAmount()));
+  assertNull(returned.getCreditNoteId());
+  assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+ }
+
+ @Test void cancelSalesReturnReversesStockAndInvoiceReturn() {
+  var invoice=invoices.createInvoice(sale(false));
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(invoice.getItems().getFirst().getId(),n("1"))));
+  var returned=returns.createCustomerReturn(request).getFirst();
+  assertEquals(0,before.add(n("1")).compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  var cancelled=returns.cancelSalesReturn(returned.getId(),"Cancelled by customer request");
+  assertEquals("CANCELLED",cancelled.getStatus());
+  assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->returns.cancelSalesReturn(returned.getId(),"Already cancelled"));
+ }
+
+ @Test void customerReturnRequiresInvoiceAndRejectsStaleAllocation() {
+  var missing=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(-99L,n("1"))));
+  assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->returns.createCustomerReturn(missing));
+  var sold=invoices.createInvoice(sale(false));
+  var stale=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(-99L,n("1"))));
+  assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->returns.createCustomerReturn(stale));
  }
  @Test void returnUsesOriginalPriceAndReconcilesDebt() { var invoice=invoices.createInvoice(sale(false));var result=returns.createSalesReturn(returnRequest(invoice,"1"));assertEquals(0,n("10").compareTo(result.getTotalAmount()));assertEquals(0,n("10").compareTo(customers.findById(customer.getId()).orElseThrow().getCurrentBalance())); }
  @Test void repeatReturnCannotExceedSale() { var invoice=invoices.createInvoice(sale(false));returns.createSalesReturn(returnRequest(invoice,"2"));assertThrows(RuntimeException.class,()->returns.createSalesReturn(returnRequest(invoice,"1"))); }
@@ -787,4 +903,130 @@ class RegressionIntegrationTest {
   assertEquals("INACTIVE",allocationService.updateQuota(saved.getId(),com.nbh.erp.inventory.dto.UpdateProductStaffQuotaRequest.builder().status("INACTIVE").statusReason("Staff reassigned").build()).getStatus());
   assertFalse(quotas.findById(saved.getId()).orElseThrow().getIsActive());
  }
+ @Test void customerFirstRejectedProductNeedsNoInvoiceOrDeliveryAndCanBeEditedAndCancelled(){
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"No invoice",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("2"),"REJECTED","No invoice")),List.of());
+  var created=returns.createCustomerReturn(request).getFirst();
+  assertEquals("REJECTED",created.getStatus());assertNull(created.getInvoiceId());assertNull(created.getWarehouseId());assertNull(created.getDeliveryId());assertNull(created.getCreditNoteId());assertEquals(0,created.getTotalAmount().signum());
+  assertFalse(created.getItems().getFirst().getIsRestocked());assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertTrue(returns.searchSalesReturns(null,customer.getId(),null,null,org.springframework.data.domain.PageRequest.of(0,20)).getContent().stream().anyMatch(row->row.getId().equals(created.getId())),"Invoice-free rejected returns remain visible in the directory");
+  var edited=returns.updateReturnDocument(created.getId(),new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest("No invoice",LocalDate.now(),List.of(new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest.LineRequest(null,product.getId(),n("3"),"REJECTED","No invoice")),null));
+  assertEquals(0,n("3").compareTo(edited.getItems().getFirst().getQuantity()));
+  assertThrows(BusinessException.class,()->returns.updateReturnDocument(created.getId(),new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest("No invoice",LocalDate.now(),List.of(new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest.LineRequest(null,product.getId(),n("1"),"DAMAGED","Wrong item")),null)));
+  returns.cancelReturnDocument(created.getId(),"Registered in error");assertEquals("CANCELLED",returns.getReturnDocument(created.getId()).getStatus());assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+ }
+ @Test void noInvoiceCustomerCannotCreateGoodOrDamagedCredit(){
+  for(var condition:List.of("RESTOCKABLE","DAMAGED")) {
+   var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),condition,"Wrong item")),List.of());
+   assertThrows(BusinessException.class,()->returns.createCustomerReturn(request));
+  }
+ }
+
+ @Test void customerDraftPersistsWithoutAccountingAndSubmitsOnceWithTheSameReturnNumber() {
+  var invoice=invoices.createInvoice(sale(false));
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var invoiceBalance=invoiceRepository.findById(invoice.getId()).orElseThrow().getBalanceAmount();
+  var lineId=invoice.getItems().getFirst().getId();
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE","Wrong item")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(lineId,n("1"))));
+  draftKey("save-draft");
+  var draft=returns.saveCustomerDraft(null,request);
+  assertEquals("DRAFT",draft.getStatus());assertNull(draft.getCreditNoteId());assertNull(draft.getInvoiceId());assertFalse(draft.getItems().getFirst().getIsRestocked());
+  assertEquals(draft.getId(),returns.saveCustomerDraft(null,request).getId());
+  assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertEquals(0,invoiceBalance.compareTo(invoiceRepository.findById(invoice.getId()).orElseThrow().getBalanceAmount()));
+  assertEquals(0,returns.eligibleLines(customer.getId(),null).getFirst().availableQuantity().compareTo(n("1")),"Draft quantity must reduce available invoice quantity for new returns");
+  assertEquals(0,returns.eligibleLines(customer.getId(),null,draft.getId()).getFirst().availableQuantity().compareTo(n("2")),"Editing the same draft must retain its full available quantity");
+  var repository=context.getBean(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class);
+  assertEquals(0,repository.getCustomerReturnsBetween(customer.getId(),LocalDate.now(),LocalDate.now()).signum());
+  assertTrue(returns.searchSalesReturns(null,customer.getId(),"DRAFT",null,org.springframework.data.domain.PageRequest.of(0,20)).getContent().stream().anyMatch(row->draft.getId().equals(row.getId())));
+  draftKey("update-draft");
+  var revised=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("2"),"RESTOCKABLE","Wrong item")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(lineId,n("2"))));
+  returns.saveCustomerDraft(draft.getId(),revised);
+  assertEquals(0,n("2").compareTo(returns.getReturnDocument(draft.getId()).getItems().getFirst().getQuantity()));
+  draftKey("submit-draft");
+  var created=returns.submitCustomerDraft(draft.getId(),revised).getFirst();
+  assertEquals(draft.getId(),created.getId());assertEquals(draft.getReturnNumber(),created.getReturnNumber());assertNotNull(created.getCreditNoteId());assertEquals("GOOD_RETURN",created.getStatus());
+  assertEquals(0,before.add(n("2")).compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertEquals(created.getId(),returns.submitCustomerDraft(draft.getId(),revised).getFirst().getId());
+  assertEquals(0,before.add(n("2")).compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertEquals(0,created.getTotalAmount().compareTo(repository.getCustomerReturnsBetween(customer.getId(),LocalDate.now(),LocalDate.now())));
+ }
+ @Test void rejectedDraftCanBeCancelledWithoutStockCreditOrDeliveryHandback() {
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"No invoice",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"REJECTED","No invoice")),List.of());
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var draft=returns.saveCustomerDraft(null,request);
+  var repository=context.getBean(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class);
+  assertTrue(repository.pendingRejected(List.of(customer.getId())).isEmpty());
+  var result=returns.cancelReturnDocument(draft.getId(),"No longer needed");assertEquals("CANCELLED",result.getStatus());assertNull(result.getCreditNoteId());
+  assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+ }
+ @Test void rejectedDraftSubmitsWithTheSameIdentityWithoutAnInvoice() {
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"No invoice",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"REJECTED","No invoice")),List.of());
+  var draft=returns.saveCustomerDraft(null,request);
+  var result=returns.submitCustomerDraft(draft.getId(),request).getFirst();assertEquals(draft.getId(),result.getId());assertEquals(draft.getReturnNumber(),result.getReturnNumber());assertEquals("REJECTED",result.getStatus());assertNull(result.getCreditNoteId());
+  assertEquals(1,context.getBean(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class).pendingRejected(List.of(customer.getId())).size());
+ }
+ void draftKey(String key) {
+  var servlet=new org.springframework.mock.web.MockHttpServletRequest();servlet.addHeader("Idempotency-Key",key);
+  org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(servlet));
+ }
+
+ @Test void createdReturnCanBeEditedWhileCreditIsUnused(){
+  var invoice=invoices.createInvoice(sale(false));
+  var line=invoice.getItems().getFirst().getId();
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE","Wrong item")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(line,n("1"))));
+  var created=returns.createCustomerReturn(request).getFirst();assertTrue(returns.getReturnDocument(created.getId()).getEditable());
+  var result=returns.updateReturnDocument(created.getId(),new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest("Damaged",LocalDate.now(),List.of(new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest.LineRequest(line,product.getId(),n("1"),"DAMAGED","Damaged")),null));
+  assertEquals("DAMAGED",result.getCondition());assertTrue(result.getEditable());assertEquals(0,n("10").compareTo(result.getAvailableCredit()));
+ }
+ @Test void lockedBatchPartCannotBeRemovedThroughEditingAnotherPart(){
+  var older=invoices.createInvoice(sale(false));var newer=invoices.createInvoice(sale(false));
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("3"),"RESTOCKABLE","Wrong item")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(newer.getItems().getFirst().getId(),n("2")),new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(older.getItems().getFirst().getId(),n("1"))));
+  var parts=returns.createCustomerReturn(request);var first=parts.getFirst();
+  var target=invoices.createInvoice(sale(false));returnCreditService.apply(first.getCreditNoteId(),target.getId(),n("1"));
+  assertFalse(returns.getReturnDocument(first.getId()).getEditable());
+  var before=stock.getAvailableStock(warehouse.getId(),product.getId());
+  var edit=new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest("Remove processed part",LocalDate.now(),List.of(new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest.LineRequest(older.getItems().getFirst().getId(),product.getId(),n("1"),"DAMAGED","Wrong item")),null);
+  assertThrows(BusinessException.class,()->returns.updateReturnDocument(first.getId(),edit));
+  assertEquals(0,before.compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
+  assertEquals(0,n("1").compareTo(returns.getSalesReturnById(first.getId()).getAppliedCredit()));
+ }
+
+ @Test void fiveProductsCreateFiveIndependentProductReturnsWithSafeDraftSubmissionRetries(){
+  var all=new ArrayList<Product>();all.add(product);
+  for(int index=2;index<=5;index++){
+   var p=products.save(Product.builder().sku("SR-P"+index).name("SR Product "+index).category(product.getCategory()).defaultWarehouse(warehouse).sellingPrice(n("10")).costPrice(n("4")).isActive(true).build());
+   stock.increaseStock(warehouse.getId(),p.getId(),n("100"),n("4"),"GRN","SR-OPEN","Test stock");all.add(p);
+  }
+  var sale=sale(false);sale.setItems(all.subList(0,3).stream().map(p->CreateInvoiceRequest.CreateInvoiceItemRequest.builder().productId(p.getId()).quantity(n("2")).unitPrice(n("10")).build()).toList());
+  var older=invoices.createInvoice(sale);var newer=invoices.createInvoice(sale(false));
+  var allocations=new ArrayList<com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation>();
+  allocations.add(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(newer.getItems().getFirst().getId(),n("2")));
+  for(var line:older.getItems())allocations.add(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(line.getId(),n("1")));
+  var lines=new ArrayList<com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn>();
+  for(int index=0;index<5;index++)lines.add(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(all.get(index).getId(),index==0?n("3"):n("1"),index>=3?"REJECTED":index==1?"DAMAGED":"RESTOCKABLE","Product reason "+index));
+  var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Five products",lines,allocations);
+  var draft=returns.saveCustomerDraft(null,request);
+  draftKey("five-product-submission");
+  var created=returns.submitCustomerDraft(draft.getId(),request);
+  assertEquals(6,created.size(),"One product has two accounting source-invoice allocations");assertEquals(draft.getId(),created.getFirst().getId());
+  assertEquals(5,created.stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto::getBatchReference).distinct().count());
+  var directory=returns.searchSalesReturns(null,customer.getId(),null,null,org.springframework.data.domain.PageRequest.of(0,20));assertEquals(5,directory.getTotalElements());
+  for(var row:directory.getContent()){
+   assertEquals(1,row.getItems().stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto.SalesReturnItemDto::getProductId).distinct().count());
+   assertTrue(row.getReason().startsWith("Product reason"));
+  }
+  var rejected=directory.getContent().stream().filter(row->"REJECTED".equals(row.getCondition())).toList();assertEquals(2,rejected.size());
+  assertTrue(rejected.stream().allMatch(row->row.getCreditNoteId()==null && "NOT_ADDED_TO_DELIVERY".equals(row.getSettlementStatus())));
+  assertEquals(2,context.getBean(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class).pendingRejected(List.of(customer.getId())).size());
+  var target=invoices.createInvoice(sale(false));returnCreditService.apply(created.getFirst().getCreditNoteId(),target.getId(),n("1"));
+  assertFalse(returns.getReturnDocument(created.getFirst().getId()).getEditable());
+  var damaged=directory.getContent().stream().filter(row->"DAMAGED".equals(row.getCondition())).findFirst().orElseThrow();assertTrue(returns.getReturnDocument(damaged.getId()).getEditable());
+  var wrongProductEdit=new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest("Another product",LocalDate.now(),List.of(new com.nbh.erp.salesreturn.dto.UpdateSalesReturnRequest.LineRequest(newer.getItems().getFirst().getId(),product.getId(),n("1"),"RESTOCKABLE","Another product")),null);
+  assertThrows(BusinessException.class,()->returns.updateReturnDocument(damaged.getId(),wrongProductEdit));
+  assertEquals(6,returns.submitCustomerDraft(draft.getId(),request).size());
+  assertEquals(5,returns.searchSalesReturns(null,customer.getId(),null,null,org.springframework.data.domain.PageRequest.of(0,20)).getTotalElements());
+  assertEquals(0,n("50").compareTo(context.getBean(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class).getCustomerReturnsBetween(customer.getId(),LocalDate.now(),LocalDate.now())));
+ }
+
 }

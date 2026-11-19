@@ -21,7 +21,10 @@ public class HeldPerformanceListener {
         separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         try {
             separate.executeWithoutResult(tx -> invoices.findById(event.billId()).ifPresent(bill ->
-                ranges.recalculateSummary(bill.getCustomer(),java.time.YearMonth.from(bill.getInvoiceDate()).toString(),null)));
+                {
+                    if(com.nbh.erp.customerrange.service.RangeContributions.reviewedAt(bill)!=null) ranges.onInvoiceVoided(bill);
+                    else ranges.recalculateSummary(bill.getCustomer(),java.time.YearMonth.from(bill.getInvoiceDate()).toString(),null);
+                }));
         } catch (Exception e) {
             log.warn("Could not refresh range summary for held bill {}; the next progress read will recalculate it",event.billId(),e);
         }

@@ -26,6 +26,7 @@ public class CreateInvoiceRequest {
     @NotNull(message = "Warehouse ID is required")
     private Long warehouseId;
 
+    @Builder.Default private Boolean cashDiscount=false;
     private Long salesmanId;
     private String paymentMethod;
 

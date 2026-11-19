@@ -16,6 +16,7 @@ import java.util.*;
 @Service @RequiredArgsConstructor
 public class PosCustomerAccess {
     private final CustomerRepository customers;
+    private final CustomerAccountService accounts;
     private final UserRepository users;
     public static boolean canUsePos(User user){
         return user!=null && Boolean.TRUE.equals(user.getIsActive()) && "APPROVED".equalsIgnoreCase(user.getApprovalStatus())
@@ -36,7 +37,7 @@ public class PosCustomerAccess {
         List<Customer> list = (deliveryRouteId == null)
             ? customers.findAssignedPosCustomers(staff.getId())
             : customers.findAssignedPosCustomersByRoute(staff.getId(), deliveryRouteId);
-        return list.stream().map(CustomerDto::from).toList();
+        return list.stream().map(c -> accounts.enrich(CustomerDto.from(c))).toList();
     }
     @Transactional(readOnly=true)
     public void requireAssigned(Long customerId){

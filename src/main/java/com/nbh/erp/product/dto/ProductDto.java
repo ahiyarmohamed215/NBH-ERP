@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class ProductDto {
     private Long id;
+    private String publicId;
     private String sku;
     private String barcode;
     private String name;
@@ -55,6 +56,7 @@ public class ProductDto {
         BigDecimal mp = p.getMarkupPercent() != null ? p.getMarkupPercent() : BigDecimal.ZERO;
         return ProductDto.builder()
                 .id(p.getId())
+                .publicId(p.getPublicId())
                 .sku(p.getSku())
                 .barcode(p.getBarcode())
                 .name(p.getName())

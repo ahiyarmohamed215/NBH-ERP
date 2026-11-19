@@ -23,7 +23,7 @@ public class RealtimeEntityListener {
             case "Invoice", "InvoiceItem" -> "sales";
             case "Quotation", "QuotationItem" -> "quotations";
             case "Payment", "PaymentAllocation", "SupplierPayment" -> "payments";
-            case "CreditNote", "CreditAllocation", "SalesReturn", "SalesReturnItem" -> "returns";
+            case "CreditNote", "CreditAllocation", "SalesReturn", "SalesReturnItem", "DeliveryReturnDraft" -> "returns";
             case "Customer", "CustomerGroup" -> "customers";
             case "CustomerTarget", "CustomerTargetTier", "CustomerRangeConfig", "CustomerMonthlySummary" -> "targets";
             case "Delivery", "Vehicle", "DeliveryRoute" -> "delivery";

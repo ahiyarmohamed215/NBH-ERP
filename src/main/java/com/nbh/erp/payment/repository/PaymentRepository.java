@@ -53,4 +53,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             @Param("query") String query,
             Pageable pageable
     );
+    @Query("select coalesce(sum(p.amount),0) from Payment p where p.customer.id=:customerId and p.paymentType='ADVANCE' and p.status='COMPLETED'")
+    java.math.BigDecimal totalAdvances(@Param("customerId") Long customerId);
+
 }

@@ -18,7 +18,7 @@ class PosStaffPerformanceIntegrationTest {
  @Autowired PosStaffPerformanceService performance;@Autowired InvoiceService invoices;@Autowired HeldWarehouseWorkflow workflow;@Autowired com.nbh.erp.sales.repository.InvoiceRepository records;
  @Autowired com.nbh.erp.customer.repository.CustomerRepository customers;@Autowired com.nbh.erp.warehouse.repository.WarehouseRepository warehouses;@Autowired com.nbh.erp.category.repository.CategoryRepository categories;@Autowired com.nbh.erp.product.repository.ProductRepository products;@Autowired com.nbh.erp.inventory.service.StockService stock;@Autowired Clock clock;
  @AfterEach void clear(){SecurityContextHolder.clearContext();}
- @Test void originalSentBillQualifiesWithoutDoubleCountingItsMergedInvoice(){
+ @Test void reviewedBillQualifiesWithoutDoubleCountingItsMergedInvoice(){
   String key=UUID.randomUUID().toString().substring(0,8),author="pos-performance-"+key;
   SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(author,null,List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
   var c=customers.save(com.nbh.erp.customer.entity.Customer.builder().customerCode(key).name("POS performance").creditLimit(BigDecimal.valueOf(10000)).currentBalance(BigDecimal.ZERO).isActive(true).build());
@@ -28,13 +28,14 @@ class PosStaffPerformanceIntegrationTest {
   stock.increaseStock(w.getId(),p.getId(),BigDecimal.TEN,BigDecimal.ONE,"GRN",key,"Performance fixture");
   var req=CreateInvoiceRequest.builder().customerId(c.getId()).warehouseId(w.getId()).invoiceDate(LocalDate.now(clock)).hold(true).reserveStock(true).items(List.of(CreateInvoiceRequest.CreateInvoiceItemRequest.builder().productId(p.getId()).quantity(BigDecimal.valueOf(2)).unitPrice(BigDecimal.TEN).build())).build();
   var draft=invoices.createInvoice(req);var pending=workflow.send(draft.getId(),new HeldWarehouseWorkflow.SendRequest(draft.getRecordVersion(),null,false));
-  var row=performance.performance(null).staff().stream().filter(s->s.username().equals(author)).findFirst().orElseThrow();assertEquals(1,row.pendingPrintCount());assertEquals(0,row.confirmedAmount().signum());
+  var waiting=performance.performance(null).staff().stream().filter(s->s.username().equals(author)).findFirst().orElseThrow();
+  assertEquals(1,waiting.billCount(),"Submitted bills count before warehouse review");assertEquals(0,waiting.rangeMilestones(),"Awaiting review bills do not earn range achievements");
   workflow.reprint(pending.getId(),null);var sent=invoices.getInvoiceById(pending.getId());
   var reviewed=workflow.review(sent.getId(),new HeldWarehouseWorkflow.ReviewRequest(sent.getRecordVersion(),"One approved by warehouse",sent.getItems().stream().map(i->new HeldWarehouseWorkflow.ReviewLine(i.getId(),BigDecimal.ONE,null)).toList()));
   var merged=invoices.completeHeldInvoices(List.of(reviewed.getId())).getFirst();
-  row=performance.performance(null).staff().stream().filter(s->s.username().equals(author)).findFirst().orElseThrow();assertEquals(1,row.billCount());assertEquals(0,BigDecimal.valueOf(20).compareTo(row.originalAmount()));assertEquals(0,BigDecimal.valueOf(20).compareTo(row.confirmedAmount()));
+  var row=performance.performance(null).staff().stream().filter(s->s.username().equals(author)).findFirst().orElseThrow();assertEquals(1,row.billCount());assertEquals(0,BigDecimal.TEN.compareTo(row.originalAmount()));assertEquals(0,BigDecimal.TEN.compareTo(row.confirmedAmount()));
   var docs=records.findPerformanceDocuments(LocalDate.now(clock).withDayOfMonth(1),LocalDate.now(clock).withDayOfMonth(LocalDate.now(clock).lengthOfMonth()));assertTrue(docs.stream().anyMatch(i->i.getId().equals(sent.getId())));assertFalse(docs.stream().anyMatch(i->i.getId().equals(merged.getId())));
-  invoices.cancelHeldInvoice(sent.getId(),"Cancel original POS order",records.findById(sent.getId()).orElseThrow().getRecordVersion());
+  invoices.voidInvoice(merged.getId(),"Cancel merged invoice");
   assertTrue(performance.performance(null).staff().stream().filter(s->s.username().equals(author)).allMatch(s->s.billCount()==0));
  }
 }

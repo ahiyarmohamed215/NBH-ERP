@@ -22,7 +22,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Invoice extends BaseEntity {
+public class Invoice extends BaseEntity implements com.nbh.erp.common.publicid.HasPublicId {
 
     @Column(name="stock_reserved",nullable=false)
     @Builder.Default
@@ -37,6 +37,21 @@ public class Invoice extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "public_id", unique = true, updatable = false, length = 32)
+    private String publicId;
+
+    @Override
+    public String getPublicIdPrefix() {
+        return "inv";
+    }
+
+    @PrePersist
+    public void ensurePublicId() {
+        if (this.publicId == null || this.publicId.isBlank()) {
+            this.publicId = com.nbh.erp.common.publicid.PublicIdGenerator.create("inv");
+        }
+    }
+
     @Column(name = "invoice_number", unique = true, length = 50)
     private String invoiceNumber;
 
@@ -47,6 +62,7 @@ public class Invoice extends BaseEntity {
     @Column(name="packing_bags") @Builder.Default private Integer packingBags=0;
     @Column(name="packing_p_bags") @Builder.Default private Integer packingPBags=0;
     @Column(name="packing_others") @Builder.Default private Integer packingOthers=0;
+    @Column(name="packing_others_text",length=1000) private String packingOthersText;
     @ElementCollection
     @CollectionTable(name="invoice_warehouse_packing",joinColumns=@JoinColumn(name="invoice_id"))
     @MapKeyColumn(name="warehouse_id")
@@ -54,6 +70,8 @@ public class Invoice extends BaseEntity {
     private String assignedStaff;
     private String reviewedBy;
     private java.time.LocalDateTime reviewedAt;
+    // First completed warehouse review fixes the range month, even after later edits/invoicing.
+    private java.time.LocalDateTime firstReviewedAt;
 
     @Column(columnDefinition="LONGTEXT") private String originalHeldSnapshot;
     @Column(precision=19,scale=2) private BigDecimal originalHeldTotal;
@@ -103,6 +121,11 @@ public class Invoice extends BaseEntity {
     @Column(nullable = false)
     @Builder.Default
     private BigDecimal returnedAmount = BigDecimal.ZERO;
+
+    @Column(name="deferred_return_credit_amount",nullable=false,precision=19,scale=2)
+    @Builder.Default private BigDecimal deferredReturnCreditAmount=BigDecimal.ZERO;
+    @Column(name="cash_discount_amount",nullable=false,precision=19,scale=2)
+    @Builder.Default private BigDecimal cashDiscountAmount=BigDecimal.ZERO;
 
     @Column(nullable = false)
     @Builder.Default

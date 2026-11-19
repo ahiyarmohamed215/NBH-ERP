@@ -11,18 +11,11 @@ import org.springframework.security.access.prepost.PreAuthorize;
 public class HeldWarehouseController {
     private final HeldWarehouseWorkflow workflow;
     private final HeldBillBatchService batches;
-    private final HeldOriginalsService originals;
     private final PosStaffPerformanceService performance;
 
     @GetMapping({"/performance", "/rankings"})
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
     public ApiResponse<?> performance(@RequestParam(required=false) String month){return ApiResponse.ok(performance.performance(month));}
-
-    @GetMapping("/originals")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
-    public ApiResponse<?> originals(@RequestParam(defaultValue="mine") String scope,@RequestParam(required=false) String query){
-        return ApiResponse.ok(originals.workspace(scope,query));
-    }
 
     @PostMapping("/save-split")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE')")

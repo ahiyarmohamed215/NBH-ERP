@@ -15,11 +15,26 @@ import java.util.Set;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Customer extends com.nbh.erp.common.entity.RecyclableEntity {
+public class Customer extends com.nbh.erp.common.entity.RecyclableEntity implements com.nbh.erp.common.publicid.HasPublicId {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", unique = true, updatable = false, length = 32)
+    private String publicId;
+
+    @Override
+    public String getPublicIdPrefix() {
+        return "cus";
+    }
+
+    @PrePersist
+    public void ensurePublicId() {
+        if (this.publicId == null || this.publicId.isBlank()) {
+            this.publicId = com.nbh.erp.common.publicid.PublicIdGenerator.create("cus");
+        }
+    }
 
     @Column(name = "customer_code", nullable = false, unique = true, length = 20)
     private String customerCode;

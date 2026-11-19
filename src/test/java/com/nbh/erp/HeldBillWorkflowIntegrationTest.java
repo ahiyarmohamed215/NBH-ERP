@@ -74,6 +74,52 @@ class HeldBillWorkflowIntegrationTest {
   return java.util.stream.IntStream.range(0,count).mapToObj(i->CreateInvoiceRequest.CreateInvoiceItemRequest.builder()
    .productId(f.product).warehouseId(f.warehouse).quantity(BigDecimal.ONE).unitPrice(BigDecimal.TEN).build()).toList();
  }
+ @Test void warehouseReviewUpdatesLineDiscountsAndCarriesThemToInvoice(){
+  var f=fixture();var request=held(f,4);request.setDiscountAmount(new BigDecimal("2"));request.setTaxRate(BigDecimal.TEN);
+  request.getItems().getFirst().setDiscountRate(new BigDecimal("5"));request.getItems().getFirst().setDiscountAmount(new BigDecimal("2"));
+  var bill=invoices.createInvoice(request);var sent=workflow.send(bill.getId(),new com.nbh.erp.sales.service.HeldWarehouseWorkflow.SendRequest(bill.getRecordVersion(),null));
+  var reviewed=workflow.review(sent.getId(),new com.nbh.erp.sales.service.HeldWarehouseWorkflow.ReviewRequest(sent.getRecordVersion(),"Corrected discount",List.of(new com.nbh.erp.sales.service.HeldWarehouseWorkflow.ReviewLine(sent.getItems().getFirst().getId(),new BigDecimal("3"),null,BigDecimal.TEN,BigDecimal.ONE))));
+  var line=reviewed.getItems().getFirst();assertEquals(0,BigDecimal.TEN.compareTo(line.getDiscountRate()));assertEquals(0,BigDecimal.ONE.compareTo(line.getDiscountAmount()));assertEquals(0,new BigDecimal("26").compareTo(line.getTotalPrice()));assertEquals(0,new BigDecimal("26.4").compareTo(reviewed.getNetTotal()));
+  var merged=invoices.completeHeldInvoices(List.of(reviewed.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0)).getFirst();
+  assertEquals(0,new BigDecimal("26.4").compareTo(merged.getNetTotal()));assertEquals(0,BigDecimal.TEN.compareTo(merged.getItems().getFirst().getDiscountRate()));
+ }
+ com.nbh.erp.sales.dto.InvoiceDto reviseReviewed(com.nbh.erp.sales.dto.InvoiceDto bill,int quantity,BigDecimal rate,BigDecimal amount){
+  return workflow.review(bill.getId(),new com.nbh.erp.sales.service.HeldWarehouseWorkflow.ReviewRequest(bill.getRecordVersion(),"Corrected warehouse review",bill.getItems().stream().map(i->new com.nbh.erp.sales.service.HeldWarehouseWorkflow.ReviewLine(i.getId(),BigDecimal.valueOf(quantity),null,rate,amount)).toList()));
+ }
+ @Test void editingReviewedBillsPostsOnlyStockDifferencesAndPreservesOriginals(){
+  var f=fixture();var reviewed=ready(invoices.createInvoice(held(f,4)));
+  var firstReview=records.findById(reviewed.getId()).orElseThrow().getFirstReviewedAt();assertNotNull(firstReview);
+  invoices.createInvoice(held(f,1));
+  var limits=workflow.reviewLimits(reviewed.getId()).stock().getFirst();
+  assertEquals(0,new BigDecimal("9").compareTo(limits.availableForBill()));assertEquals(0,BigDecimal.ONE.compareTo(limits.otherReserved()));
+  var reduced=reviseReviewed(reviewed,2,BigDecimal.ZERO,BigDecimal.ZERO);assertEquals(0,new BigDecimal("7").compareTo(stock.getAvailableStock(f.warehouse,f.product)));
+  var increased=reviseReviewed(reduced,5,BigDecimal.ZERO,BigDecimal.ZERO);assertEquals(0,new BigDecimal("4").compareTo(stock.getAvailableStock(f.warehouse,f.product)));
+  var discounted=reviseReviewed(increased,5,BigDecimal.TEN,BigDecimal.ONE);assertEquals(0,new BigDecimal("44").compareTo(discounted.getNetTotal()));assertEquals(0,new BigDecimal("4").compareTo(stock.getAvailableStock(f.warehouse,f.product)));
+  assertEquals(0,new BigDecimal("40").compareTo(originals.read(records.findById(reviewed.getId()).orElseThrow()).getNetTotal()));
+  assertEquals(firstReview,records.findById(reviewed.getId()).orElseThrow().getFirstReviewedAt());
+  var invoice=invoices.completeHeldInvoices(List.of(reviewed.getId())).getFirst();assertEquals(0,new BigDecimal("44").compareTo(invoice.getNetTotal()));assertEquals(0,new BigDecimal("4").compareTo(stock.getAvailableStock(f.warehouse,f.product)),"Invoicing must not issue reviewed stock again");
+  assertThrows(BusinessException.class,()->reviseReviewed(invoices.getInvoiceById(reviewed.getId()),3,BigDecimal.ZERO,BigDecimal.ZERO));
+ }
+ @Test void editingFullyIssuedReviewedBillCreditsItsOwnStock(){
+  var f=fixture();var reviewed=ready(invoices.createInvoice(held(f,10)));
+  assertEquals(0,stock.getAvailableStock(f.warehouse,f.product).signum());assertEquals(0,BigDecimal.TEN.compareTo(workflow.reviewLimits(reviewed.getId()).stock().getFirst().availableForBill()));
+  var corrected=reviseReviewed(reviewed,10,BigDecimal.TEN,BigDecimal.ZERO);assertEquals(0,stock.getAvailableStock(f.warehouse,f.product).signum());assertEquals(0,new BigDecimal("90").compareTo(corrected.getNetTotal()));
+  assertThrows(BusinessException.class,()->reviseReviewed(corrected,11,BigDecimal.ZERO,BigDecimal.ZERO));
+  assertEquals(0,new BigDecimal("90").compareTo(invoices.getInvoiceById(reviewed.getId()).getNetTotal()));assertEquals(0,stock.getAvailableStock(f.warehouse,f.product).signum());
+ }
+ @Test void staleReviewedEditsDoNotChangeStockOrSavedQuantities(){
+  var f=fixture();var reviewed=ready(invoices.createInvoice(held(f,4)));reviseReviewed(reviewed,3,BigDecimal.ZERO,BigDecimal.ZERO);
+  assertThrows(BusinessException.class,()->reviseReviewed(reviewed,2,BigDecimal.ZERO,BigDecimal.ZERO));
+  assertEquals(0,new BigDecimal("7").compareTo(stock.getAvailableStock(f.warehouse,f.product)));assertEquals(0,new BigDecimal("3").compareTo(invoices.getInvoiceById(reviewed.getId()).getItems().getFirst().getQuantity()));
+ }
+ @Test void warehouseReviewRejectsInvalidDiscountsWithoutIssuingStock(){
+  var f=fixture();var bill=invoices.createInvoice(held(f,2));var sent=workflow.send(bill.getId(),new com.nbh.erp.sales.service.HeldWarehouseWorkflow.SendRequest(bill.getRecordVersion(),null));
+  for(var values:List.of(List.of("21","0"),List.of("0","-1"),List.of("15","2"),List.of("80","5"),List.of("1.001","0"))){
+   var line=new com.nbh.erp.sales.service.HeldWarehouseWorkflow.ReviewLine(sent.getItems().getFirst().getId(),new BigDecimal("2"),null,new BigDecimal(values.get(0)),new BigDecimal(values.get(1)));
+   assertThrows(BusinessException.class,()->workflow.review(sent.getId(),new com.nbh.erp.sales.service.HeldWarehouseWorkflow.ReviewRequest(sent.getRecordVersion(),"Invalid discount",List.of(line))));
+   assertEquals("SENT_TO_WAREHOUSE",invoices.getInvoiceById(sent.getId()).getStatus());
+  }
+ }
  @Test void splitWarehouseBillsReceiveIndependentNumbersAndOriginals(){
   var a=fixture();var b=fixture();var c=fixture();
   var request=held(a,1);var lines=new java.util.ArrayList<CreateInvoiceRequest.CreateInvoiceItemRequest>();
@@ -187,10 +233,8 @@ class HeldBillWorkflowIntegrationTest {
   var merged=invoices.completeHeldInvoices(ids,preview.expectedVersions(),new com.nbh.erp.sales.dto.InvoicePacking(999,999,999,999)).getFirst();
   assertEquals(preview.packing(),merged.getPacking(),"Merge must use persisted review counts rather than client totals");
   assertEquals(preview.packing(),invoices.getInvoiceById(merged.getId()).getPacking());
-  invoices.cancelHeldInvoice(a.getId(),"Customer removed first order",records.findById(a.getId()).orElseThrow().getRecordVersion());
-  assertEquals(b.getPacking(),invoices.getInvoiceById(merged.getId()).getPacking());
-  invoices.cancelHeldInvoice(b.getId(),"Customer removed final order",records.findById(b.getId()).orElseThrow().getRecordVersion());
-  assertEquals(new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),invoices.getInvoiceById(merged.getId()).getPacking());
+  assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(a.getId(),"Customer removed first order",records.findById(a.getId()).orElseThrow().getRecordVersion()));
+  assertEquals(preview.packing(),invoices.getInvoiceById(merged.getId()).getPacking());
  }
  @Test void warehouseReviewRejectsInvalidOrMissingWarehouseCountsBeforeChangingStock(){
   var f=fixture();var draft=invoices.createInvoice(held(f,2));
@@ -210,7 +254,7 @@ class HeldBillWorkflowIntegrationTest {
   var saved=workflow.send(draft.getId(),new com.nbh.erp.sales.service.HeldWarehouseWorkflow.SendRequest(draft.getRecordVersion(),owner,false));
   var sent=printed(saved);
   var month=java.time.YearMonth.from(sent.getInvoiceDate()).toString();
-  assertEquals(0,BigDecimal.valueOf(20).compareTo(monthlySummaries.findByCustomerIdAndYearMonth(f.customer,month).orElseThrow().getQualifyingPurchases()));
+  assertEquals(0,monthlySummaries.findByCustomerIdAndYearMonth(f.customer,month).orElseThrow().getQualifyingPurchases().signum(),"Sent bills do not qualify before warehouse review");
   invoices.cancelHeldInvoice(sent.getId(),"Customer cancelled after warehouse dispatch",sent.getRecordVersion());
   assertEquals(0,monthlySummaries.findByCustomerIdAndYearMonth(f.customer,month).orElseThrow().getQualifyingPurchases().signum());
  }
@@ -254,70 +298,54 @@ class HeldBillWorkflowIntegrationTest {
   var merged=invoices.mergeHeldBills(List.of(reviewed.getId()));
   assertEquals(0,BigDecimal.valueOf(20).compareTo(merged.getNetTotal()));
  }
- @Test void cancellingOneMergedBillRestoresOnlyItsWarehouseStockAndRecalculatesInvoice(){
+ @Test void invoicedOnholdBillsCannotBeCancelledOrChangeTheirInvoice(){
   var f=fixture();var other=fixture();stock.increaseStock(other.warehouse,f.product,BigDecimal.TEN,BigDecimal.ONE,"GRN","CANCEL-OPEN","Opening stock");
   var requestA=held(f,2);requestA.setDiscountAmount(BigDecimal.valueOf(2));requestA.setTaxRate(BigDecimal.TEN);
   requestA.setItems(List.of(requestA.getItems().getFirst(),CreateInvoiceRequest.CreateInvoiceItemRequest.builder().productId(f.product).warehouseId(other.warehouse).quantity(BigDecimal.ONE).unitPrice(BigDecimal.TEN).build()));
   var requestB=held(f,2);requestB.setDiscountAmount(BigDecimal.ONE);requestB.setTaxRate(BigDecimal.TEN);
-  var a=ready(invoices.createInvoice(requestA));var b=ready(invoices.createInvoice(requestB));
-  var merged=invoices.completeHeldInvoices(List.of(a.getId(),b.getId())).getFirst();
-  var version=records.findById(a.getId()).orElseThrow().getRecordVersion();
-  var original=originals.workspace("mine",a.getHeldNumber()).bills().getFirst();assertEquals(version,original.getRecordVersion());
-  invoices.cancelHeldInvoice(a.getId(),"Customer removed this warehouse order",version);
-  var remaining=invoices.getInvoiceById(merged.getId());
-  assertEquals(0,b.getNetTotal().compareTo(remaining.getNetTotal()));assertEquals(0,b.getTaxAmount().compareTo(remaining.getTaxAmount()));assertEquals(0,b.getDiscountAmount().compareTo(remaining.getDiscountAmount()));
-  assertEquals(0,b.getNetTotal().compareTo(remaining.getBalanceAmount()));assertEquals(1,remaining.getItems().size());
-  assertEquals(List.of(b.getHeldNumber()),remaining.getSourceHeldNumbers());assertEquals(b.getId(),remaining.getSourceHeldBills().getFirst().id());
-  assertEquals(0,BigDecimal.valueOf(8).compareTo(stock.getAvailableStock(f.warehouse,f.product)));
-  assertEquals(0,BigDecimal.TEN.compareTo(stock.getAvailableStock(other.warehouse,f.product)));
-  assertEquals(0,b.getNetTotal().compareTo(customers.findById(f.customer).orElseThrow().getCurrentBalance()));
-  var cancelled=originals.workspace("mine",a.getHeldNumber()).bills().getFirst();assertEquals("CANCELLED",cancelled.getStatus());assertEquals(0,a.getNetTotal().compareTo(cancelled.getNetTotal()));
-  assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(a.getId(),"Repeat",version));
-  invoices.cancelHeldInvoice(b.getId(),"Cancel last remaining bill",records.findById(b.getId()).orElseThrow().getRecordVersion());
-  var empty=invoices.getInvoiceById(merged.getId());assertEquals("VOIDED",empty.getStatus());assertTrue(empty.getItems().isEmpty());assertTrue(empty.getSourceHeldNumbers().isEmpty());assertEquals(0,empty.getBalanceAmount().signum());
-  assertEquals(0,customers.findById(f.customer).orElseThrow().getCurrentBalance().signum());assertEquals(0,BigDecimal.TEN.compareTo(stock.getAvailableStock(f.warehouse,f.product)));
- }
- @Test void mergedBillCancellationRejectsPaidDeliveryReturnAndUnauthorisedStatesWithoutChangingStock(){
-  var f=fixture();var source=ready(invoices.createInvoice(held(f,2)));var merged=invoices.completeHeldInvoices(List.of(source.getId())).getFirst();
-  long version=records.findById(source.getId()).orElseThrow().getRecordVersion();
-  principal("held-admin",false);assertThrows(org.springframework.security.access.AccessDeniedException.class,()->invoices.cancelHeldInvoice(source.getId(),"No edit permission",version));principal("held-admin",true);
-  assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Old version",source.getRecordVersion()));
-  var parent=records.findById(merged.getId()).orElseThrow();parent.setPaidAmount(BigDecimal.ONE);parent.setStatus("PARTIAL");parent.setBalanceAmount(BigDecimal.valueOf(19));records.saveAndFlush(parent);
-  assertTrue(assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Paid invoice",version)).getMessage().contains("partially paid"));
-  parent=records.findById(merged.getId()).orElseThrow();parent.setPaidAmount(BigDecimal.valueOf(20));parent.setStatus("PAID");parent.setBalanceAmount(BigDecimal.ZERO);records.saveAndFlush(parent);
-  assertTrue(assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Paid invoice",version)).getMessage().contains("already paid"));
-  for(String delivery:List.of("OUT_FOR_DELIVERY","IN_TRANSIT","DELIVERED")){
-   parent=records.findById(merged.getId()).orElseThrow();parent.setPaidAmount(BigDecimal.ZERO);parent.setStatus("COMPLETED");parent.setBalanceAmount(BigDecimal.valueOf(20));parent.setDeliveryStatus(delivery);records.saveAndFlush(parent);
-   assertTrue(assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Delivery started",version)).getMessage().contains(delivery.replace('_',' ')));
+  var a=ready(invoices.createInvoice(requestA));var b=ready(invoices.createInvoice(requestB));var merged=invoices.completeHeldInvoices(List.of(a.getId(),b.getId())).getFirst();
+  for(var source:List.of(a,b)){
+   var version=records.findById(source.getId()).orElseThrow().getRecordVersion();
+   assertTrue(assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Remove source",version)).getMessage().contains("already been invoiced"));
+   assertEquals("MERGED",records.findById(source.getId()).orElseThrow().getStatus());
   }
-  parent=records.findById(merged.getId()).orElseThrow();parent.setDeliveryStatus("PENDING");parent.setReturnedAmount(BigDecimal.ONE);records.saveAndFlush(parent);
-  assertTrue(assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Return exists",version)).getMessage().contains("sales returns"));
-  assertEquals("MERGED",records.findById(source.getId()).orElseThrow().getStatus());assertEquals(0,BigDecimal.valueOf(8).compareTo(stock.getAvailableStock(f.warehouse,f.product)));
+  var remaining=invoices.getInvoiceById(merged.getId());assertEquals(0,merged.getNetTotal().compareTo(remaining.getNetTotal()));assertEquals(3,remaining.getItems().size());assertEquals(2,remaining.getSourceHeldBills().size());
+  assertEquals(0,BigDecimal.valueOf(6).compareTo(stock.getAvailableStock(f.warehouse,f.product)));assertEquals(0,BigDecimal.valueOf(9).compareTo(stock.getAvailableStock(other.warehouse,f.product)));
+  assertEquals(0,merged.getNetTotal().compareTo(customers.findById(f.customer).orElseThrow().getCurrentBalance()));
+  invoices.voidInvoice(merged.getId(),"Whole invoice entered incorrectly");assertEquals(0,BigDecimal.TEN.compareTo(stock.getAvailableStock(f.warehouse,f.product)));assertEquals(0,BigDecimal.TEN.compareTo(stock.getAvailableStock(other.warehouse,f.product)));
  }
- @Test void simultaneousSourceCancellationsSerializeOnTheParentInvoice() throws Exception {
+ @Test void mergedBillCancellationIsBlockedForAllPaymentAndDeliveryStates(){
+  var f=fixture();var source=ready(invoices.createInvoice(held(f,2)));var merged=invoices.completeHeldInvoices(List.of(source.getId())).getFirst();long version=records.findById(source.getId()).orElseThrow().getRecordVersion();
+  principal("held-admin",false);assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"No permission",version));principal("held-admin",true);
+  for(String delivery:List.of("PENDING","OUT_FOR_DELIVERY","DELIVERED")){
+   var parent=records.findById(merged.getId()).orElseThrow();parent.setDeliveryStatus(delivery);records.saveAndFlush(parent);
+   assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(source.getId(),"Cancel source",version));
+  }
+  assertEquals("MERGED",records.findById(source.getId()).orElseThrow().getStatus());assertEquals(0,BigDecimal.valueOf(8).compareTo(stock.getAvailableStock(f.warehouse,f.product)));assertEquals(0,BigDecimal.valueOf(20).compareTo(invoices.getInvoiceById(merged.getId()).getNetTotal()));
+ }
+ @Test void simultaneousSourceCancellationsCannotModifyAMergedInvoice() throws Exception {
   var f=fixture();var a=ready(invoices.createInvoice(held(f,2)));var b=ready(invoices.createInvoice(held(f,3)));var parent=invoices.completeHeldInvoices(List.of(a.getId(),b.getId())).getFirst();
-  long av=records.findById(a.getId()).orElseThrow().getRecordVersion(),bv=records.findById(b.getId()).orElseThrow().getRecordVersion();
-  var start=new java.util.concurrent.CountDownLatch(1);
+  long av=records.findById(a.getId()).orElseThrow().getRecordVersion(),bv=records.findById(b.getId()).orElseThrow().getRecordVersion();var start=new java.util.concurrent.CountDownLatch(1);
   try(var workers=java.util.concurrent.Executors.newFixedThreadPool(2)){
-   var first=workers.submit(()->{principal("held-admin",true);try{start.await();invoices.cancelHeldInvoice(a.getId(),"First cancelled",av);return true;}finally{clear();}});
-   var second=workers.submit(()->{principal("held-admin",true);try{start.await();invoices.cancelHeldInvoice(b.getId(),"Second cancelled",bv);return true;}finally{clear();}});
+   var first=workers.submit(()->{principal("held-admin",true);try{start.await();assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(a.getId(),"First cancelled",av));return true;}finally{clear();}});
+   var second=workers.submit(()->{principal("held-admin",true);try{start.await();assertThrows(BusinessException.class,()->invoices.cancelHeldInvoice(b.getId(),"Second cancelled",bv));return true;}finally{clear();}});
    start.countDown();assertTrue(first.get(30,java.util.concurrent.TimeUnit.SECONDS));assertTrue(second.get(30,java.util.concurrent.TimeUnit.SECONDS));
   }
-  assertEquals("VOIDED",invoices.getInvoiceById(parent.getId()).getStatus());assertEquals(0,BigDecimal.TEN.compareTo(stock.getAvailableStock(f.warehouse,f.product)));
-  assertEquals(0,customers.findById(f.customer).orElseThrow().getCurrentBalance().signum());
+  assertEquals("COMPLETED",invoices.getInvoiceById(parent.getId()).getStatus());assertEquals(0,BigDecimal.valueOf(5).compareTo(stock.getAvailableStock(f.warehouse,f.product)));assertEquals(0,BigDecimal.valueOf(50).compareTo(customers.findById(f.customer).orElseThrow().getCurrentBalance()));
  }
  @Autowired com.nbh.erp.sales.service.PosProgressService posProgress;
  @Autowired com.nbh.erp.customertarget.repository.CustomerTargetRepository campaignRecords;
  @Test void posProgressMonthSeparatesHistoryAndCapsCampaignAtMonthEnd(){
-  var f=fixture();var september=held(f,3);september.setInvoiceDate(LocalDate.of(2026,9,20));ready(invoices.createInvoice(september));
+  var f=fixture();when(businessClock.instant()).thenReturn(Instant.parse("2026-09-20T12:00:00Z"));var september=held(f,3);september.setInvoiceDate(LocalDate.of(2026,9,20));ready(invoices.createInvoice(september));
+  when(businessClock.instant()).thenReturn(Instant.parse("2026-10-31T12:00:00Z"));
   var october=held(f,2);october.setInvoiceDate(LocalDate.of(2026,10,20));ready(invoices.createInvoice(october));
   campaignRecords.saveAndFlush(com.nbh.erp.customertarget.entity.CustomerTarget.builder().targetCode("MONTH-"+UUID.randomUUID()).name("Two month reward").customer(customers.findById(f.customer).orElseThrow()).startDate(LocalDate.of(2026,9,1)).endDate(LocalDate.of(2026,10,31)).targetAmount(BigDecimal.valueOf(40)).isActive(true).tiers(new ArrayList<>()).build());
   var previous=posProgress.progress(f.customer,null,"2026-09");
   assertEquals(LocalDate.of(2026,9,1),previous.periodStart());assertEquals(LocalDate.of(2026,9,30),previous.periodEnd());
-  assertEquals(0,BigDecimal.valueOf(30).compareTo(previous.monthlyPurchases()));
+  assertEquals(0,new BigDecimal("28.50").compareTo(previous.monthlyPurchases()));
   var oldTarget=previous.targets().stream().filter(t->t.name().equals("Two month reward")).findFirst().orElseThrow().milestones().getFirst();
   assertEquals(0,BigDecimal.valueOf(30).compareTo(oldTarget.completedAmount()));assertEquals(0,BigDecimal.TEN.compareTo(oldTarget.remaining()));
-  var current=posProgress.progress(f.customer,null,"2026-10");assertEquals(0,BigDecimal.valueOf(20).compareTo(current.monthlyPurchases()));
+  var current=posProgress.progress(f.customer,null,"2026-10");assertEquals(0,new BigDecimal("19.00").compareTo(current.monthlyPurchases()));
   assertEquals(0,BigDecimal.valueOf(50).compareTo(current.targets().stream().filter(t->t.name().equals("Two month reward")).findFirst().orElseThrow().milestones().getFirst().completedAmount()));
   assertThrows(BusinessException.class,()->posProgress.progress(f.customer,null,"invalid"));
   assertThrows(BusinessException.class,()->posProgress.progress(f.customer,null,"2026-11"));
@@ -436,6 +464,34 @@ class HeldBillWorkflowIntegrationTest {
   assertEquals(0,BigDecimal.TEN.compareTo(stock.getAvailableStock(f.warehouse,f.product)));
 
   assertNotNull(records.findById(pending.getId()).orElseThrow().getOriginalHeldSnapshot());
+ }
+ @Test void mergedInvoiceAppliesAdditionalDiscountThenRecordedCashDiscount(){
+  var f=fixture();var a=invoices.createInvoice(held(f,2));var b=invoices.createInvoice(held(f,3));ready(a);ready(b);
+  var invoice=invoices.completeHeldInvoices(List.of(a.getId(),b.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),true,Map.of(),new BigDecimal("10")).getFirst();
+  assertEquals(0,new BigDecimal("10").compareTo(invoice.getDiscountAmount()));
+  assertEquals(0,new BigDecimal("2").compareTo(invoice.getCashDiscountAmount()));
+  assertEquals(0,new BigDecimal("38").compareTo(invoice.getNetTotal()));
+  assertEquals(0,new BigDecimal("38").compareTo(invoice.getBalanceAmount()));
+  assertEquals(0,new BigDecimal("38").compareTo(customers.findById(f.customer).orElseThrow().getCurrentBalance()));
+  assertEquals(0,new BigDecimal("20").compareTo(invoices.getInvoiceById(a.getId()).getNetTotal()),"Source bill value must stay unchanged");
+ }
+ @Test void mergedInvoiceUsesOverallPercentageThenCashPercentage(){
+  var f=fixture();var bill=ready(invoices.createInvoice(held(f,5)));
+  var invoice=invoices.completeHeldInvoices(List.of(bill.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),false,Map.of(),null,new BigDecimal("10"),new BigDecimal("2.5")).getFirst();
+  assertEquals(0,new BigDecimal("5").compareTo(invoice.getDiscountAmount()));assertEquals(0,new BigDecimal("1.13").compareTo(invoice.getCashDiscountAmount()));assertEquals(0,new BigDecimal("43.87").compareTo(invoice.getNetTotal()));
+ }
+ @Test void mergedInvoiceRejectsCashPercentagesAboveFive(){
+  var f=fixture();var bill=ready(invoices.createInvoice(held(f,2)));
+  for(var value:List.of("-1","5.01","100","0.001"))assertThrows(BusinessException.class,()->invoices.completeHeldInvoices(List.of(bill.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),false,Map.of(),null,BigDecimal.ZERO,new BigDecimal(value)));
+  for(var value:List.of("-1","20.01","21","100.01","0.001"))assertThrows(BusinessException.class,()->invoices.completeHeldInvoices(List.of(bill.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),false,Map.of(),null,new BigDecimal(value),BigDecimal.ZERO));
+  assertEquals("STOCK_ADJUSTED",invoices.getInvoiceById(bill.getId()).getStatus());assertEquals(0,new BigDecimal("8").compareTo(stock.getAvailableStock(f.warehouse,f.product)));
+ }
+ @Test void mergedInvoiceRejectsInvalidAdditionalDiscounts(){
+  var f=fixture();var a=invoices.createInvoice(held(f,2));ready(a);
+  for(var value:List.of("-1","20.01","0.001"))assertThrows(BusinessException.class,()->invoices.completeHeldInvoices(List.of(a.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),false,Map.of(),new BigDecimal(value)));
+  assertEquals("STOCK_ADJUSTED",invoices.getInvoiceById(a.getId()).getStatus());
+  var invoice=invoices.completeHeldInvoices(List.of(a.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),false,Map.of(),new BigDecimal("5")).getFirst();
+  assertEquals(0,new BigDecimal("15").compareTo(invoice.getNetTotal()));
  }
  @Test void heldNumbersDoNotConsumeInvoiceNumbersAndMergeCreatesOneInvoice(){
   var f=fixture();var a=invoices.createInvoice(held(f,2));var b=invoices.createInvoice(held(f,3));

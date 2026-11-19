@@ -15,12 +15,21 @@ import java.util.Optional;
 
 @Repository
 public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
+    @Query("select i from Invoice i where (:customerId is null or i.customer.id=:customerId) and coalesce(i.firstReviewedAt,i.reviewedAt)>=:start and coalesce(i.firstReviewedAt,i.reviewedAt)<:end and i.status not in ('HELD','YET_TO_PRINT','SENT_TO_WAREHOUSE','CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status in ('CANCELLED','VOIDED')) order by coalesce(i.firstReviewedAt,i.reviewedAt),i.id")
+    List<Invoice> findRangeQualifiedBills(@Param("customerId") Long customerId, @Param("start") java.time.LocalDateTime start, @Param("end") java.time.LocalDateTime end);
+    Optional<Invoice> findByPublicId(String publicId);
+    List<Invoice> findByPublicIdIsNullOrderByIdAsc(Pageable pageable);
+    long countByPublicIdIsNull();
     List<Invoice> findByHeldBatchIdOrderByIdAsc(Long heldBatchId);
     @Query("select i from Invoice i where i.originalHeldSnapshot is not null order by i.originalHeldCapturedAt desc")
     List<Invoice> findWarehouseOriginals();
 
     @Query("select i from Invoice i where (i.originalHeldSentAt is not null and i.originalHeldTotal is not null and i.status not in ('CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status='VOIDED')) and i.invoiceDate between :start and :end")
     List<Invoice> findPerformanceDocuments(@Param("start") LocalDate start,@Param("end") LocalDate end);
+
+    // Submitted POS source bills, including awaiting-print/review bills. Generated invoices have no snapshot.
+    @Query("select i from Invoice i where i.originalHeldTotal is not null and (i.originalHeldSnapshot is not null or i.originalHeldSentAt is not null) and coalesce(i.originalHeldCapturedAt,i.originalHeldSentAt,i.createdAt)>=:start and coalesce(i.originalHeldCapturedAt,i.originalHeldSentAt,i.createdAt)<:end and i.status not in ('HELD','CANCELLED','VOIDED','INVOICE_CANCELLED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status in ('CANCELLED','VOIDED')) order by i.id")
+    List<Invoice> findMonthlyPosStaffBills(@Param("start") java.time.LocalDateTime start,@Param("end") java.time.LocalDateTime end);
 
     @Query("select coalesce(sum(i.originalHeldTotal),0) from Invoice i where (i.originalHeldSentAt is not null and i.originalHeldTotal is not null and i.status not in ('CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status='VOIDED')) and (:startDate is null or i.invoiceDate>=:startDate) and (:endDate is null or i.invoiceDate<=:endDate) and i.customer.id=:customerId")
     BigDecimal getCustomerPerformanceBetween(@Param("customerId") Long customerId,@Param("startDate") LocalDate startDate,@Param("endDate") LocalDate endDate);
@@ -30,6 +39,20 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     BigDecimal getTotalPerformanceBetween(@Param("startDate") LocalDate startDate,@Param("endDate") LocalDate endDate);
     @Query("select count(i) from Invoice i where (i.originalHeldSentAt is not null and i.originalHeldTotal is not null and i.status not in ('CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status='VOIDED')) and (:startDate is null or i.invoiceDate>=:startDate) and (:endDate is null or i.invoiceDate<=:endDate) and i.customer.id=:customerId")
     long countCustomerPerformanceBetween(@Param("customerId") Long customerId,@Param("startDate") LocalDate startDate,@Param("endDate") LocalDate endDate);
+
+    // Reviewed source bills qualify once, including after merge. The generated invoice has no review marker.
+    @Query("select i from Invoice i where (i.reviewedAt is not null or i.status in ('STOCK_ADJUSTED','MERGED')) and i.status not in ('CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status='VOIDED') and i.customer.id=:customerId and i.invoiceDate between :start and :end order by i.invoiceDate,i.id")
+    List<Invoice> findReviewedRangeBills(@Param("customerId") Long customerId,@Param("start") LocalDate start,@Param("end") LocalDate end);
+
+    @Query("select i from Invoice i where (i.reviewedAt is not null or i.status in ('STOCK_ADJUSTED','MERGED')) and i.status not in ('CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status='VOIDED') and i.invoiceDate between :start and :end order by i.invoiceDate,i.id")
+    List<Invoice> findReviewedRangeBillsInMonth(@Param("start") LocalDate start,@Param("end") LocalDate end);
+
+    @Query("select distinct i from Invoice i join fetch i.items line join fetch line.product where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') order by i.invoiceDate desc,i.id desc")
+    List<Invoice> findReturnableCustomerInvoices(@Param("customerId") Long customerId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') order by i.id")
+    List<Invoice> lockReturnableCustomerInvoices(@Param("customerId") Long customerId);
 
     java.util.List<Invoice> findByStatusIn(java.util.Collection<String> statuses);
     java.util.List<Invoice> findByStatusInAndCreatedBy(java.util.Collection<String> statuses,String createdBy);
@@ -52,8 +75,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     Optional<Invoice> findByNumberForUpdate(@Param("number") String number);
 
 
-    @Query("select coalesce(sum(i.balanceAmount),0) from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID')")
+    @Query("select coalesce(sum(i.balanceAmount),0) from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') and i.deliveryStatus='DELIVERED'")
     BigDecimal outstandingForCustomer(@Param("customerId") Long customerId);
+    @Query("select coalesce(sum(i.balanceAmount),0) from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID')")
+    BigDecimal postedBalanceForCustomer(@Param("customerId") Long customerId);
     List<Invoice> findByStatus(String status);
 
     long countByStatus(String status);
@@ -85,7 +110,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     List<Invoice> findByCustomerId(Long customerId);
 
-    @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND i.balanceAmount > 0 AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.createdAt DESC")
+    @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.createdAt DESC")
     List<Invoice> findOutstandingByCustomerId(@Param("customerId") Long customerId);
 
     @Query("SELECT i FROM Invoice i WHERE i.customer.isActive = true AND " +

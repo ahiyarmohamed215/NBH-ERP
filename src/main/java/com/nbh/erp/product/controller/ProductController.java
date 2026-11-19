@@ -57,7 +57,10 @@ public class ProductController {
     @GetMapping("/{id}")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('PRODUCT')")
     @Operation(summary = "Get product details by ID")
-    public ResponseEntity<ApiResponse<ProductDto>> getProductById(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<ProductDto>> getProductById(@PathVariable String id) {
+        return ResponseEntity.ok(ApiResponse.ok(productService.getProductByIdOrPublicId(id)));
+    }
+    public ResponseEntity<ApiResponse<ProductDto>> legacyGetProductById(Long id) {
         return ResponseEntity.ok(ApiResponse.ok(productService.getProductById(id)));
     }
 

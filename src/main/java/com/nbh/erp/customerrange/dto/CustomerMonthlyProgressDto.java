@@ -30,6 +30,25 @@ public class CustomerMonthlyProgressDto {
     private Integer invoiceCount;
     private LocalDate lastPurchaseDate;
 
+    private BigDecimal reviewedBillTotal;
+    private BigDecimal salesReturns;
+    private BigDecimal amountAfterReturns;
+    private BigDecimal cashDiscountRate;
+    private BigDecimal cashDiscountAmount;
+    private BigDecimal provisionalCashDiscount;
+    private BigDecimal invoiceOverallDiscount;
+    private BigDecimal invoiceCashDiscount;
+    private BigDecimal taxAdjustment;
+    private BigDecimal amountBeforeReturns;
+    private java.util.List<ReviewedBill> reviewedBills;
+    private java.util.List<ReturnDocument> salesReturnDocuments;
+    public record ReturnDocument(Long id,String number,String customerName,LocalDate date,String invoiceNumber,
+            BigDecimal amount,String condition,String status) {}
+
+    public record ReviewedBill(Long id, String number, LocalDate date, BigDecimal amount, String stage,
+            String invoiceNumber, BigDecimal overallDiscount, BigDecimal cashDiscount, BigDecimal taxAdjustment,
+            BigDecimal qualifyingAmount) {}
+
     // Current Range
     private Long currentRangeId;
     private String currentRangeCode;

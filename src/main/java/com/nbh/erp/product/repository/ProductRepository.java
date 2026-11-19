@@ -19,6 +19,18 @@ public interface ProductRepository extends com.nbh.erp.common.repository.Recycla
             "LEFT JOIN FETCH p.brand " +
             "LEFT JOIN FETCH p.defaultSupplier " +
             "LEFT JOIN FETCH p.defaultWarehouse " +
+            "WHERE p.publicId = :publicId AND p.deletedAt IS NULL")
+    Optional<Product> findByPublicId(@Param("publicId") String publicId);
+
+    List<Product> findByPublicIdIsNullOrderByIdAsc(org.springframework.data.domain.Pageable pageable);
+
+    long countByPublicIdIsNull();
+
+    @Query("SELECT p FROM Product p " +
+            "LEFT JOIN FETCH p.category " +
+            "LEFT JOIN FETCH p.brand " +
+            "LEFT JOIN FETCH p.defaultSupplier " +
+            "LEFT JOIN FETCH p.defaultWarehouse " +
             "WHERE p.id = :id AND p.deletedAt IS NULL")
     Optional<Product> findByIdWithDetails(@Param("id") Long id);
 

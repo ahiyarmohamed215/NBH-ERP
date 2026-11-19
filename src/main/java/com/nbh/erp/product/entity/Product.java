@@ -20,11 +20,26 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Product extends com.nbh.erp.common.entity.RecyclableEntity {
+public class Product extends com.nbh.erp.common.entity.RecyclableEntity implements com.nbh.erp.common.publicid.HasPublicId {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "public_id", unique = true, updatable = false, length = 32)
+    private String publicId;
+
+    @Override
+    public String getPublicIdPrefix() {
+        return "prd";
+    }
+
+    @PrePersist
+    public void ensurePublicId() {
+        if (this.publicId == null || this.publicId.isBlank()) {
+            this.publicId = com.nbh.erp.common.publicid.PublicIdGenerator.create("prd");
+        }
+    }
 
     @Column(nullable = false, unique = true, length = 50)
     private String sku;

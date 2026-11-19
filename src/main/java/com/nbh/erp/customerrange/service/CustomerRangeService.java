@@ -15,6 +15,7 @@ import com.nbh.erp.sales.entity.Invoice;
 import com.nbh.erp.sales.repository.InvoiceRepository;
 import com.nbh.erp.salesreturn.entity.SalesReturn;
 import com.nbh.erp.salesreturn.repository.SalesReturnRepository;
+import com.nbh.erp.salesreturn.repository.CreditNoteRepository;
 import com.nbh.erp.security.SecurityUtils;
 import com.nbh.erp.user.entity.User;
 import com.nbh.erp.user.repository.UserRepository;
@@ -49,6 +50,7 @@ public class CustomerRangeService {
     private final CustomerRepository customerRepository;
     private final InvoiceRepository invoiceRepository;
     private final SalesReturnRepository salesReturnRepository;
+    private final CreditNoteRepository creditNoteRepository;
     private final UserRepository userRepository;
 
     // =========================================================================
@@ -247,10 +249,25 @@ public class CustomerRangeService {
                 .progressPercentage(progressPct)
                 .isHighestRange(isHighest);
 
+        var calculation = monthlyCalculation(customer.getId(), YearMonth.parse(currentMonth));
+        builder.reviewedBillTotal(calculation.reviewedTotal()).salesReturns(calculation.returns())
+                .amountAfterReturns(calculation.qualifying()).cashDiscountRate(new BigDecimal("5.00"))
+                .cashDiscountAmount(calculation.cashDiscount()).provisionalCashDiscount(calculation.provisionalDiscount())
+                .invoiceOverallDiscount(calculation.overallDiscount()).invoiceCashDiscount(calculation.actualCashDiscount())
+                .taxAdjustment(calculation.taxAdjustment()).amountBeforeReturns(calculation.beforeReturns())
+                .reviewedBills(calculation.contributions().stream().map(c -> new CustomerMonthlyProgressDto.ReviewedBill(
+                        c.bill().getId(), c.bill().getHeldNumber()!=null?c.bill().getHeldNumber():c.bill().getInvoiceNumber(),
+                        RangeContributions.reviewedAt(c.bill()).toLocalDate(),c.reviewedAmount(),c.stage(),c.invoiceNumber(),
+                        c.overallDiscount(),c.cashDiscount(),c.taxAdjustment(),c.amount())).toList());
+
+        var selectedMonth=YearMonth.parse(currentMonth);
+        builder.salesReturnDocuments(returnDocuments(salesReturnRepository.findCustomerCompletedBetween(
+                customerId,selectedMonth.atDay(1),selectedMonth.atEndOfMonth())));
+
         // Calculate hypothetical cart projection if bill amount is provided
         if (hypotheticalCartTotal != null && hypotheticalCartTotal.compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal cartAmt = hypotheticalCartTotal.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal projectedPurchases = qualifying.add(cartAmt);
+            BigDecimal projectedPurchases = calculation.beforeReturns().add(RangeContributions.provisional(cartAmt)).subtract(calculation.returns()).max(BigDecimal.ZERO);
             CustomerRangeConfig projectedRange = determineRangeForAmount(activeRanges, projectedPurchases);
             CustomerRangeConfig projectedNext = findNextRange(activeRanges, projectedRange);
 
@@ -306,23 +323,22 @@ public class CustomerRangeService {
     @Transactional
     public void onInvoiceFinalized(Invoice invoice) {
         if (invoice == null || invoice.getCustomer() == null) return;
-        LocalDate invDate = invoice.getInvoiceDate() != null ? invoice.getInvoiceDate() : LocalDate.now(BUSINESS_ZONE);
-        String yearMonth = YearMonth.from(invDate).toString();
-
-        Customer customer = invoice.getCustomer();
-        CustomerMonthlySummary summary = recalculateSummary(customer, yearMonth, invoice);
-
-        log.info("Synchronized customer monthly summary for customer {} ({}) for month {}: Total Rs. {}, Range {}",
-                customer.getName(), customer.getCustomerCode(), yearMonth, summary.getQualifyingPurchases(), summary.getCurrentRange().getName());
+        synchronizeInvoiceReviewMonths(invoice);
     }
 
     @Transactional
     public void onInvoiceVoided(Invoice invoice) {
         if (invoice == null || invoice.getCustomer() == null) return;
-        LocalDate invDate = invoice.getInvoiceDate() != null ? invoice.getInvoiceDate() : LocalDate.now(BUSINESS_ZONE);
-        String yearMonth = YearMonth.from(invDate).toString();
+        synchronizeInvoiceReviewMonths(invoice);
+    }
 
-        recalculateSummary(invoice.getCustomer(), yearMonth, null);
+    private void synchronizeInvoiceReviewMonths(Invoice invoice) {
+        Set<YearMonth> months = new HashSet<>();
+        if (RangeContributions.reviewedAt(invoice)!=null) months.add(YearMonth.from(RangeContributions.reviewedAt(invoice)));
+        for (Invoice source : invoiceRepository.findByMergedInvoiceId(invoice.getId())) {
+            if (RangeContributions.reviewedAt(source)!=null) months.add(YearMonth.from(RangeContributions.reviewedAt(source)));
+        }
+        for (YearMonth month : months) recalculateSummary(invoice.getCustomer(),month.toString(),null);
     }
 
     @Transactional
@@ -377,9 +393,29 @@ public class CustomerRangeService {
     // 5. Manager Dashboard & Staff Performance
     // =========================================================================
 
+    public static boolean canAccessManagementDashboard() {
+        return SecurityUtils.isAdministrator()
+                || SecurityUtils.hasRole("ROLE_MANAGER")
+                || SecurityUtils.hasRole("ROLE_DIRECTOR")
+                || SecurityUtils.hasAuthority("CUSTOMER_TARGET_MANAGE");
+    }
+
+    public void enforceManagementDashboardAccess(String operation, String targetMonth) {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            if (!canAccessManagementDashboard()) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Access Denied: Only management or users explicitly assigned CUSTOMER_TARGET_MANAGE can access manager dashboards and staff performance reports."
+                );
+            }
+            recordAuditLog(operation, null, "Accessed " + operation.toLowerCase(java.util.Locale.ROOT) + " for month: " + targetMonth);
+        }
+    }
+
     @Transactional
     public ManagerRangeDashboardDto getManagerDashboard(String yearMonth, Long staffId, Long rangeId, String search, Pageable pageable) {
         String targetMonth = (yearMonth != null && !yearMonth.isBlank()) ? yearMonth.trim() : getCurrentYearMonth();
+        enforceManagementDashboardAccess("MANAGER_DASHBOARD_VIEW", targetMonth);
         ensureSummariesForMonth(targetMonth);
         List<CustomerRangeConfig> activeRanges = getActiveRanges();
 
@@ -433,9 +469,11 @@ public class CustomerRangeService {
                 .build();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<StaffPerformanceDto> getStaffPerformanceReport(String yearMonth) {
         String targetMonth = (yearMonth != null && !yearMonth.isBlank()) ? yearMonth.trim() : getCurrentYearMonth();
+        enforceManagementDashboardAccess("STAFF_PERFORMANCE_VIEW", targetMonth);
+        ensureSummariesForMonth(targetMonth);
         List<CustomerMonthlySummaryRepository.StaffPerformanceProjection> list = summaryRepository.getStaffPerformanceForMonth(targetMonth);
 
         return list.stream().map(p -> StaffPerformanceDto.builder()
@@ -449,10 +487,15 @@ public class CustomerRangeService {
                 .build()).toList();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<CustomerRangeHistoryDto> getCustomerRangeHistory(Long customerId) {
-        customerRepository.findByIdAndIsActiveTrue(customerId)
+        Customer customer = customerRepository.findByIdAndIsActiveTrue(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", customerId));
+        Set<String> months = invoiceRepository.findByCustomerId(customerId).stream()
+                .map(RangeContributions::reviewedAt).filter(Objects::nonNull)
+                .map(at -> YearMonth.from(at).toString()).collect(Collectors.toSet());
+        summaryRepository.findByCustomerIdOrderByYearMonthDesc(customerId).forEach(s -> months.add(s.getYearMonth()));
+        for (String month : months) recalculateSummary(customer,month,null);
         List<CustomerMonthlySummary> summaries = summaryRepository.findByCustomerIdOrderByYearMonthDesc(customerId);
 
         return summaries.stream().map(s -> CustomerRangeHistoryDto.builder()
@@ -487,16 +530,9 @@ public class CustomerRangeService {
         LocalDate start = ym.atDay(1);
         LocalDate end = ym.atEndOfMonth();
 
-        // 1. Use immutable original totals from POS bills sent to the warehouse.
-        BigDecimal grossSales = invoiceRepository.getCustomerPerformanceBetween(customer.getId(), start, end);
-        if (grossSales == null) grossSales = BigDecimal.ZERO;
-
-        // 2. Subtract completed sales returns / credit notes
-        BigDecimal totalReturns = salesReturnRepository.getCustomerReturnsBetween(customer.getId(), start, end);
-        if (totalReturns == null) totalReturns = BigDecimal.ZERO;
-
-        BigDecimal qualifying = grossSales.subtract(totalReturns).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        long invCount = invoiceRepository.countCustomerPerformanceBetween(customer.getId(), start, end);
+        var calculation = monthlyCalculation(customer.getId(), ym);
+        BigDecimal qualifying = calculation.qualifying();
+        long invCount = calculation.bills().size();
 
         List<CustomerRangeConfig> activeRanges = getActiveRanges();
         CustomerRangeConfig matchedRange = determineRangeForAmount(activeRanges, qualifying);
@@ -520,10 +556,9 @@ public class CustomerRangeService {
             summary.setHighestRangeAchieved(matchedRange);
         }
 
-        if (latestInv != null) {
-            summary.setLastInvoice(latestInv);
-            summary.setLastPurchaseDate(latestInv.getInvoiceDate());
-        }
+        Invoice lastReviewed = calculation.bills().isEmpty() ? null : calculation.bills().getLast();
+        summary.setLastInvoice(lastReviewed);
+        summary.setLastPurchaseDate(lastReviewed == null ? null : RangeContributions.reviewedAt(lastReviewed).toLocalDate());
 
         User staff = customer.getEffectiveAssignedStaff();
         summary.setAssignedStaff(staff);
@@ -538,6 +573,84 @@ public class CustomerRangeService {
         }
 
         return saved;
+    }
+
+    public static BigDecimal qualifyingRangeAmount(BigDecimal reviewedTotal, BigDecimal returns) {
+        return RangeContributions.provisional(reviewedTotal).subtract(RangeContributions.money(returns)).max(BigDecimal.ZERO);
+    }
+
+    private record MonthlyCalculation(List<Invoice> bills, List<RangeContributions.Contribution> contributions,
+            BigDecimal reviewedTotal, BigDecimal returns, BigDecimal beforeReturns, BigDecimal provisionalDiscount,
+            BigDecimal overallDiscount, BigDecimal actualCashDiscount, BigDecimal taxAdjustment, BigDecimal qualifying) {
+        BigDecimal cashDiscount() { return provisionalDiscount.add(actualCashDiscount); }
+    }
+
+    private MonthlyCalculation monthlyCalculation(Long customerId, YearMonth month) {
+        return periodCalculation(customerId,month.atDay(1),month.atEndOfMonth());
+    }
+
+    @Transactional(readOnly=true)
+    public CustomerMonthlyProgressDto getPeriodBreakdown(Long customerId, LocalDate start, LocalDate end) {
+        var c=periodCalculation(customerId,start,end);
+        return CustomerMonthlyProgressDto.builder().monthlyPurchases(c.qualifying()).reviewedBillTotal(c.reviewedTotal())
+                .salesReturns(c.returns()).amountBeforeReturns(c.beforeReturns()).provisionalCashDiscount(c.provisionalDiscount())
+                .invoiceOverallDiscount(c.overallDiscount()).invoiceCashDiscount(c.actualCashDiscount()).taxAdjustment(c.taxAdjustment())
+                .invoiceCount(c.bills().size()).reviewedBills(c.contributions().stream().map(row->new CustomerMonthlyProgressDto.ReviewedBill(
+                    row.bill().getId(),row.bill().getHeldNumber()!=null?row.bill().getHeldNumber():row.bill().getInvoiceNumber(),RangeContributions.reviewedAt(row.bill()).toLocalDate(),
+                    row.reviewedAmount(),row.stage(),row.invoiceNumber(),row.overallDiscount(),row.cashDiscount(),row.taxAdjustment(),row.amount())).toList())
+                .salesReturnDocuments(returnDocuments(salesReturnRepository.findCustomerCompletedBetween(customerId,start,end))).build();
+    }
+
+    private List<CustomerMonthlyProgressDto.ReturnDocument> returnDocuments(List<SalesReturn> records) {
+        Map<String,List<SalesReturn>> grouped=new LinkedHashMap<>();
+        for(var record:records) {
+            String key=record.getBatchReference()==null?"return:"+record.getId():"batch:"+record.getBatchReference();
+            grouped.computeIfAbsent(key,ignored->new ArrayList<>()).add(record);
+        }
+        return grouped.values().stream().map(this::returnDocument).toList();
+    }
+
+    private CustomerMonthlyProgressDto.ReturnDocument returnDocument(List<SalesReturn> records) {
+        var first=records.getFirst();
+        var conditions=records.stream().flatMap(r->r.getItems().stream()).map(item->{
+            String value=item.getConditionType();
+            return "RESTOCKABLE".equals(value)?"GOOD_RETURN":value;
+        }).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        String condition=conditions.size()>1?"MIXED":conditions.stream().findFirst().orElse("GOOD_RETURN");
+        BigDecimal credit=BigDecimal.ZERO,applied=BigDecimal.ZERO,direct=BigDecimal.ZERO;
+        for(var record:records) {
+            var note=creditNoteRepository.findBySalesReturnId(record.getId()).orElse(null);
+            direct=direct.add(com.nbh.erp.salesreturn.service.SalesReturnService.originalInvoiceDeduction(record,note==null?null:note.getAmount()));
+            if(note!=null && !"VOID".equals(note.getStatus())) {
+                credit=credit.add(note.getAmount()==null?BigDecimal.ZERO:note.getAmount());
+                applied=applied.add(note.getAppliedAmount()==null?BigDecimal.ZERO:note.getAppliedAmount());
+            }
+        }
+        BigDecimal available=credit.subtract(applied).max(BigDecimal.ZERO);
+        boolean returned=records.stream().anyMatch(r->"REFUND".equals(r.getReturnType()) && r.getRefundAmount()!=null && r.getRefundAmount().signum()>0);
+        boolean recordedDeduction=records.stream().anyMatch(r->Set.of("DEDUCTED_FROM_INVOICE","APPLIED_TO_INVOICE","PARTIALLY_APPLIED_TO_INVOICE").contains(r.getStatus()));
+        String status="REJECTED".equals(condition)?com.nbh.erp.salesreturn.service.SalesReturnStatus.rejectedStatus(first.getRejectedDelivery()==null?null:first.getRejectedDelivery().getId(),first.getRejectedDelivery()==null?null:first.getRejectedDelivery().getStatus()):applied.add(direct).signum()>0 || recordedDeduction?"DEDUCTED_IN_INVOICE":returned?"RETURNED_TO_CUSTOMER":"CREDIT_AVAILABLE";
+        String invoices=records.stream().filter(r->r.getInvoice()!=null).map(r->r.getInvoice().getInvoiceNumber()).filter(Objects::nonNull).distinct().collect(Collectors.joining(" / "));
+        BigDecimal amount=records.stream().map(SalesReturn::getTotalAmount).filter(Objects::nonNull).reduce(BigDecimal.ZERO,BigDecimal::add);
+        return new CustomerMonthlyProgressDto.ReturnDocument(first.getId(),first.getReturnNumber(),first.getCustomer().getName(),
+                first.getReturnDate(),invoices,amount,condition,status);
+    }
+
+    private MonthlyCalculation periodCalculation(Long customerId, LocalDate start, LocalDate end) {
+        var bills = invoiceRepository.findRangeQualifiedBills(customerId, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
+        var contributions = RangeContributions.calculate(bills,invoiceRepository);
+        BigDecimal total=BigDecimal.ZERO, before=BigDecimal.ZERO, provisional=BigDecimal.ZERO;
+        BigDecimal overall=BigDecimal.ZERO, cash=BigDecimal.ZERO, tax=BigDecimal.ZERO;
+        for (var c : contributions) {
+            total=total.add(c.reviewedAmount()); before=before.add(c.amount());
+            overall=overall.add(c.overallDiscount()); tax=tax.add(c.taxAdjustment());
+            if ("WAREHOUSE_REVIEWED".equals(c.stage())) provisional=provisional.add(c.cashDiscount());
+            else cash=cash.add(c.cashDiscount());
+        }
+        BigDecimal returns=RangeContributions.money(salesReturnRepository.getCustomerReturnsBetween(customerId,start,end));
+        return new MonthlyCalculation(contributions.stream().map(RangeContributions.Contribution::bill).toList(),contributions,
+                RangeContributions.money(total), returns, RangeContributions.money(before), RangeContributions.money(provisional),
+                RangeContributions.money(overall), RangeContributions.money(cash), RangeContributions.money(tax),before.subtract(returns).max(BigDecimal.ZERO).setScale(2,RoundingMode.HALF_UP));
     }
 
     public CustomerRangeConfig determineRangeForAmount(List<CustomerRangeConfig> ranges, BigDecimal amount) {
@@ -667,13 +780,7 @@ public class CustomerRangeService {
             ym = YearMonth.now(BUSINESS_ZONE);
             targetMonth = ym.toString();
         }
-        LocalDate start = ym.atDay(1);
-        LocalDate end = ym.atEndOfMonth();
-
         List<Customer> allCustomers = customerRepository.findByIsActiveTrue();
-        List<CustomerRangeConfig> activeRanges = getActiveRanges();
-        List<CustomerMonthlySummary> toSave = new ArrayList<>();
-
         for (Customer c : allCustomers) {
             Optional<CustomerMonthlySummary> existing = summaryRepository.findByCustomerIdAndYearMonth(c.getId(), targetMonth);
             if (existing.isEmpty()) {
@@ -681,37 +788,7 @@ public class CustomerRangeService {
                 if (customerRepository.findAnyByIdForUpdate(c.getId()).filter(customer -> Boolean.TRUE.equals(customer.getIsActive())).isEmpty()) continue;
                 existing = summaryRepository.findForUpdate(c.getId(), targetMonth);
             }
-            if (existing.isEmpty()) {
-                BigDecimal gross = invoiceRepository.getCustomerPerformanceBetween(c.getId(), start, end);
-                if (gross == null) gross = BigDecimal.ZERO;
-                BigDecimal ret = salesReturnRepository.getCustomerReturnsBetween(c.getId(), start, end);
-                if (ret == null) ret = BigDecimal.ZERO;
-                BigDecimal qualifying = gross.subtract(ret).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-                long invCount = invoiceRepository.countCustomerPerformanceBetween(c.getId(), start, end);
-                CustomerRangeConfig range = determineRangeForAmount(activeRanges, qualifying);
-
-                User staff = c.getEffectiveAssignedStaff();
-                CustomerMonthlySummary s = CustomerMonthlySummary.builder()
-                        .customer(c)
-                        .yearMonth(targetMonth)
-                        .qualifyingPurchases(qualifying)
-                        .invoiceCount((int) invCount)
-                        .currentRange(range)
-                        .highestRangeAchieved(range)
-                        .assignedStaff(staff)
-                        .build();
-                toSave.add(s);
-            } else {
-                CustomerMonthlySummary s = existing.get();
-                User effStaff = c.getEffectiveAssignedStaff();
-                if (s.getAssignedStaff() == null && effStaff != null) {
-                    s.setAssignedStaff(effStaff);
-                    toSave.add(s);
-                }
-            }
-        }
-        if (!toSave.isEmpty()) {
-            summaryRepository.saveAll(toSave);
+            recalculateSummary(c, targetMonth, null);
         }
     }
 

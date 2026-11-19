@@ -59,6 +59,30 @@ public class ProductService {
         return productRepository.searchActiveProducts(query).stream().map(ProductDto::from).collect(Collectors.toList());
     }
 
+    public Product findEntityByIdOrPublicId(String idOrPublicId) {
+        if (idOrPublicId == null || idOrPublicId.isBlank()) {
+            throw new ResourceNotFoundException("Product identifier cannot be blank");
+        }
+        if (idOrPublicId.matches("^\\d+$")) {
+            return productRepository.findByIdWithDetails(Long.valueOf(idOrPublicId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Product", "id", idOrPublicId));
+        }
+        if (idOrPublicId.startsWith("prd_")) {
+            return productRepository.findByPublicId(idOrPublicId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Product", "publicId", idOrPublicId));
+        }
+        return productRepository.findBySku(idOrPublicId)
+                .or(() -> productRepository.findByBarcode(idOrPublicId))
+                .orElseThrow(() -> new ResourceNotFoundException("Product", "identifier", idOrPublicId));
+    }
+
+    @Transactional(readOnly = true)
+    public ProductDto getProductByIdOrPublicId(String idOrPublicId) {
+        Product product = findEntityByIdOrPublicId(idOrPublicId);
+        product.requireNotDeleted();
+        return ProductDto.from(product);
+    }
+
     @Transactional(readOnly = true)
     public ProductDto getProductById(Long id) {
         Product product = productRepository.findByIdWithDetails(id)

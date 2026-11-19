@@ -13,8 +13,8 @@ current Spring transaction. One transaction synchronization coalesces duplicates
 only its `afterCommit` callback queues notifications. Rollbacks produce no events.
 This follows Spring's [transaction synchronization contract](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/transaction/support/TransactionSynchronization.html).
 Nested transactions suspend and restore their own accumulator. Direct native SQL,
-bulk JPQL updates and external database writers bypass JPA callbacks; reconciliation
-still fetches those changes. New bulk workflows should call `RealtimeChanges.changed`
+bulk JPQL updates and external database writers bypass JPA callbacks; reconnect
+reconciliation or a manual refresh fetches those changes. New bulk workflows should call `RealtimeChanges.changed`
 inside their transaction explicitly.
 
 Frames contain only `{"topics":["orders"]}`. They contain no record identifiers,
@@ -32,7 +32,7 @@ Connections have bounded lifetime (five minutes or access-token expiry, whicheve
 comes first), 15-second heartbeats, bounded pending sets and cleanup on completion,
 errors, timeout and shutdown. Limits are 256 connections per process and six per
 account (allowing several browser tabs). Saturated or slow streams reconnect and
-reconcile. Rejected connections use the same client polling fallback.
+reconcile. Rejected connections retry with bounded exponential backoff.
 
 ## Frontend synchronization
 
@@ -47,12 +47,20 @@ is deliberately no replay history: authoritative GETs repair any missed events,
 including after a server restart. The transport uses exponential backoff with
 jitter (approximately 1–60 seconds), reuses the existing session refresh on 401,
 and aborts silent streams after 45 seconds. Hidden/offline tabs stop streaming
-and polling. Returning tabs reconnect; the hook also refreshes on focus/visibility
-after 30 seconds of staleness.
+and reconnect attempts. Returning tabs reconnect and reconcile. Focus/visibility alone does not reload
+data; the hook flushes only a change already deferred while hidden.
 
-While disconnected, a single scheduler requests reconciliation at most once per
-minute. While connected it reconciles every two minutes as an eventual-consistency
-safety net. Only mounted active subscribers fetch data; Axios continues coalescing
+There is no periodic page-data polling, including during transport outages.
+The stream reconnects with backoff and reconciles once it is available again.
+Healthy connections fetch only in response to change notifications. Cached query results remain
+fresh until explicitly invalidated, so returning to a workspace does not trigger
+an age-based refresh. Customers, Employees, and master directories reuse shared
+data across tabs; held bills reuse the last successful search/scope result.
+A new search, a relevant change event, manual refresh, or reconnect reconciliation
+still fetches authoritative data. Reconnect reconciliation includes all cached
+master selectors, including inactive workspaces.
+POS stock, onhold details and staff rankings use the same event subscriptions
+instead of independent polling timers. Only mounted active subscribers fetch data; Axios continues coalescing
 concurrent GETs. Logout/unmount aborts the stream and removes timers and listeners.
 Connections are per browser tab; they are not shared across separate browser tabs.
 
@@ -65,7 +73,7 @@ may still need to honor those headers. Retain HTTPS and the existing allowed ori
 
 Immediate fanout is process-local. A single backend instance provides immediate
 updates to all its users. With multiple replicas, clients on other instances catch
-up through the two-minute reconciliation safety net. For immediate cross-replica
+up on reconnect. A healthy connection does not poll for changes on other instances. For immediate cross-replica
 fanout, bridge committed topic hints through a shared broker; sticky sessions alone
 do not solve cross-instance publication. An outbox is needed if durable notification
 delivery becomes a business requirement. This transport provides cache invalidation,

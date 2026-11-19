@@ -60,6 +60,17 @@ public class Payment extends BaseEntity {
     @Builder.Default
     private String paymentType = "INVOICE_PAYMENT"; // INVOICE_PAYMENT, ADVANCE
 
+    /** Original invoice/payment context when an over-collection is split into an advance. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_invoice_id")
+    private Invoice sourceInvoice;
+
+    @Column(name = "source_payment_number", length = 50)
+    private String sourcePaymentNumber;
+
+    @Column(name = "collected_amount", precision = 15, scale = 2)
+    private BigDecimal collectedAmount;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 }

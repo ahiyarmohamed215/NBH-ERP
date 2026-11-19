@@ -21,6 +21,7 @@ public class InvoiceDto {
     private InvoicePacking packing;
     private java.util.Map<Long,InvoicePacking> warehousePacking;
     private Long id;
+    private String publicId;
     private long recordVersion;
     private String invoiceNumber;
     private String heldNumber;
@@ -31,13 +32,30 @@ public class InvoiceDto {
     private List<String> sourceHeldNumbers;
     public record HeldBillSource(Long id,String number,String status,BigDecimal amount,long recordVersion) {}
     private List<HeldBillSource> sourceHeldBills;
+    private List<InvoiceWarehouseSection> warehouseSections;
+    public record AppliedSalesReturn(String returnNumber, String creditNoteNumber, BigDecimal amount, BigDecimal totalAmount,
+                                     List<com.nbh.erp.salesreturn.dto.SalesReturnDto.SalesReturnItemDto> items) {
+        public static AppliedSalesReturn from(com.nbh.erp.salesreturn.entity.CreditAllocation allocation) {
+            var credit = allocation.getCreditNote();
+            return new AppliedSalesReturn(credit.getSalesReturn().getReturnNumber(), credit.getCreditNoteNumber(), allocation.getAmount(),
+                    credit.getSalesReturn().getTotalAmount(), credit.getSalesReturn().getItems().stream()
+                    .map(com.nbh.erp.salesreturn.dto.SalesReturnDto.SalesReturnItemDto::from).toList());
+        }
+    }
+    @Builder.Default
+    private List<AppliedSalesReturn> appliedSalesReturns = List.of();
+    private BigDecimal overallDiscountAmount;
     private Boolean canResume;
     private Boolean originalCopy;
     private String cancellationReason;
     private Long customerId;
     private String customerCode;
     private String customerName;
+    private Long customerDeliveryRouteId;
+    private String customerDeliveryRouteName;
+    private String customerDeliveryRouteCode;
     private String customerAddress;
+    private String customerPhone;
     private Long warehouseId;
     private String warehouseCode;
     private String warehouseName;
@@ -48,7 +66,10 @@ public class InvoiceDto {
     private String paymentStatus;
     private String paymentMethod;
     private BigDecimal returnedAmount;
+    private BigDecimal deferredReturnCreditAmount;
     private String deliveryStatus;
+    private String deliveryTripStatus;
+    private String deliveryType;
     private Long deliveryId;
     private String deliveryNumber;
     private String deliveryRouteName;
@@ -62,8 +83,14 @@ public class InvoiceDto {
     private BigDecimal taxRate;
     private BigDecimal taxAmount;
     private BigDecimal netTotal;
+    private BigDecimal cashDiscountAmount;
     private BigDecimal paidAmount;
     private BigDecimal balanceAmount;
+    private BigDecimal customerOutstandingBalance;
+    private BigDecimal previousOutstandingBalance;
+    private BigDecimal customerAdvanceBalance;
+    private BigDecimal advanceAppliedAmount;
+    private BigDecimal totalAmountToPay;
     private LocalDate invoiceDate;
     private String notes;
     private String posRemarks;
@@ -86,8 +113,9 @@ public class InvoiceDto {
 
         return InvoiceDto.builder()
                 .warehousePacking(inv.getWarehousePacking().entrySet().stream().collect(Collectors.toMap(java.util.Map.Entry::getKey,e->e.getValue().toDto())))
-                .packing(new InvoicePacking(inv.getPackingBoxes(),inv.getPackingBags(),inv.getPackingPBags(),inv.getPackingOthers()))
+                .packing(new InvoicePacking(inv.getPackingBoxes(),inv.getPackingBags(),inv.getPackingPBags(),inv.getPackingOthers(),inv.getPackingOthersText()))
                 .id(inv.getId())
+                .publicId(inv.getPublicId())
                 .recordVersion(inv.getRecordVersion())
                 .invoiceNumber(inv.getInvoiceNumber())
                 .heldNumber(inv.getHeldNumber())
@@ -96,7 +124,11 @@ public class InvoiceDto {
                 .customerId(inv.getCustomer().getId())
                 .customerCode(inv.getCustomer().getCustomerCode())
                 .customerName(inv.getCustomer().getName())
+                .customerDeliveryRouteId(inv.getCustomer().getDeliveryRoute()!=null?inv.getCustomer().getDeliveryRoute().getId():null)
+                .customerDeliveryRouteName(inv.getCustomer().getDeliveryRoute()!=null?inv.getCustomer().getDeliveryRoute().getRouteName():null)
+                .customerDeliveryRouteCode(inv.getCustomer().getDeliveryRoute()!=null?inv.getCustomer().getDeliveryRoute().getRouteCode():null)
                 .customerAddress(inv.getCustomer().getAddress())
+                .customerPhone(inv.getCustomer().getPhone())
                 .warehouseId(inv.getWarehouse().getId())
                 .warehouseCode(inv.getWarehouse().getCode())
                 .warehouseName(inv.getWarehouse().getName())
@@ -108,7 +140,10 @@ public class InvoiceDto {
                 .paymentStatus(inv.getBalanceAmount().signum()==0?"PAID":inv.getPaidAmount().signum()>0?"PARTIAL":"PENDING")
                 .paymentMethod(inv.getPaymentMethod())
                 .returnedAmount(inv.getReturnedAmount())
+                .deferredReturnCreditAmount(inv.getDeferredReturnCreditAmount())
                 .deliveryStatus(inv.getDeliveryStatus() != null ? inv.getDeliveryStatus() : "PENDING")
+                .deliveryTripStatus(inv.getDelivery()!=null?inv.getDelivery().getStatus():null)
+                .deliveryType(inv.getDelivery()!=null?inv.getDelivery().getDeliveryType():null)
                 .deliveryId(delId)
                 .deliveryNumber(delNumber)
                 .deliveryRouteName(delRouteName)
@@ -122,6 +157,7 @@ public class InvoiceDto {
                 .taxRate(inv.getTaxRate())
                 .taxAmount(inv.getTaxAmount())
                 .netTotal(inv.getNetTotal())
+                .cashDiscountAmount(inv.getCashDiscountAmount())
                 .paidAmount(inv.getPaidAmount())
                 .balanceAmount(inv.getBalanceAmount())
                 .invoiceDate(inv.getInvoiceDate())
@@ -138,8 +174,9 @@ public class InvoiceDto {
     public static InvoiceDto fromSummary(Invoice inv) {
         if (inv == null) return null;
         return InvoiceDto.builder()
-                .packing(new InvoicePacking(inv.getPackingBoxes(),inv.getPackingBags(),inv.getPackingPBags(),inv.getPackingOthers()))
+                .packing(new InvoicePacking(inv.getPackingBoxes(),inv.getPackingBags(),inv.getPackingPBags(),inv.getPackingOthers(),inv.getPackingOthersText()))
                 .id(inv.getId())
+                .publicId(inv.getPublicId())
                 .recordVersion(inv.getRecordVersion())
                 .invoiceNumber(inv.getInvoiceNumber())
                 .heldNumber(inv.getHeldNumber())
@@ -148,7 +185,11 @@ public class InvoiceDto {
                 .customerId(inv.getCustomer() != null ? inv.getCustomer().getId() : null)
                 .customerCode(inv.getCustomer() != null ? inv.getCustomer().getCustomerCode() : null)
                 .customerName(inv.getCustomer() != null ? inv.getCustomer().getName() : null)
+                .customerDeliveryRouteId(inv.getCustomer()!=null && inv.getCustomer().getDeliveryRoute()!=null?inv.getCustomer().getDeliveryRoute().getId():null)
+                .customerDeliveryRouteName(inv.getCustomer()!=null && inv.getCustomer().getDeliveryRoute()!=null?inv.getCustomer().getDeliveryRoute().getRouteName():null)
+                .customerDeliveryRouteCode(inv.getCustomer()!=null && inv.getCustomer().getDeliveryRoute()!=null?inv.getCustomer().getDeliveryRoute().getRouteCode():null)
                 .customerAddress(inv.getCustomer() != null ? inv.getCustomer().getAddress() : null)
+                .customerPhone(inv.getCustomer() != null ? inv.getCustomer().getPhone() : null)
                 .warehouseId(inv.getWarehouse() != null ? inv.getWarehouse().getId() : null)
                 .warehouseCode(inv.getWarehouse() != null ? inv.getWarehouse().getCode() : null)
                 .warehouseName(inv.getWarehouse() != null ? inv.getWarehouse().getName() : null)
@@ -160,7 +201,10 @@ public class InvoiceDto {
                 .paymentStatus(inv.getBalanceAmount().signum()==0?"PAID":inv.getPaidAmount().signum()>0?"PARTIAL":"PENDING")
                 .paymentMethod(inv.getPaymentMethod())
                 .returnedAmount(inv.getReturnedAmount())
+                .deferredReturnCreditAmount(inv.getDeferredReturnCreditAmount())
                 .deliveryStatus(inv.getDeliveryStatus() != null ? inv.getDeliveryStatus() : "PENDING")
+                .deliveryTripStatus(inv.getDelivery()!=null?inv.getDelivery().getStatus():null)
+                .deliveryType(inv.getDelivery()!=null?inv.getDelivery().getDeliveryType():null)
                 .deliveryDate(inv.getDeliveryDate())
                 .deliveryNotes(inv.getDeliveryNotes())
                 .subtotal(inv.getSubtotal())
@@ -168,6 +212,7 @@ public class InvoiceDto {
                 .taxRate(inv.getTaxRate())
                 .taxAmount(inv.getTaxAmount())
                 .netTotal(inv.getNetTotal())
+                .cashDiscountAmount(inv.getCashDiscountAmount())
                 .paidAmount(inv.getPaidAmount())
                 .balanceAmount(inv.getBalanceAmount())
                 .invoiceDate(inv.getInvoiceDate())

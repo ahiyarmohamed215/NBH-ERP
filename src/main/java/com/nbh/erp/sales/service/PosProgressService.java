@@ -23,10 +23,11 @@ public class PosProgressService {
 
     public record Milestone(String name,BigDecimal goal,BigDecimal completedAmount,BigDecimal projectedAmount,
             BigDecimal completedPercent,BigDecimal billPercent,BigDecimal remaining,String state,String reward) {}
-    public record Campaign(String name,LocalDate endDate,List<Milestone> milestones) {}
+    public record Campaign(String name,LocalDate startDate,LocalDate endDate,List<Milestone> milestones,com.nbh.erp.customerrange.dto.CustomerMonthlyProgressDto calculation) {}
     public record Progress(String currentRangeName,String nextRangeName,boolean highestRange,
             LocalDate periodStart,LocalDate periodEnd,BigDecimal monthlyPurchases,BigDecimal currentBillAmount,
-            BigDecimal projectedMonthlyPurchases,Milestone nextRange,List<Milestone> ranges,List<Campaign> targets) {}
+            BigDecimal projectedMonthlyPurchases,Milestone nextRange,List<Milestone> ranges,List<Campaign> targets,
+            BigDecimal rangeReturnShortfall,com.nbh.erp.customerrange.dto.CustomerMonthlyProgressDto calculation) {}
 
     static Milestone milestone(String name,BigDecimal goal,BigDecimal amount,BigDecimal bill,String reward) {
         BigDecimal projected=amount.add(bill),remaining=goal.subtract(projected).max(BigDecimal.ZERO);
@@ -53,19 +54,26 @@ public class PosProgressService {
         if(billId!=null){var saved=invoices.getInvoiceById(billId);if(!"HELD".equals(saved.getStatus()) || !customerId.equals(saved.getCustomerId()))throw new BusinessException("Save the current customer on the held bill before loading its progress");bill=saved.getNetTotal();}
         final BigDecimal currentBill=bill;
         var monthly=ranges.getCustomerProgress(customerId,bill,month.toString());
-        var milestones=ranges.getActiveRanges().stream().map(range->milestone(range.getName(),range.getMinSpend(),monthly.getMonthlyPurchases(),currentBill,"")).toList();
+        final BigDecimal rangeBill=monthly.getProjectedMonthlyPurchases()==null?BigDecimal.ZERO:monthly.getProjectedMonthlyPurchases().subtract(monthly.getMonthlyPurchases());
+        var milestones=ranges.getActiveRanges().stream().map(range->milestone(range.getName(),range.getMinSpend(),monthly.getMonthlyPurchases(),rangeBill,"")).toList();
         var campaigns=targets.getCustomerTargetProgress(customerId,month.atDay(1),through).stream().map(target->{
+            var campaignThrough=target.getEndDate().isBefore(through)?target.getEndDate():through;
+            var calculation=ranges.getPeriodBreakdown(customerId,target.getStartDate(),campaignThrough);
+            var achieved=calculation.getMonthlyPurchases();
+            var projected=calculation.getAmountBeforeReturns().add(com.nbh.erp.customerrange.service.RangeContributions.provisional(currentBill)).subtract(calculation.getSalesReturns()).max(BigDecimal.ZERO);
+            var campaignBill=projected.subtract(achieved);
             var levels=new java.util.ArrayList<Milestone>();
-            levels.add(milestone("Overall target",target.getTargetAmount(),target.getCurrentAchievedAmount(),currentBill,""));
+            levels.add(milestone("Overall target",target.getTargetAmount(),achieved,campaignBill,""));
             for(var tier:target.getTiers()){
                 String reward=tier.getRewardDescription();
                 if(reward==null || reward.isBlank())reward=tier.getDiscountPercentage()!=null && tier.getDiscountPercentage().signum()>0?tier.getDiscountPercentage().stripTrailingZeros().toPlainString()+"% discount":tier.getDiscountAmount()!=null && tier.getDiscountAmount().signum()>0?"Rs. "+tier.getDiscountAmount().toPlainString()+" discount":"";
-                levels.add(milestone(tier.getTierName(),tier.getMinAmount(),target.getCurrentAchievedAmount(),currentBill,reward));
+                levels.add(milestone(tier.getTierName(),tier.getMinAmount(),achieved,campaignBill,reward));
             }
-            return new Campaign(target.getTargetName(),target.getEndDate(),levels);
+            return new Campaign(target.getTargetName(),target.getStartDate(),target.getEndDate(),levels,calculation);
         }).toList();
         return new Progress(monthly.getCurrentRangeName(),monthly.getNextRangeName(),Boolean.TRUE.equals(monthly.getIsHighestRange()),
-            month.atDay(1),month.atEndOfMonth(),monthly.getMonthlyPurchases(),bill,monthly.getMonthlyPurchases().add(bill),
-            milestone(monthly.getNextRangeName(),monthly.getNextRangeThreshold(),monthly.getMonthlyPurchases(),bill,""),milestones,campaigns);
+            month.atDay(1),month.atEndOfMonth(),monthly.getMonthlyPurchases(),bill,monthly.getMonthlyPurchases().add(rangeBill),
+            milestone(monthly.getNextRangeName(),monthly.getNextRangeThreshold(),monthly.getMonthlyPurchases(),rangeBill,""),milestones,campaigns,
+            monthly.getSalesReturns().subtract(monthly.getAmountBeforeReturns()).max(BigDecimal.ZERO),monthly);
     }
 }

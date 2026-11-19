@@ -11,6 +11,9 @@ import java.util.Optional;
 
 @Repository
 public interface CustomerRepository extends com.nbh.erp.common.repository.RecyclableRepository<Customer> {
+    Optional<Customer> findByPublicId(String publicId);
+    java.util.List<Customer> findByPublicIdIsNullOrderByIdAsc(org.springframework.data.domain.Pageable pageable);
+    long countByPublicIdIsNull();
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select e from Customer e where e.id = :id and e.deletedAt is null")
     java.util.Optional<Customer> findAnyByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);

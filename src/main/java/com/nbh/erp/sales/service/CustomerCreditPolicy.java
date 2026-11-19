@@ -20,7 +20,7 @@ public class CustomerCreditPolicy {
         var customer = customers.findByIdForUpdate(customerId).orElseThrow();
         BigDecimal limit = customer.getCreditLimit() == null ? BigDecimal.ZERO : customer.getCreditLimit();
         if(limit.signum()<=0)return; // A missing or zero limit means unrestricted credit.
-        BigDecimal outstanding = invoices.outstandingForCustomer(customerId).subtract(ownPostedBalance).max(BigDecimal.ZERO);
+        BigDecimal outstanding = invoices.postedBalanceForCustomer(customerId).subtract(ownPostedBalance).max(BigDecimal.ZERO);
         if (outstanding.signum() > 0 && outstanding.compareTo(limit) >= 0)
             throw new BusinessException("Customer credit limit reached. Settle outstanding payments or increase the credit limit before further billing.");
         if (additionalBalance.signum() > 0 && outstanding.add(additionalBalance).compareTo(limit) > 0)

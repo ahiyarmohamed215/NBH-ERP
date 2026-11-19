@@ -18,16 +18,19 @@ public class PdfController {
 
     private final PdfGenerationService pdfService;
     private final com.nbh.erp.sales.service.InvoiceService invoiceService;
+    private final com.nbh.erp.customer.service.CustomerService customerService;
+    private final com.nbh.erp.user.repository.UserRepository userRepository;
 
     @GetMapping("/invoices/{id}")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
     @Operation(summary = "Generate and stream or download PDF for sales invoice")
     public ResponseEntity<byte[]> getInvoicePdf(
-            @PathVariable Long id,
+            @PathVariable String id,
             @RequestParam(value = "download", defaultValue = "false") boolean download
     ) {
-        var bill = invoiceService.getInvoiceById(id);
-        byte[] pdf = pdfService.generateInvoicePdf(id);
+        var bill = invoiceService.findEntityByIdOrPublicId(id);
+        invoiceService.enforceAccess(bill);
+        byte[] pdf = pdfService.generateInvoicePdf(bill.getId());
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);
@@ -81,10 +84,12 @@ public class PdfController {
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER')")
     @Operation(summary = "Generate and stream or download PDF for customer profile & statement")
     public ResponseEntity<byte[]> getCustomerPdf(
-            @PathVariable Long id,
+            @PathVariable String id,
             @RequestParam(value = "download", defaultValue = "false") boolean download
     ) {
-        byte[] pdf = pdfService.generateCustomerPdf(id);
+        var customer = customerService.findEntityByIdOrPublicId(id);
+        com.nbh.erp.customer.repository.CustomerRepository.requireActive(customer);
+        byte[] pdf = pdfService.generateCustomerPdf(customer.getId());
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);
@@ -131,10 +136,12 @@ public class PdfController {
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER')")
     @Operation(summary = "Generate and stream or download PDF for customer ledger history")
     public ResponseEntity<byte[]> getCustomerHistoryPdf(
-            @PathVariable Long id,
+            @PathVariable String id,
             @RequestParam(value = "download", defaultValue = "false") boolean download
     ) {
-        byte[] pdf = pdfService.generateCustomerHistoryPdf(id);
+        var customer = customerService.findEntityByIdOrPublicId(id);
+        com.nbh.erp.customer.repository.CustomerRepository.requireActive(customer);
+        byte[] pdf = pdfService.generateCustomerHistoryPdf(customer.getId());
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);
@@ -161,12 +168,34 @@ public class PdfController {
     }
 
     @GetMapping("/employees/{id}")
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('USER')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Generate and stream or download PDF for employee profile card")
     public ResponseEntity<byte[]> getEmployeePdf(
             @PathVariable Long id,
             @RequestParam(value = "download", defaultValue = "false") boolean download
     ) {
+        var emp = userRepository.findById(id)
+                .orElseThrow(() -> new com.nbh.erp.common.exception.ResourceNotFoundException("User", "id", id));
+
+        boolean isSelf = com.nbh.erp.security.SecurityUtils.getCurrentUserId()
+                .map(uid -> uid.equals(id)).orElse(false);
+        boolean canManageUsers = com.nbh.erp.security.SecurityUtils.isAdministrator()
+                || com.nbh.erp.security.SecurityUtils.hasAuthority("USER_MANAGE")
+                || com.nbh.erp.security.SecurityUtils.hasRole("ROLE_MANAGER")
+                || com.nbh.erp.security.SecurityUtils.hasRole("ROLE_DIRECTOR");
+
+        if (!isSelf && !canManageUsers) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Access Denied: You are not authorized to download this employee card."
+            );
+        }
+
+        if (com.nbh.erp.security.SecurityUtils.isSuperAdmin(emp) && !com.nbh.erp.security.SecurityUtils.isSuperAdmin()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Access Denied: Only a Super Administrator can download Super Administrator profile cards."
+            );
+        }
+
         byte[] pdf = pdfService.generateEmployeePdf(id);
 
         HttpHeaders headers = new HttpHeaders();

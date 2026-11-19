@@ -18,7 +18,7 @@ class CustomerRangeServiceTest {
     @BeforeEach
     void setUp() {
         // Instantiate service with null repositories since we are testing pure mathematical and range logic
-        service = new CustomerRangeService(null, null, null, null, null, null, null);
+        service = new CustomerRangeService(null, null, null, null, null, null, null, null);
 
         sampleRanges = List.of(
                 CustomerRangeConfig.builder().id(1L).rangeCode("RANGE_0").name("Range 0").minSpend(BigDecimal.ZERO).displayOrder(0).isActive(true).build(),

@@ -35,6 +35,7 @@ import java.io.ByteArrayOutputStream;
 public class PdfGenerationService {
 
     private final InvoiceRepository invoiceRepository;
+    private final com.nbh.erp.salesreturn.repository.CreditAllocationRepository creditAllocations;
     private final GrnRepository grnRepository;
     private final GtnRepository gtnRepository;
     private final com.nbh.erp.customer.repository.CustomerRepository customerRepository;
@@ -47,7 +48,7 @@ public class PdfGenerationService {
     @Value("${app.company.address:123 Commercial Avenue, Colombo, Sri Lanka}")
     private String companyAddress;
 
-    @Value("${app.company.phone:+94 11 234 5678}")
+    @Value("${app.company.phone:+94 786055054}")
     private String companyPhone;
 
     @Value("${app.company.currency-symbol:Rs.}")
@@ -300,7 +301,7 @@ public class PdfGenerationService {
                 packingPanel.addElement(packingHeading);
 
                 String[] packingLabels = {"Box", "Bag", "P. Bag", "Others"};
-                Integer[] packingValues = {invoice.getPackingBoxes(), invoice.getPackingBags(), invoice.getPackingPBags(), invoice.getPackingOthers()};
+                Object[] packingValues = {invoice.getPackingBoxes(), invoice.getPackingBags(), invoice.getPackingPBags(), invoice.getPackingOthersText()!=null?invoice.getPackingOthersText():invoice.getPackingOthers()};
                 PdfPTable packingTable = new PdfPTable(1);
                 packingTable.setWidthPercentage(100);
                 for (int p = 0; p < packingLabels.length; p++) {
@@ -315,7 +316,7 @@ public class PdfGenerationService {
                     label.setVerticalAlignment(Element.ALIGN_MIDDLE);
                     label.setFixedHeight(5.5f * 72f / 25.4f);
                     box.addCell(label);
-                    String value = packingValues[p] != null && packingValues[p] > 0 ? packingValues[p].toString() : "";
+                    String value = packingValues[p] != null && !"0".equals(packingValues[p].toString()) ? packingValues[p].toString() : "";
                     PdfPCell valueCell = new PdfPCell(new Phrase(value, qtyFont));
                     valueCell.setBorderColor(new Color(203, 213, 225));
                     // Each count uses one compact label-and-box row.
@@ -653,7 +654,7 @@ public class PdfGenerationService {
         Font smallLabel = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, new Color(100, 116, 139));
         Font badgeFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, new Color(3, 105, 161));
 
-        String displayStatus = invoice.getStatus() != null ? invoice.getStatus().replace('_', ' ') : "COMPLETED";
+        String displayStatus = com.nbh.erp.sales.service.InvoiceDocumentStatus.label(invoice.getStatus());
 
         // Header Section
         PdfPTable headerTable = new PdfPTable(2);
@@ -699,9 +700,7 @@ public class PdfGenerationService {
         if (invoice.getCustomer().getPhone() != null && !invoice.getCustomer().getPhone().isBlank()) {
             leftCell.addElement(new Paragraph("Phone: " + invoice.getCustomer().getPhone(), bodyFont));
         }
-        if (invoice.getWarehouse() != null) {
-            leftCell.addElement(new Paragraph("Warehouse: " + invoice.getWarehouse().getName(), bodyFont));
-        }
+
 
         PdfPCell rightCell = new PdfPCell();
         rightCell.setBackgroundColor(new Color(248, 250, 252));
@@ -721,6 +720,42 @@ public class PdfGenerationService {
         metaTable.setSpacingAfter(10);
         document.add(metaTable);
 
+        var sourceBills=invoiceRepository.findByMergedInvoiceId(invoice.getId()).stream().filter(b->"MERGED".equals(b.getStatus())).toList();
+        var warehouseSections=com.nbh.erp.sales.dto.InvoiceWarehouseSection.from(sourceBills);
+        if(!warehouseSections.isEmpty()){
+            Long currentWarehouse=null;
+            for(var section:warehouseSections){
+                if(!java.util.Objects.equals(currentWarehouse,section.warehouseId())){
+                    currentWarehouse=section.warehouseId();
+                    var heading=new Paragraph(section.warehouseName()+" - "+section.warehouseCode(),titleFont);heading.setSpacingBefore(10);heading.setSpacingAfter(6);document.add(heading);
+                }
+                var billHeading=new Paragraph("Onhold Bill: "+section.billNumber()+"   |   Billed Date: "+(section.billDate()!=null?section.billDate().toString():"-"),boldBody);billHeading.setSpacingBefore(6);billHeading.setSpacingAfter(5);document.add(billHeading);
+                PdfPTable sourceTable=new PdfPTable(7);sourceTable.setWidthPercentage(100);sourceTable.setWidths(new float[]{3f,.7f,1.2f,1.3f,.8f,1.3f,1.4f});sourceTable.setHeaderRows(1);sourceTable.setSplitLate(false);
+                for(var label:new String[]{"Product / Code","Qty","Unit Price","Line Subtotal","Disc %","Line Discount","Line Total"}){
+                    var cell=new PdfPCell(new Phrase(label,tableHeadFont));cell.setBackgroundColor(new Color(2,132,199));cell.setPadding(5);sourceTable.addCell(cell);
+                }
+                for(var item:section.items()){
+                    addTableCell(sourceTable,item.getProductName()+" ("+item.getProductSku()+")",bodyFont,Element.ALIGN_LEFT);
+                    addTableCell(sourceTable,NumberUtils.formatQuantity(item.getQuantity()),bodyFont,Element.ALIGN_RIGHT);
+                    addTableCell(sourceTable,NumberUtils.formatCurrency(item.getUnitPrice()),bodyFont,Element.ALIGN_RIGHT);
+                    addTableCell(sourceTable,NumberUtils.formatCurrency(item.getQuantity().multiply(item.getUnitPrice())),bodyFont,Element.ALIGN_RIGHT);
+                    addTableCell(sourceTable,item.getDiscountRate().stripTrailingZeros().toPlainString()+"%",bodyFont,Element.ALIGN_RIGHT);
+                    addTableCell(sourceTable,NumberUtils.formatCurrency(item.getQuantity().multiply(item.getUnitPrice()).subtract(item.getTotalPrice())),bodyFont,Element.ALIGN_RIGHT);
+                    addTableCell(sourceTable,NumberUtils.formatCurrency(item.getTotalPrice()),bodyFont,Element.ALIGN_RIGHT);
+                }
+                document.add(sourceTable);
+                var sourceTotals=new PdfPTable(2);sourceTotals.setWidthPercentage(100);
+                var grossSubtotal=section.items().stream().map(item->item.getQuantity().multiply(item.getUnitPrice())).reduce(BigDecimal.ZERO,BigDecimal::add);
+                addTotalRow(sourceTotals,"Subtotal",NumberUtils.formatCurrency(grossSubtotal)+" "+currencySymbol,bodyFont);
+                addTotalRow(sourceTotals,"Line Discount",NumberUtils.formatCurrency(grossSubtotal.subtract(section.subtotal()))+" "+currencySymbol,bodyFont);
+                if(section.billDiscount().signum()>0)addTotalRow(sourceTotals,"Additional onhold bill discount",NumberUtils.formatCurrency(section.billDiscount())+" "+currencySymbol,bodyFont);
+                if(section.taxAmount().signum()>0)addTotalRow(sourceTotals,"Tax",NumberUtils.formatCurrency(section.taxAmount())+" "+currencySymbol,bodyFont);
+                addTotalRow(sourceTotals,"Net onhold bill total",NumberUtils.formatCurrency(section.total())+" "+currencySymbol,boldBody);document.add(sourceTotals);
+                String packingLabel=section.packing()!=null?"Packing count: ":"Whole bill packing (all warehouses; warehouse split unavailable): ";
+                var packing=section.packing()!=null?section.packing():section.billPacking();
+                var packingText=new Paragraph(packingLabel+"Box "+packing.boxes()+" | Bag "+packing.bags()+" | P. Bag "+packing.pBags()+" | Others "+packing.others(),bodyFont);packingText.setSpacingAfter(10);document.add(packingText);
+            }
+        }else{
         // Line Items Table
         PdfPTable itemsTable = new PdfPTable(6);
         itemsTable.setWidthPercentage(100);
@@ -750,6 +785,8 @@ public class PdfGenerationService {
         itemsTable.setSpacingAfter(12);
         document.add(itemsTable);
 
+        }
+
         // Bottom Section: Packing & Financial Totals
         PdfPTable bottomSection = new PdfPTable(2);
         bottomSection.setWidthPercentage(100);
@@ -759,7 +796,7 @@ public class PdfGenerationService {
         packCell.setBorderColor(new Color(226, 232, 240));
         packCell.setBackgroundColor(new Color(248, 250, 252));
         packCell.setPadding(8);
-        packCell.addElement(new Paragraph("PACKING COUNTS", smallLabel));
+        packCell.addElement(new Paragraph("OVERALL PACKING COUNT", smallLabel));
 
         PdfPTable packGrid = new PdfPTable(4);
         packGrid.setWidthPercentage(100);
@@ -776,7 +813,7 @@ public class PdfGenerationService {
         int bags = java.util.Objects.requireNonNullElse(invoice.getPackingBags(), 0);
         int pBags = java.util.Objects.requireNonNullElse(invoice.getPackingPBags(), 0);
         int others = java.util.Objects.requireNonNullElse(invoice.getPackingOthers(), 0);
-        for (int val : new int[]{boxes, bags, pBags, others}) {
+        for (Object val : new Object[]{boxes, bags, pBags, invoice.getPackingOthersText()!=null?invoice.getPackingOthersText():others}) {
             PdfPCell c = new PdfPCell(new Phrase(String.valueOf(val), boldBody));
             c.setHorizontalAlignment(Element.ALIGN_CENTER);
             c.setBorderColor(new Color(226, 232, 240));
@@ -793,14 +830,18 @@ public class PdfGenerationService {
         totalsTable.setWidths(new float[]{1.2f, 1.2f});
 
         addTotalRow(totalsTable, "Subtotal:", NumberUtils.formatCurrency(invoice.getSubtotal()) + " " + currencySymbol, bodyFont);
-        if (invoice.getDiscountAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
-            addTotalRow(totalsTable, "Discount:", "-" + NumberUtils.formatCurrency(invoice.getDiscountAmount()) + " " + currencySymbol, bodyFont);
-        }
+        var sourceDiscount=sourceBills.stream().map(Invoice::getDiscountAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        if(sourceDiscount.signum()>0)addTotalRow(totalsTable,"Onhold bill discounts:","-"+NumberUtils.formatCurrency(sourceDiscount)+" "+currencySymbol,bodyFont);
+        var overallDiscount=invoice.getDiscountAmount().subtract(sourceDiscount);
+        var cashDiscount=java.util.Objects.requireNonNullElse(invoice.getCashDiscountAmount(),BigDecimal.ZERO);
+        addTotalRow(totalsTable,"Overall invoice discount:",(overallDiscount.signum()>0?"-":"")+NumberUtils.formatCurrency(overallDiscount)+" "+currencySymbol,bodyFont);
+        addTotalRow(totalsTable,"Cash Discount:",(cashDiscount.signum()>0?"-":"")+NumberUtils.formatCurrency(cashDiscount)+" "+currencySymbol,bodyFont);
+
         if (invoice.getTaxAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
             addTotalRow(totalsTable, "Tax (" + invoice.getTaxRate() + "%):", NumberUtils.formatCurrency(invoice.getTaxAmount()) + " " + currencySymbol, bodyFont);
         }
         addTotalRow(totalsTable, "Net Total:", NumberUtils.formatCurrency(invoice.getNetTotal()) + " " + currencySymbol, boldBody);
-        addTotalRow(totalsTable, "Amount Paid:", NumberUtils.formatCurrency(invoice.getPaidAmount()) + " " + currencySymbol, bodyFont);
+
         if (invoice.getBalanceAmount().compareTo(java.math.BigDecimal.ZERO) > 0) {
             addTotalRow(totalsTable, "Balance Due:", NumberUtils.formatCurrency(invoice.getBalanceAmount()) + " " + currencySymbol, boldBody);
         }
@@ -809,6 +850,31 @@ public class PdfGenerationService {
 
         bottomSection.setSpacingAfter(14);
         document.add(bottomSection);
+
+        var appliedReturns = creditAllocations.findByInvoiceIdAndReversedFalseOrderByIdAsc(invoice.getId());
+        PdfPTable returnsTable = new PdfPTable(2);
+        returnsTable.setWidthPercentage(100);
+        returnsTable.setKeepTogether(true);
+        returnsTable.setSpacingAfter(14);
+        PdfPCell returnsHeading = new PdfPCell(new Phrase("SALES RETURNS", boldBody));
+        returnsHeading.setColspan(2);
+        returnsHeading.setBackgroundColor(new Color(224, 242, 254));
+        returnsHeading.setPadding(8);
+        returnsTable.addCell(returnsHeading);
+        var directReturns = invoice.getReturnedAmount().subtract(invoice.getDeferredReturnCreditAmount()).max(BigDecimal.ZERO);
+        if (directReturns.signum() > 0) addTotalRow(returnsTable, "Returns deducted from this invoice", "LKR " + NumberUtils.formatCurrency(directReturns), bodyFont);
+        if (appliedReturns.isEmpty() && directReturns.signum() == 0) {
+            addTotalRow(returnsTable, "No sales returns applied", "LKR 0.00", bodyFont);
+        } else {
+            for (var allocation : appliedReturns) {
+                var credit = allocation.getCreditNote();
+                addTotalRow(returnsTable, credit.getSalesReturn().getReturnNumber() + " / " + credit.getCreditNoteNumber(), "LKR " + NumberUtils.formatCurrency(allocation.getAmount()), bodyFont);
+            }
+        }
+        var returnTotal = appliedReturns.stream().map(com.nbh.erp.salesreturn.entity.CreditAllocation::getAmount).reduce(directReturns, BigDecimal::add);
+        addTotalRow(returnsTable, "Sales Return Deduction:", "LKR " + NumberUtils.formatCurrency(returnTotal), boldBody);
+        addTotalRow(returnsTable, "Total After Sales Returns:", "LKR " + NumberUtils.formatCurrency(invoice.getNetTotal().subtract(returnTotal)), boldBody);
+        document.add(returnsTable);
 
         // Signatures Section
         PdfPTable signatures = new PdfPTable(2);
@@ -1130,7 +1196,7 @@ public class PdfGenerationService {
                     addTableCell(itemsTable, NumberUtils.formatCurrency(inv.getNetTotal()), bodyFont, Element.ALIGN_RIGHT);
                     addTableCell(itemsTable, NumberUtils.formatCurrency(inv.getPaidAmount()), bodyFont, Element.ALIGN_RIGHT);
                     addTableCell(itemsTable, NumberUtils.formatCurrency(inv.getBalanceAmount()), boldBody, Element.ALIGN_RIGHT);
-                    addTableCell(itemsTable, inv.getStatus(), bodyFont, Element.ALIGN_CENTER);
+                    addTableCell(itemsTable, com.nbh.erp.sales.service.InvoiceDocumentStatus.label(inv.getStatus()), bodyFont, Element.ALIGN_CENTER);
                 }
             }
 
@@ -1377,7 +1443,7 @@ public class PdfGenerationService {
                     addTableCell(itemsTable, NumberUtils.formatCurrency(inv.getNetTotal()), bodyFont, Element.ALIGN_RIGHT);
                     addTableCell(itemsTable, NumberUtils.formatCurrency(inv.getPaidAmount()), bodyFont, Element.ALIGN_RIGHT);
                     addTableCell(itemsTable, NumberUtils.formatCurrency(inv.getBalanceAmount()), boldBody, Element.ALIGN_RIGHT);
-                    addTableCell(itemsTable, inv.getStatus(), bodyFont, Element.ALIGN_CENTER);
+                    addTableCell(itemsTable, com.nbh.erp.sales.service.InvoiceDocumentStatus.label(inv.getStatus()), bodyFont, Element.ALIGN_CENTER);
                 }
             }
 
@@ -1439,9 +1505,13 @@ public class PdfGenerationService {
 
             for (var emp : employees) {
                 String code = emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank() ? emp.getEmployeeCode() : "EMP-" + emp.getId();
-                String roleNames = emp.getRoles() != null && !emp.getRoles().isEmpty()
-                        ? emp.getRoles().stream().map(r -> r.getName().replace("ROLE_", "")).collect(java.util.stream.Collectors.joining(", "))
-                        : "Employee";
+                String roleNames = emp.getRoles() != null
+                        ? emp.getRoles().stream()
+                                .filter(r -> r != null && (r.getStatus() == null || !"INACTIVE".equalsIgnoreCase(r.getStatus())))
+                                .map(r -> r.getName().replace("ROLE_", ""))
+                                .collect(java.util.stream.Collectors.joining(", "))
+                        : "";
+                if (roleNames.isBlank()) roleNames = "No role assigned";
                 boolean isActive = Boolean.TRUE.equals(emp.getIsActive());
                 if (isActive) activeCount++; else inactiveCount++;
 
@@ -1520,9 +1590,13 @@ public class PdfGenerationService {
             rightCell.addElement(new Paragraph("Status: " + (Boolean.TRUE.equals(emp.getIsActive()) ? "ACTIVE (OPERATIONAL)" : "INACTIVE"), boldBody));
             rightCell.addElement(new Paragraph("Approval Status: " + (emp.getApprovalStatus() != null ? emp.getApprovalStatus() : "APPROVED"), bodyFont));
 
-            String roleNames = emp.getRoles() != null && !emp.getRoles().isEmpty()
-                    ? emp.getRoles().stream().map(r -> r.getName().replace("ROLE_", "")).collect(java.util.stream.Collectors.joining(", "))
-                    : "Employee";
+            String roleNames = emp.getRoles() != null
+                    ? emp.getRoles().stream()
+                            .filter(r -> r != null && (r.getStatus() == null || !"INACTIVE".equalsIgnoreCase(r.getStatus())))
+                            .map(r -> r.getName().replace("ROLE_", ""))
+                            .collect(java.util.stream.Collectors.joining(", "))
+                    : "";
+            if (roleNames.isBlank()) roleNames = "No role assigned";
             rightCell.addElement(new Paragraph("Assigned Roles: " + roleNames, boldBody));
             if (emp.getCommissionRate() != null && emp.getCommissionRate().compareTo(java.math.BigDecimal.ZERO) > 0) {
                 rightCell.addElement(new Paragraph("Commission Rate: " + emp.getCommissionRate().toPlainString() + "%", boldBody));

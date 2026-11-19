@@ -25,11 +25,14 @@ public class HeldWarehouseWorkflow {
     private final com.nbh.erp.customer.service.PosCustomerAccess posCustomers;
     private final PosAllocationService allocations;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.nbh.erp.customerrange.service.CustomerRangeService customerRanges;
 
     public record SendRequest(Long expectedVersion,String assignedStaff,Boolean printNow) {
         public SendRequest(Long version,String staff){this(version,staff,true);}
     }
-    public record ReviewLine(Long itemId,BigDecimal approvedQuantity,BigDecimal physicalStock) {}
+    public record ReviewLine(Long itemId,BigDecimal approvedQuantity,BigDecimal physicalStock,BigDecimal discountRate,BigDecimal discountAmount) {
+        public ReviewLine(Long itemId,BigDecimal approvedQuantity,BigDecimal physicalStock){this(itemId,approvedQuantity,physicalStock,null,null);}
+    }
     public record ReviewRequest(Long expectedVersion,String remarks,List<ReviewLine> items,Map<Long,com.nbh.erp.sales.dto.InvoicePacking> warehousePacking) {
         public ReviewRequest(Long version,String remarks,List<ReviewLine> items){this(version,remarks,items,null);}
     }
@@ -90,7 +93,7 @@ public class HeldWarehouseWorkflow {
             var own=Boolean.TRUE.equals(bill.getStockReserved())?bill.getItems().stream().filter(line->line.getProduct().getId().equals(product) && line.fulfillmentWarehouse().getId().equals(warehouse)).map(InvoiceItem::getQuantity).reduce(BigDecimal.ZERO,BigDecimal::add):BigDecimal.ZERO;
             var balance=stock.getStockBalance(warehouse,product);
             var reserved=balance.getReservedQuantity()==null?BigDecimal.ZERO:balance.getReservedQuantity();
-            rows.put(key,new ReviewStock(product,warehouse,stock.getAvailableStock(warehouse,product).add(own),reserved.subtract(own).max(BigDecimal.ZERO)));
+            rows.put(key,new ReviewStock(product,warehouse,stock.getAvailableStock(warehouse,product).add(own).add(Boolean.TRUE.equals(bill.getStockDeducted())?bill.getItems().stream().filter(line->line.getProduct().getId().equals(product) && line.fulfillmentWarehouse().getId().equals(warehouse)).map(InvoiceItem::getQuantity).reduce(BigDecimal.ZERO,BigDecimal::add):BigDecimal.ZERO),reserved.subtract(own).max(BigDecimal.ZERO)));
         }
         return new ReviewLimits(allocations.forBill(bill),new ArrayList<>(rows.values()));
     }
@@ -98,7 +101,7 @@ public class HeldWarehouseWorkflow {
     public InvoiceDto review(Long id,ReviewRequest request){
         SecurityUtils.requirePermission("SALES_EDIT");
         Invoice bill=lock(id,request.expectedVersion());
-        if(!"SENT_TO_WAREHOUSE".equals(bill.getStatus()))throw new BusinessException("Only bills sent to the warehouse can be reviewed");
+        if(!Set.of("SENT_TO_WAREHOUSE","STOCK_ADJUSTED").contains(bill.getStatus()) || bill.getMergedInvoiceId()!=null)throw new BusinessException("Only sent or warehouse-reviewed bills that have not been invoiced can be edited");
         if(bill.getOriginalHeldSnapshot()==null){originals.capture(bill);bill.setOriginalHeldSentAt(LocalDateTime.now(clock));}
         String name=SecurityUtils.getCurrentUsername().orElseThrow();
         if(request.items()==null || request.items().size()!=bill.getItems().size())throw new BusinessException("Review every bill line");
@@ -123,6 +126,10 @@ public class HeldWarehouseWorkflow {
         }
         allocations.lockStaff(bill);
         var ordered=bill.getItems().stream().sorted(Comparator.comparing((InvoiceItem i)->i.fulfillmentWarehouse().getId()).thenComparing(i->i.getProduct().getId())).toList();
+        var issuedQuantities=new HashMap<Long,BigDecimal>();
+        if(Boolean.TRUE.equals(bill.getStockDeducted()))for(var item:ordered)issuedQuantities.put(item.getId(),item.getQuantity());
+        var issuedTotals=new HashMap<String,BigDecimal>();
+        for(var item:ordered)issuedTotals.merge(item.fulfillmentWarehouse().getId()+":"+item.getProduct().getId(),issuedQuantities.getOrDefault(item.getId(),BigDecimal.ZERO),BigDecimal::add);
         boolean reserved=Boolean.TRUE.equals(bill.getStockReserved());
         if(reserved)for(var item:ordered)stock.changeReservation(item.fulfillmentWarehouse().getId(),item.getProduct().getId(),item.getQuantity().negate());
         List<String> changes=new ArrayList<>();
@@ -133,10 +140,21 @@ public class HeldWarehouseWorkflow {
                 changes.add(item.getProduct().getSku()+" / "+item.fulfillmentWarehouse().getCode()+": "+item.getQuantity().toPlainString()+" -> "+line.approvedQuantity().toPlainString());
             BigDecimal approved=line.approvedQuantity();
             BigDecimal gross=approved.multiply(item.getUnitPrice());
-            BigDecimal rate=item.getDiscountRate()!=null ? item.getDiscountRate() : BigDecimal.ZERO;
+            BigDecimal rate=line.discountRate()!=null?line.discountRate():item.getDiscountRate()!=null?item.getDiscountRate():BigDecimal.ZERO;
+            if(rate.signum()<0 || rate.compareTo(BigDecimal.valueOf(20))>0 || rate.stripTrailingZeros().scale()>2)
+                throw new BusinessException("Line discount percentage must be between 0 and 20 with up to two decimals");
+            if(line.discountAmount()!=null && (line.discountAmount().signum()<0 || line.discountAmount().stripTrailingZeros().scale()>2))
+                throw new BusinessException("Line discount amount must be non-negative with up to two decimals");
             BigDecimal rateDiscount=rate.signum()>0 ? gross.multiply(rate).divide(BigDecimal.valueOf(100),2,RoundingMode.HALF_UP) : BigDecimal.ZERO;
-            BigDecimal cashDiscount=item.getQuantity().signum()==0?BigDecimal.ZERO:item.getDiscountAmount().multiply(approved).divide(item.getQuantity(),2,RoundingMode.HALF_UP);
+            BigDecimal cashDiscount=line.discountAmount()!=null?line.discountAmount():item.getQuantity().signum()==0?BigDecimal.ZERO:item.getDiscountAmount().multiply(approved).divide(item.getQuantity(),2,RoundingMode.HALF_UP);
             BigDecimal totalDiscount=rateDiscount.add(cashDiscount);
+            BigDecimal maxDiscount=gross.multiply(new BigDecimal("0.20")).setScale(2,RoundingMode.HALF_UP);
+            if((line.discountRate()!=null || line.discountAmount()!=null) && totalDiscount.compareTo(maxDiscount.add(new BigDecimal("0.01")))>0)
+                throw new BusinessException("Total line discount cannot exceed 20% of the approved product value");
+            if(totalDiscount.compareTo(gross)>0)throw new BusinessException("Line discounts exceed the approved product value for "+item.getProduct().getSku());
+            if(rate.compareTo(item.getDiscountRate()==null?BigDecimal.ZERO:item.getDiscountRate())!=0 || cashDiscount.compareTo(item.getDiscountAmount())!=0)
+                changes.add(item.getProduct().getSku()+": line discount "+item.getDiscountRate()+"% / "+item.getDiscountAmount()+" -> "+rate+"% / "+cashDiscount);
+            item.setDiscountRate(rate);
             item.setQuantity(approved);item.setDiscountAmount(cashDiscount);item.setTotalPrice(gross.subtract(totalDiscount));
         }
         bill.getItems().removeIf(i->i.getQuantity().signum()==0);
@@ -147,19 +165,30 @@ public class HeldWarehouseWorkflow {
         for(var item:bill.getItems()){
             var key=item.fulfillmentWarehouse().getId()+":"+item.getProduct().getId();
             var approvedTotal=approvedTotals.remove(key);if(approvedTotal==null)continue;
-            if(approvedTotal.compareTo(stock.getAvailableStockForUpdate(item.fulfillmentWarehouse().getId(),item.getProduct().getId()))>0)
+            if(approvedTotal.compareTo(stock.getAvailableStockForUpdate(item.fulfillmentWarehouse().getId(),item.getProduct().getId()).add(issuedTotals.getOrDefault(key,BigDecimal.ZERO)))>0)
                 throw new BusinessException("Approved quantity exceeds available warehouse stock for "+item.getProduct().getName());
         }
         bill.setSubtotal(bill.getItems().stream().map(InvoiceItem::getTotalPrice).reduce(BigDecimal.ZERO,BigDecimal::add));
         if(bill.getDiscountAmount().compareTo(bill.getSubtotal())>0)throw new BusinessException("Bill discount exceeds the approved subtotal. Revise the bill before sending.");
         bill.setTaxAmount(bill.getSubtotal().subtract(bill.getDiscountAmount()).multiply(bill.getTaxRate()).divide(BigDecimal.valueOf(100),2,RoundingMode.HALF_UP));
         bill.setNetTotal(bill.getSubtotal().subtract(bill.getDiscountAmount()).add(bill.getTaxAmount()));bill.setBalanceAmount(bill.getNetTotal());
-        for(var item:ordered)if(item.getQuantity().signum()>0)
-            stock.decreaseStock(item.fulfillmentWarehouse().getId(),item.getProduct().getId(),item.getQuantity(),item.getCostPrice(),"SALE",bill.getHeldNumber(),"Sale confirmed by warehouse review");
+        // Return reductions first, then issue increases; repeated reviews never issue the same units twice.
+        for(var item:ordered){
+            var reduction=issuedQuantities.getOrDefault(item.getId(),BigDecimal.ZERO).subtract(item.getQuantity());
+            if(reduction.signum()>0)stock.increaseStock(item.fulfillmentWarehouse().getId(),item.getProduct().getId(),reduction,item.getCostPrice(),"WAREHOUSE_REVIEW_EDIT",bill.getHeldNumber(),"Approved quantity reduced in warehouse review");
+        }
+        for(var item:ordered){
+            var increase=item.getQuantity().subtract(issuedQuantities.getOrDefault(item.getId(),BigDecimal.ZERO));
+            if(increase.signum()>0)stock.decreaseStock(item.fulfillmentWarehouse().getId(),item.getProduct().getId(),increase,item.getCostPrice(),"SALE",bill.getHeldNumber(),"Sale confirmed by warehouse review");
+        }
         bill.setStockReserved(false);
         bill.setStockDeducted(true);
-        bill.setStatus("STOCK_ADJUSTED");bill.setReviewedBy(name);bill.setReviewedAt(LocalDateTime.now(clock));
+        bill.setStatus("STOCK_ADJUSTED");bill.setReviewedBy(name);
+        if(bill.getFirstReviewedAt()==null)bill.setFirstReviewedAt(bill.getReviewedAt()!=null?bill.getReviewedAt():LocalDateTime.now(clock));
+        bill.setReviewedAt(LocalDateTime.now(clock));
         bill.setNotes((bill.getNotes()==null?"":bill.getNotes()+"\n")+"Warehouse review: "+request.remarks());
-        invoices.saveAndFlush(bill);audit.log("HELD_WAREHOUSE_REVIEW","Invoice",bill.getHeldNumber(),request.remarks()+"\n"+(changes.isEmpty()?"No quantity changes.":String.join("\n",changes)));return InvoiceDto.from(bill);
+        invoices.saveAndFlush(bill);
+        customerRanges.onInvoiceFinalized(bill);
+        audit.log("HELD_WAREHOUSE_REVIEW","Invoice",bill.getHeldNumber(),request.remarks()+"\n"+(changes.isEmpty()?"No quantity or discount changes.":String.join("\n",changes)));return InvoiceDto.from(bill);
     }
 }

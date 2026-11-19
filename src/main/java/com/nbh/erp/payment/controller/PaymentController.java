@@ -63,7 +63,7 @@ public class PaymentController {
     }
 
     @PostMapping("/{id}/void")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','PAYMENT_CREATE')")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','ROLE_MANAGER','ROLE_DIRECTOR','SALES_VOID')")
     @Operation(summary = "Void customer payment receipt and restore invoice and customer balances")
     public ResponseEntity<ApiResponse<PaymentDto>> voidPayment(
             @PathVariable Long id,
