@@ -114,6 +114,11 @@ test('Employee Edit popup shows correct active status and role search dropdown f
     const editorWorkspace = host.querySelector('.supplier-workspace-shell .allocation-workspace.supplier-editor');
     assert.ok(editorWorkspace, 'EmployeeEditorModal is displayed');
 
+    // 1b. Verify Save Employee button is disabled when pristine
+    const saveBtn = editorWorkspace.querySelector('button[type="submit"]');
+    assert.ok(saveBtn, 'Save button exists in modal');
+    assert.equal(saveBtn.disabled, true, 'Save Employee button is disabled until changes are made');
+
     // 2. Verify Status in Edit Popup shows ACTIVE (not INACTIVE)
     const summaryCard = editorWorkspace.querySelector('aside.allocation-receipt');
     assert.ok(summaryCard, 'Summary receipt exists');
@@ -152,6 +157,9 @@ test('Employee Edit popup shows correct active status and role search dropdown f
     await act(async () => {
       cashierItem.click();
     });
+
+    // Save button should now be enabled because roles changed
+    assert.equal(saveBtn.disabled, false, 'Save Employee button becomes enabled after changing roles');
 
     // Assigned roles in summary should now reflect both Sales and Cashier
     const assignedRolesSummary = summaryCard.querySelector('.allocation-receipt-notes p');

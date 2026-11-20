@@ -275,35 +275,50 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     addToast('Employee CSV exported successfully', 'success');
   };
 
-  // Print Employee Directory Report (A4)
+  // Print Employee Directory Report (A4) - styled with Onhold Bill header & footer
   const handlePrintEmployeeList = () => {
     const listToPrint = filteredEmployees.length > 0 ? filteredEmployees : employees;
     if (listToPrint.length === 0) {
       addToast('No employee records to print', 'info');
       return;
     }
-    try {
-      pdfApi.printEmployeeList();
-    } catch {
-      printA4Report({
-        title: 'Employee Directory & Staff Roster',
-        subtitle: `Total Staff: ${listToPrint.length}`,
-        metaItems: [
-          { label: 'Date', value: new Date().toLocaleDateString() },
-          { label: 'Status Filter', value: statusFilter },
-        ],
-        columns: [
-          { header: 'Employee', accessor: (e) => e.fullName || e.username },
-          { header: 'Username', accessor: (e) => `@${e.username}` },
-          { header: 'Role', accessor: (e) => getPrimaryRole(e) },
-          { header: 'Phone', accessor: (e) => e.phone || '—' },
-          { header: 'Email', accessor: (e) => e.email || '—' },
-          { header: 'Joined', accessor: (e) => formatJoinedDate(e.createdAt) },
-          { header: 'Status', accessor: (e) => (e.isActive ? 'Active' : 'Inactive'), align: 'center' },
-        ],
-        data: listToPrint,
-      });
-    }
+
+    const escape = (val) =>
+      String(val ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      }[c]));
+
+    printA4Report({
+      title: 'EMPLOYEE DIRECTORY & STAFF ROSTER',
+      subtitle: `Total Staff: ${listToPrint.length}`,
+      metaItems: [
+        { label: 'Search Query', value: escape(searchQuery) || 'All Employees' },
+        { label: 'Status Filter', value: escape(statusFilter) || 'All' },
+        { label: 'Total Employees', value: String(listToPrint.length) },
+        { label: 'Active Staff', value: String(listToPrint.filter((e) => e.isActive !== false).length) },
+        { label: 'Date', value: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) },
+      ],
+      columns: [
+        { header: 'Employee Code', accessor: (e) => escape(staffCode(e)), width: '13%' },
+        { header: 'Full Name', accessor: (e) => escape(e.fullName || e.username), width: '20%' },
+        { header: 'Username', accessor: (e) => `@${escape(e.username)}`, width: '13%' },
+        { header: 'Assigned Roles', accessor: (e) => escape((e.roles || []).map(formatRoleName).join(', ') || 'No role assigned'), width: '16%' },
+        { header: 'Phone', accessor: (e) => escape(e.phone || '—'), width: '14%' },
+        { header: 'Email', accessor: (e) => escape(e.email || '—'), width: '16%' },
+        { header: 'Status', accessor: (e) => (e.isActive !== false ? 'Active' : 'Inactive'), align: 'center', width: '8%' },
+      ],
+      data: listToPrint,
+      summaryItems: [
+        { label: 'Total Employees', value: String(listToPrint.length) },
+        { label: 'Active', value: String(listToPrint.filter((e) => e.isActive !== false).length) },
+        { label: 'Inactive', value: String(listToPrint.filter((e) => e.isActive === false).length) },
+      ],
+      footerNote: 'Confidential Business Record',
+    });
   };
 
   // Download Employee Directory PDF (A4)
@@ -318,36 +333,48 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   // Print Single Employee Profile (A4)
   const handlePrintEmployee = (emp) => {
     if (!emp) return;
-    try {
-      pdfApi.printEmployee(emp.id);
-    } catch {
-      printA4Report({
-        title: 'Employee Personnel Record',
-        subtitle: `${emp.fullName || emp.username} (@${emp.username})`,
-        metaItems: [
-          { label: 'Employee ID', value: `#${emp.id}` },
-          { label: 'Code', value: staffCode(emp) },
-          { label: 'Primary Role', value: getPrimaryRole(emp) },
-          { label: 'Status', value: emp.isActive ? 'Active' : 'Inactive' },
-          { label: 'Phone', value: emp.phone || '—' },
-          { label: 'Email', value: emp.email || '—' },
-          { label: 'Joined', value: formatJoinedDate(emp.createdAt) },
-        ],
-        columns: [
-          { header: 'Field', accessor: 'key' },
-          { header: 'Details', accessor: 'val' },
-        ],
-        data: [
-          { key: 'Full Name', val: emp.fullName || emp.username },
-          { key: 'Username', val: `@${emp.username}` },
-          { key: 'Phone Number', val: emp.phone || '—' },
-          { key: 'Email Address', val: emp.email || '—' },
-          { key: 'Assigned Roles', val: (emp.roles || []).map(formatRoleName).join(', ') || 'No role assigned' },
-          { key: 'Approval Status', val: emp.approvalStatus || 'APPROVED' },
-          { key: 'Account Status', val: emp.isActive ? 'Active (Operational)' : 'Inactive / Disabled' },
-        ],
-      });
-    }
+    const escape = (val) =>
+      String(val ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      }[c]));
+
+    printA4Report({
+      title: 'EMPLOYEE PERSONNEL RECORD',
+      subtitle: `${escape(emp.fullName || emp.username)} · ${escape(staffCode(emp))}`,
+      metaItems: [
+        { label: 'Staff Code', value: escape(staffCode(emp)) },
+        { label: 'Employee ID', value: `#${emp.id}` },
+        { label: 'Primary Role', value: escape(getPrimaryRole(emp)) },
+        { label: 'Status', value: emp.isActive !== false ? 'Active' : 'Inactive' },
+        { label: 'Phone', value: escape(emp.phone || '—') },
+        { label: 'Email', value: escape(emp.email || '—') },
+        { label: 'Joined', value: escape(formatJoinedDate(emp.createdAt)) },
+      ],
+      columns: [
+        { header: 'Field', accessor: 'key', width: '35%' },
+        { header: 'Details', accessor: 'val' },
+      ],
+      data: [
+        { key: 'Staff Code', val: escape(staffCode(emp)) },
+        { key: 'Full Name', val: escape(emp.fullName || emp.username) },
+        { key: 'Username', val: `@${escape(emp.username)}` },
+        { key: 'Contact Number', val: escape(emp.phone || '—') },
+        { key: 'Email Address', val: escape(emp.email || '—') },
+        { key: 'Employment Type', val: escape(emp.employeeType || 'Full-time') },
+        { key: 'Assigned Roles', val: escape((emp.roles || []).map(formatRoleName).join(', ') || 'No role assigned') },
+        { key: 'Approval Status', val: escape(emp.approvalStatus || 'APPROVED') },
+        { key: 'Account Status', val: escape(emp.isActive !== false ? 'Active (Operational)' : 'Inactive / Disabled') },
+        { key: 'Registered Date', val: escape(formatJoinedDate(emp.createdAt)) },
+      ],
+      summaryItems: [
+        { label: 'Status', value: emp.isActive !== false ? 'ACTIVE' : 'INACTIVE' },
+      ],
+      footerNote: 'Confidential Business Record',
+    });
   };
 
   // Download Single Employee Profile PDF (A4)

@@ -1464,28 +1464,66 @@ public class PdfGenerationService {
         var employees = userRepository.findAll();
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Document document = new Document(PageSize.A4.rotate(), 28, 28, 28, 28);
+        Document document = new Document(PageSize.A4, 28, 28, 28, 28);
 
         try {
             PdfWriter.getInstance(document, out);
             document.open();
 
-            Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15, new Color(30, 41, 59));
-            Font subHeaderFont = FontFactory.getFont(FontFactory.HELVETICA, 8, new Color(100, 116, 139));
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12, new Color(15, 23, 42));
-            Font tableHeadFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, Color.WHITE);
-            Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 8, new Color(51, 65, 85));
-            Font boldBody = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, new Color(15, 23, 42));
+            Font brandFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 17, new Color(15, 23, 42));
+            Font subHeaderFont = FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(100, 116, 139));
+            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 13.5f, new Color(3, 105, 161));
+            Font tableHeadFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f, Color.WHITE);
+            Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 8f, new Color(51, 65, 85));
+            Font boldBody = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8f, new Color(15, 23, 42));
 
-            Paragraph title = new Paragraph(companyName, headerFont);
-            Paragraph address = new Paragraph(companyAddress + " | Tel: " + companyPhone + " | Date: " + DateUtils.formatDateTime(java.time.LocalDateTime.now()), subHeaderFont);
-            address.setSpacingAfter(8);
-            document.add(title);
-            document.add(address);
+            String printDateStr = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", java.util.Locale.ENGLISH)
+                    .withZone(ZoneId.of("Asia/Colombo"))
+                    .format(Instant.now());
 
-            Paragraph docTitle = new Paragraph("EMPLOYEE DIRECTORY & STAFF ROSTER (A4)", titleFont);
-            docTitle.setSpacingAfter(8);
-            document.add(docTitle);
+            // Header matching onhold bill layout
+            PdfPTable headerTable = new PdfPTable(2);
+            headerTable.setWidthPercentage(100);
+            headerTable.setWidths(new float[]{3.2f, 2.0f});
+            headerTable.setSpacingAfter(10);
+
+            PdfPCell hLeft = new PdfPCell();
+            hLeft.setBorder(Rectangle.BOTTOM);
+            hLeft.setBorderColorBottom(new Color(2, 132, 199));
+            hLeft.setBorderWidthBottom(2f);
+            hLeft.setPaddingBottom(8);
+
+            Paragraph brandTitle = new Paragraph("NBH ENTERPRISE", brandFont);
+            brandTitle.setLeading(19f);
+            hLeft.addElement(brandTitle);
+            Paragraph brandSub = new Paragraph("Warehouse & Distribution · Enterprise ERP", subHeaderFont);
+            brandSub.setLeading(10f);
+            brandSub.setSpacingBefore(3);
+            hLeft.addElement(brandSub);
+
+            PdfPCell hRight = new PdfPCell();
+            hRight.setBorder(Rectangle.BOTTOM);
+            hRight.setBorderColorBottom(new Color(2, 132, 199));
+            hRight.setBorderWidthBottom(2f);
+            hRight.setPaddingBottom(8);
+            hRight.setHorizontalAlignment(Element.ALIGN_RIGHT);
+
+            Paragraph dt = new Paragraph("EMPLOYEE DIRECTORY & STAFF ROSTER", titleFont);
+            dt.setAlignment(Element.ALIGN_RIGHT);
+            dt.setLeading(16f);
+            hRight.addElement(dt);
+            Paragraph copySub = new Paragraph("Official Personnel Record Copy", subHeaderFont);
+            copySub.setAlignment(Element.ALIGN_RIGHT);
+            copySub.setLeading(10f);
+            hRight.addElement(copySub);
+            Paragraph genDate = new Paragraph("Generated: " + printDateStr, subHeaderFont);
+            genDate.setAlignment(Element.ALIGN_RIGHT);
+            genDate.setLeading(10f);
+            hRight.addElement(genDate);
+
+            headerTable.addCell(hLeft);
+            headerTable.addCell(hRight);
+            document.add(headerTable);
 
             PdfPTable itemsTable = new PdfPTable(7);
             itemsTable.setWidthPercentage(100);
@@ -1495,7 +1533,7 @@ public class PdfGenerationService {
             for (String h : headers) {
                 PdfPCell cell = new PdfPCell(new Phrase(h, tableHeadFont));
                 cell.setBackgroundColor(new Color(2, 132, 199));
-                cell.setPadding(4);
+                cell.setPadding(5);
                 cell.setHorizontalAlignment(Element.ALIGN_CENTER);
                 itemsTable.addCell(cell);
             }
@@ -1530,7 +1568,52 @@ public class PdfGenerationService {
             Paragraph summary = new Paragraph(String.format("Total Employees: %d | Active: %d | Inactive: %d",
                     employees.size(), activeCount, inactiveCount), boldBody);
             summary.setAlignment(Element.ALIGN_RIGHT);
+            summary.setSpacingAfter(14);
             document.add(summary);
+
+            // Footer matching onhold bill layout
+            PdfPTable footerTable = new PdfPTable(3);
+            footerTable.setWidthPercentage(100);
+            footerTable.setSpacingBefore(12);
+            footerTable.setWidths(new float[]{1.4f, 0.8f, 1.4f});
+
+            PdfPCell fLeft = new PdfPCell();
+            fLeft.setBorder(Rectangle.TOP);
+            fLeft.setBorderColorTop(new Color(2, 132, 199));
+            fLeft.setBorderWidthTop(2f);
+            fLeft.setPaddingTop(5);
+            Paragraph fl1 = new Paragraph("NBH Enterprise - Confidential", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9f, new Color(71, 85, 105)));
+            Paragraph fl2 = new Paragraph("Official Employee Directory & Staff Roster", FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(100, 116, 139)));
+            fLeft.addElement(fl1);
+            fLeft.addElement(fl2);
+
+            PdfPCell fCenter = new PdfPCell();
+            fCenter.setBorder(Rectangle.TOP);
+            fCenter.setBorderColorTop(new Color(2, 132, 199));
+            fCenter.setBorderWidthTop(2f);
+            fCenter.setPaddingTop(5);
+            fCenter.setHorizontalAlignment(Element.ALIGN_CENTER);
+            Paragraph fc = new Paragraph("Employee Directory (A4)", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9.5f, new Color(71, 85, 105)));
+            fc.setAlignment(Element.ALIGN_CENTER);
+            fCenter.addElement(fc);
+
+            PdfPCell fRight = new PdfPCell();
+            fRight.setBorder(Rectangle.TOP);
+            fRight.setBorderColorTop(new Color(2, 132, 199));
+            fRight.setBorderWidthTop(2f);
+            fRight.setPaddingTop(5);
+            fRight.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            Paragraph fr1 = new Paragraph("NBH ENTERPRISE", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9f, new Color(71, 85, 105)));
+            fr1.setAlignment(Element.ALIGN_RIGHT);
+            Paragraph fr2 = new Paragraph("Generated " + printDateStr + " · Sri Lanka", FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(100, 116, 139)));
+            fr2.setAlignment(Element.ALIGN_RIGHT);
+            fRight.addElement(fr1);
+            fRight.addElement(fr2);
+
+            footerTable.addCell(fLeft);
+            footerTable.addCell(fCenter);
+            footerTable.addCell(fRight);
+            document.add(footerTable);
 
             document.close();
         } catch (Exception e) {
@@ -1553,21 +1636,49 @@ public class PdfGenerationService {
             PdfWriter.getInstance(document, out);
             document.open();
 
-            Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, new Color(30, 41, 59));
-            Font subHeaderFont = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(100, 116, 139));
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 13, new Color(15, 23, 42));
-            Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(51, 65, 85));
-            Font boldBody = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, new Color(15, 23, 42));
+            Font boldTitle = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15f, new Color(15, 23, 42));
+            Font subHeaderFont = FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(100, 116, 139));
+            Font docTitleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12.5f, new Color(2, 132, 199));
+            Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(51, 65, 85));
+            Font boldBody = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f, new Color(15, 23, 42));
+            Font sectionTitle = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10f, new Color(2, 132, 199));
 
-            Paragraph title = new Paragraph(companyName, headerFont);
-            Paragraph address = new Paragraph(companyAddress + " | Tel: " + companyPhone + " | Date: " + DateUtils.formatDateTime(java.time.LocalDateTime.now()), subHeaderFont);
-            address.setSpacingAfter(12);
-            document.add(title);
-            document.add(address);
+            String printDateStr = DateUtils.formatDateTime(java.time.LocalDateTime.now());
 
-            Paragraph docTitle = new Paragraph("EMPLOYEE PERSONNEL RECORD & STATEMENT", titleFont);
-            docTitle.setSpacingAfter(12);
-            document.add(docTitle);
+            // Header matching onhold bill layout
+            PdfPTable headerTable = new PdfPTable(2);
+            headerTable.setWidthPercentage(100);
+            headerTable.setSpacingAfter(14);
+            headerTable.setWidths(new float[]{1.3f, 1f});
+
+            PdfPCell hLeft = new PdfPCell();
+            hLeft.setBorder(Rectangle.BOTTOM);
+            hLeft.setBorderColorBottom(new Color(2, 132, 199));
+            hLeft.setBorderWidthBottom(2f);
+            hLeft.setPaddingBottom(6);
+            Paragraph compTitle = new Paragraph("NBH ENTERPRISE", boldTitle);
+            Paragraph compSub = new Paragraph("Enterprise ERP Suite · Personnel Management System", subHeaderFont);
+            hLeft.addElement(compTitle);
+            hLeft.addElement(compSub);
+
+            PdfPCell hRight = new PdfPCell();
+            hRight.setBorder(Rectangle.BOTTOM);
+            hRight.setBorderColorBottom(new Color(2, 132, 199));
+            hRight.setBorderWidthBottom(2f);
+            hRight.setPaddingBottom(6);
+            hRight.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            Paragraph dt = new Paragraph("EMPLOYEE PERSONNEL RECORD", docTitleFont);
+            dt.setAlignment(Element.ALIGN_RIGHT);
+            dt.setLeading(14f);
+            hRight.addElement(dt);
+            Paragraph genDate = new Paragraph("Generated: " + printDateStr, subHeaderFont);
+            genDate.setAlignment(Element.ALIGN_RIGHT);
+            genDate.setLeading(10f);
+            hRight.addElement(genDate);
+
+            headerTable.addCell(hLeft);
+            headerTable.addCell(hRight);
+            document.add(headerTable);
 
             // Information Table Box
             PdfPTable infoTable = new PdfPTable(2);
@@ -1576,17 +1687,17 @@ public class PdfGenerationService {
 
             PdfPCell leftCell = new PdfPCell();
             leftCell.setBorder(Rectangle.NO_BORDER);
-            leftCell.addElement(new Paragraph("EMPLOYEE DETAILS", boldBody));
+            leftCell.addElement(new Paragraph("EMPLOYEE DETAILS", sectionTitle));
             leftCell.addElement(new Paragraph("System ID: #" + emp.getId(), bodyFont));
-            leftCell.addElement(new Paragraph("Code: " + (emp.getEmployeeCode() != null ? emp.getEmployeeCode() : "EMP-" + emp.getId()), boldBody));
-            leftCell.addElement(new Paragraph("Full Name: " + (emp.getFullName() != null ? emp.getFullName() : emp.getUsername()), boldBody));
+            leftCell.addElement(new Paragraph("Staff Code: " + (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank() ? emp.getEmployeeCode() : "EMP-" + emp.getId()), boldBody));
+            leftCell.addElement(new Paragraph("Full Name: " + (emp.getFullName() != null && !emp.getFullName().isBlank() ? emp.getFullName() : emp.getUsername()), boldBody));
             leftCell.addElement(new Paragraph("Username: @" + emp.getUsername(), bodyFont));
             leftCell.addElement(new Paragraph("Phone: " + (emp.getPhone() != null && !emp.getPhone().isBlank() ? emp.getPhone() : "—"), bodyFont));
             leftCell.addElement(new Paragraph("Email: " + (emp.getEmail() != null && !emp.getEmail().isBlank() ? emp.getEmail() : "—"), bodyFont));
 
             PdfPCell rightCell = new PdfPCell();
             rightCell.setBorder(Rectangle.NO_BORDER);
-            rightCell.addElement(new Paragraph("EMPLOYMENT STATUS & ROLES", boldBody));
+            rightCell.addElement(new Paragraph("EMPLOYMENT STATUS & ROLES", sectionTitle));
             rightCell.addElement(new Paragraph("Status: " + (Boolean.TRUE.equals(emp.getIsActive()) ? "ACTIVE (OPERATIONAL)" : "INACTIVE"), boldBody));
             rightCell.addElement(new Paragraph("Approval Status: " + (emp.getApprovalStatus() != null ? emp.getApprovalStatus() : "APPROVED"), bodyFont));
 
@@ -1607,13 +1718,52 @@ public class PdfGenerationService {
 
             infoTable.addCell(leftCell);
             infoTable.addCell(rightCell);
-            infoTable.setSpacingAfter(18);
+            infoTable.setSpacingAfter(24);
             document.add(infoTable);
 
-            // Footer note
-            Paragraph footer = new Paragraph("Confidential Internal Personnel Document • " + companyName + " • Generated on " + DateUtils.formatDateTime(java.time.LocalDateTime.now()), subHeaderFont);
-            footer.setAlignment(Element.ALIGN_CENTER);
-            document.add(footer);
+            // Footer matching onhold bill layout
+            PdfPTable footerTable = new PdfPTable(3);
+            footerTable.setWidthPercentage(100);
+            footerTable.setSpacingBefore(18);
+            footerTable.setWidths(new float[]{1.4f, 0.8f, 1.4f});
+
+            PdfPCell fLeft = new PdfPCell();
+            fLeft.setBorder(Rectangle.TOP);
+            fLeft.setBorderColorTop(new Color(2, 132, 199));
+            fLeft.setBorderWidthTop(2f);
+            fLeft.setPaddingTop(5);
+            Paragraph fl1 = new Paragraph("NBH Enterprise - Confidential", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9f, new Color(71, 85, 105)));
+            Paragraph fl2 = new Paragraph("Official Personnel Record & Statement", FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(100, 116, 139)));
+            fLeft.addElement(fl1);
+            fLeft.addElement(fl2);
+
+            PdfPCell fCenter = new PdfPCell();
+            fCenter.setBorder(Rectangle.TOP);
+            fCenter.setBorderColorTop(new Color(2, 132, 199));
+            fCenter.setBorderWidthTop(2f);
+            fCenter.setPaddingTop(5);
+            fCenter.setHorizontalAlignment(Element.ALIGN_CENTER);
+            Paragraph fc = new Paragraph("Personnel Statement (A4)", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9.5f, new Color(71, 85, 105)));
+            fc.setAlignment(Element.ALIGN_CENTER);
+            fCenter.addElement(fc);
+
+            PdfPCell fRight = new PdfPCell();
+            fRight.setBorder(Rectangle.TOP);
+            fRight.setBorderColorTop(new Color(2, 132, 199));
+            fRight.setBorderWidthTop(2f);
+            fRight.setPaddingTop(5);
+            fRight.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            Paragraph fr1 = new Paragraph("NBH ENTERPRISE", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9f, new Color(71, 85, 105)));
+            fr1.setAlignment(Element.ALIGN_RIGHT);
+            Paragraph fr2 = new Paragraph("Generated " + printDateStr + " · Sri Lanka", FontFactory.getFont(FontFactory.HELVETICA, 8.5f, new Color(100, 116, 139)));
+            fr2.setAlignment(Element.ALIGN_RIGHT);
+            fRight.addElement(fr1);
+            fRight.addElement(fr2);
+
+            footerTable.addCell(fLeft);
+            footerTable.addCell(fCenter);
+            footerTable.addCell(fRight);
+            document.add(footerTable);
 
             document.close();
         } catch (Exception e) {

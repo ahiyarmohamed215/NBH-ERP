@@ -43,6 +43,50 @@ export default function EmployeeEditorModal({
   );
 
   const isDraft = editing && form.status === 'DRAFT';
+
+  const initialSnapshot = useRef(null);
+  const lastEmployeeId = useRef(null);
+
+  if (editing && (selectedEmployee?.id ?? 'edit') !== lastEmployeeId.current) {
+    lastEmployeeId.current = selectedEmployee?.id ?? 'edit';
+    initialSnapshot.current = {
+      fullName: form.fullName || '',
+      username: form.username || '',
+      email: form.email || '',
+      phone: form.phone || '',
+      phoneCountry: form.phoneCountry || phoneCountry(form.phone) || 'LK',
+      password: form.password || '',
+      employeeType: form.employeeType || 'Full-time',
+      roles: [...(form.roles || [])].sort(),
+    };
+  } else if (!editing && lastEmployeeId.current !== null) {
+    lastEmployeeId.current = null;
+    initialSnapshot.current = null;
+  }
+
+  const hasChanged = useMemo(() => {
+    if (!editing) return true;
+    const init = initialSnapshot.current;
+    if (!init) return false;
+
+    if ((form.fullName || '').trim() !== (init.fullName || '').trim()) return true;
+    if ((form.username || '').trim() !== (init.username || '').trim()) return true;
+    if ((form.email || '').trim().toLowerCase() !== (init.email || '').trim().toLowerCase()) return true;
+    if ((form.phone || '').trim() !== (init.phone || '').trim()) return true;
+    if ((form.phoneCountry || 'LK') !== (init.phoneCountry || 'LK')) return true;
+    if ((form.password || '') !== (init.password || '')) return true;
+    if ((form.employeeType || 'Full-time') !== (init.employeeType || 'Full-time')) return true;
+
+    const currentRoles = [...(form.roles || [])].sort();
+    const initRoles = [...(init.roles || [])].sort();
+    if (currentRoles.length !== initRoles.length) return true;
+    for (let i = 0; i < currentRoles.length; i++) {
+      if (currentRoles[i] !== initRoles[i]) return true;
+    }
+
+    return false;
+  }, [editing, form]);
+
   const activeRoles = useMemo(() => {
     return (roles || []).filter((r) =>
       typeof r === 'object' ? (r.status || 'ACTIVE').toUpperCase() === 'ACTIVE' : true
@@ -456,7 +500,7 @@ export default function EmployeeEditorModal({
               <button
                 type="submit"
                 className="allocation-primary"
-                disabled={saving}
+                disabled={saving || (editing && !isDraft && !hasChanged)}
               >
                 {saving ? (
                   <LoaderCircle size={15} className="supplier-editor-spinner" />
