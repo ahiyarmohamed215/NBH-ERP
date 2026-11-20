@@ -685,6 +685,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         });
         addToast(`Employee "${formData.fullName || selectedEmployee.username}" approved and activated successfully`, 'success');
         setModalMode(null);
+        setSelectedEmployee(null);
         loadData();
       } catch (err) {
         addToast(err.message || 'Approval failed: ' + err.message, 'error');
@@ -833,11 +834,12 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         overflow: 'hidden',
       }}
     >
-      {(modalMode === 'add' || modalMode === 'edit') ? (
+      {(modalMode === 'add' || modalMode === 'edit' || (modalMode === 'approve' && selectedEmployee)) ? (
         <EmployeeEditorModal
           form={formData}
           setForm={setFormData}
           editing={modalMode === 'edit'}
+          approving={modalMode === 'approve'}
           selectedEmployee={selectedEmployee}
           saving={submitting}
           roles={roles}
@@ -845,237 +847,9 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             setModalMode(null);
             setSelectedEmployee(null);
           }}
-          onSubmit={handleSaveEmployee}
+          onSubmit={modalMode === 'approve' ? handleSaveModal : handleSaveEmployee}
+          onReject={modalMode === 'approve' && canEditUser && resolveApprovalStatus(selectedEmployee) !== 'REJECTED' ? () => handleRequestReject(selectedEmployee) : undefined}
         />
-      ) : (modalMode === 'approve' && selectedEmployee) ? (
-        <div className="supplier-workspace-shell purchasing-no-shadows employee-workspace-shell">
-          <div
-            className="allocation-workspace supplier-editor supplier-workspace employee-editor"
-            aria-labelledby="employee-assign-role-title"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.defaultPrevented && !submitting) {
-                event.stopPropagation();
-                setModalMode(null);
-                setSelectedEmployee(null);
-              }
-            }}
-          >
-            <header className="allocation-workspace-header">
-              <div className="allocation-workspace-title">
-                <span className="allocation-title-icon" style={{ backgroundColor: '#e0f2fe', color: '#0284c7', borderColor: '#bae6fd' }}>
-                  <ShieldCheck size={23} />
-                </span>
-                <div>
-                  <h2 className="erp-dialog-title" id="employee-assign-role-title">
-                    Assign Roles & Complete Approval: {selectedEmployee.fullName || selectedEmployee.username}
-                  </h2>
-                  <p style={{ margin: '4px 0 0', fontSize: 'var(--erp-text-small)', color: '#64748b' }}>
-                    @{selectedEmployee.username} • {staffCode(selectedEmployee)} • Assign system roles to grant module permissions upon approval
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="purchase-inspection-close allocation-header-close"
-                aria-label="Close assign role page"
-                disabled={submitting}
-                onClick={() => {
-                  setModalMode(null);
-                  setSelectedEmployee(null);
-                }}
-              >
-                <X size={18} />
-              </button>
-            </header>
-
-            <form onSubmit={handleSaveModal} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-              <div className="allocation-workspace-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 0.85fr) minmax(440px, 1.35fr)', gap: '12px', padding: '12px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
-                {/* Left Side: Registration Details Card */}
-                <div
-                  style={{
-                    backgroundColor: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '8px',
-                    padding: '14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px',
-                    overflowY: 'auto',
-                    minHeight: 0,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
-                    <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav)', color: '#0f172a' }}>
-                      Registration Details
-                    </div>
-                    <span style={{ fontSize: 'var(--erp-text-caption)', backgroundColor: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                      Awaiting Approval
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div>
-                      <label className="label" style={{ display: 'block', fontSize: 'var(--erp-text-small)', color: '#475569', fontWeight: 500, marginBottom: '6px' }}>Staff Code</label>
-                      <input
-                        type="text"
-                        className="input-glass erp-field"
-                        aria-label="Staff code"
-                        readOnly
-                        value={staffCode(selectedEmployee)}
-                        style={{ backgroundColor: '#f1f5f9', cursor: 'not-allowed', color: '#0284c7', fontWeight: 700, fontFamily: 'monospace' }}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="label" style={{ display: 'block', fontSize: 'var(--erp-text-small)', color: '#475569', fontWeight: 500, marginBottom: '6px' }}>Full Name</label>
-                      <input
-                        type="text"
-                        className="input-glass erp-field"
-                        value={formData.fullName}
-                        onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                        required
-                        placeholder="Full name"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="label" style={{ display: 'block', fontSize: 'var(--erp-text-small)', color: '#475569', fontWeight: 500, marginBottom: '6px' }}>Username</label>
-                      <input
-                        type="text"
-                        className="input-glass erp-field"
-                        disabled
-                        value={formData.username}
-                        style={{ backgroundColor: '#f1f5f9', cursor: 'not-allowed', color: '#64748b' }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                      <div>
-                        <label className="label" style={{ display: 'block', fontSize: 'var(--erp-text-small)', color: '#475569', fontWeight: 500, marginBottom: '6px' }}>Email Address</label>
-                        <input
-                          type="email"
-                          className="input-glass erp-field"
-                          value={formData.email}
-                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                          placeholder="Email"
-                        />
-                      </div>
-                      <div>
-                        <label className="label" style={{ display: 'block', fontSize: 'var(--erp-text-small)', color: '#475569', fontWeight: 500, marginBottom: '6px' }}>Phone Number</label>
-                        <InternationalPhoneInput
-                          value={formData.phone}
-                          country={formData.phoneCountry || phoneCountry(formData.phone)}
-                          onChange={(val) => setFormData((prev) => ({ ...prev, phone: val }))}
-                          onCountryChange={(val) => setFormData((prev) => ({ ...prev, phoneCountry: val }))}
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="label" style={{ display: 'block', fontSize: 'var(--erp-text-small)', color: '#475569', fontWeight: 500, marginBottom: '6px' }}>Employment Type</label>
-                      <select
-                        className="input-glass erp-field"
-                        value={formData.employeeType}
-                        onChange={(e) => setFormData({ ...formData, employeeType: e.target.value })}
-                        style={{ height: '38px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                      >
-                        <option value="Full-time">Full-time</option>
-                        <option value="Part-time">Part-time</option>
-                        <option value="Contract">Contract</option>
-                        <option value="Intern">Intern</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right Side: Role Assignment Card */}
-                <div
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '8px',
-                    padding: '14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px',
-                    minHeight: 0,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav)', color: '#0f172a' }}>
-                        Assign Roles & Permissions
-                      </div>
-                      <div style={{ fontSize: 'var(--erp-text-small)', color: '#64748b', marginTop: '2px' }}>
-                        Select roles below to grant module permissions upon approval
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        fontSize: 'var(--erp-text-caption)',
-                        fontWeight: 700,
-                        backgroundColor: '#eff6ff',
-                        color: '#0284c7',
-                        padding: '3px 10px',
-                        borderRadius: '9999px',
-                        border: '1px solid #bae6fd',
-                      }}
-                    >
-                      {(formData.roles || []).length} Assigned
-                    </span>
-                  </div>
-
-                  <RoleSearchSelector
-                    assignedRoles={formData.roles || []}
-                    allRoles={roles}
-                    onChange={(newRoles) => setFormData({ ...formData, roles: newRoles })}
-                    label=""
-                    formatRoleName={formatRoleName}
-                    placeholder="Search roles to assign..."
-                  />
-                </div>
-              </div>
-
-              {/* Footer */}
-              <footer className="allocation-workspace-actions">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  {canEditUser && resolveApprovalStatus(selectedEmployee) !== 'REJECTED' && (
-                    <button
-                      type="button"
-                      className="allocation-secondary"
-                      style={{ color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fff' }}
-                      disabled={submitting}
-                      onClick={() => handleRequestReject(selectedEmployee)}
-                    >
-                      <UserX size={15} /> Reject Registration
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button
-                    type="button"
-                    className="allocation-secondary"
-                    disabled={submitting}
-                    onClick={() => {
-                      setModalMode(null);
-                      setSelectedEmployee(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="allocation-primary"
-                    disabled={submitting}
-                  >
-                    <Check size={16} /> {submitting ? 'Approving...' : 'Complete & Approve'}
-                  </button>
-                </div>
-              </footer>
-            </form>
-          </div>
-        </div>
       ) : (
         <>
           {/* Page Header (Fixed / Sticky at Top) */}

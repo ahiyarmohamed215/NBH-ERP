@@ -70,6 +70,90 @@
   border-radius: 6px !important;
 }
 
+.employee-editor .allocation-receipt {
+  padding: 12px !important;
+  gap: 10px !important;
+  border-radius: 8px !important;
+  border: 1px solid #dbeafe !important;
+  background: #f5f9ff !important;
+}
+
+.employee-editor .allocation-receipt-heading {
+  padding-bottom: 8px !important;
+  gap: 8px !important;
+}
+
+.employee-editor .allocation-receipt-symbol {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 6px !important;
+}
+
+.employee-editor .allocation-receipt-heading h3 {
+  font-size: var(--erp-text-body, 13px) !important;
+  margin: 0 !important;
+}
+
+.employee-editor .allocation-receipt-heading p {
+  font-size: var(--erp-text-caption, 11px) !important;
+  margin: 2px 0 0 0 !important;
+}
+
+.employee-editor .allocation-receipt-section {
+  padding: 8px 0 !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.employee-editor .allocation-receipt-section h4 {
+  font-size: var(--erp-text-caption, 11px) !important;
+  margin: 0 0 4px 0 !important;
+  color: #64748b !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.03em !important;
+}
+
+.employee-editor .allocation-receipt-section strong {
+  font-size: var(--erp-text-body, 13px) !important;
+}
+
+.employee-editor .allocation-receipt-section dl {
+  margin: 6px 0 0 0 !important;
+  gap: 6px 14px !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.employee-editor .allocation-receipt-section dt {
+  font-size: var(--erp-text-caption, 11px) !important;
+  color: #64748b !important;
+  margin-bottom: 2px !important;
+}
+
+.employee-editor .allocation-receipt-section dd {
+  font-size: var(--erp-text-small, 12px) !important;
+  font-weight: 500 !important;
+  color: #1e293b !important;
+}
+
+.employee-editor .allocation-receipt-notes {
+  padding: 8px 0 0 0 !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.employee-editor .allocation-receipt-notes h4 {
+  font-size: var(--erp-text-caption, 11px) !important;
+  margin: 0 0 4px 0 !important;
+  color: #64748b !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.03em !important;
+}
+
+.employee-editor .allocation-receipt-notes p {
+  font-size: var(--erp-text-small, 12px) !important;
+  color: #334155 !important;
+  margin: 0 !important;
+}
+
 .employee-editor .allocation-workspace-actions {
   padding: 10px 14px !important;
   gap: 10px !important;

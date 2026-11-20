@@ -5,6 +5,8 @@ import {
   LoaderCircle,
   UserCheck,
   Phone,
+  Check,
+  UserX,
 } from 'lucide-react';
 import { staffCode } from '../utils/staffCode';
 import StatusBadge from './StatusBadge';
@@ -20,11 +22,13 @@ export default function EmployeeEditorModal({
   form,
   setForm,
   editing,
+  approving = false,
   selectedEmployee,
   saving,
   roles = [],
   onClose,
   onSubmit,
+  onReject,
 }) {
   const [errors, setErrors] = useState({});
   const [attemptedCreate, setAttemptedCreate] = useState(false);
@@ -67,6 +71,7 @@ export default function EmployeeEditorModal({
   }
 
   const hasChanged = useMemo(() => {
+    if (approving) return true;
     if (!editing) return true;
     const init = initialSnapshot.current;
     if (!init) return false;
@@ -122,33 +127,33 @@ export default function EmployeeEditorModal({
       }
 
       const username = String(formData.username || '').trim();
-      if ((!editing || isDraft) && !username) {
+      if ((!editing && !approving || isDraft) && !username) {
         nextErrors.username = 'Required';
-      } else if ((!editing || isDraft) && username.length < 3) {
+      } else if ((!editing && !approving || isDraft) && username.length < 3) {
         nextErrors.username = 'Username must be at least 3 characters';
-      } else if ((!editing || isDraft) && username.length > 50) {
+      } else if ((!editing && !approving || isDraft) && username.length > 50) {
         nextErrors.username = 'Username must be between 3 and 50 characters';
-      } else if ((!editing || isDraft) && !/^[a-zA-Z0-9._-]+$/.test(username)) {
+      } else if ((!editing && !approving || isDraft) && !/^[a-zA-Z0-9._-]+$/.test(username)) {
         nextErrors.username = 'Username can only contain letters, numbers, dots, hyphens, and underscores.';
       }
 
       const password = formData.password || '';
-      if ((!editing || isDraft) && !password) {
+      if ((!editing && !approving || isDraft) && !password) {
         nextErrors.password = 'Required';
       } else if (password && password.length < 6) {
         nextErrors.password = 'Password must be at least 6 characters';
       }
 
       const email = String(formData.email || '').trim();
-      if (!email) {
+      if (!email && !approving) {
         nextErrors.email = 'Required';
-      } else if (email.length > 100 || !/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(email)) {
+      } else if (email && (email.length > 100 || !/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(email))) {
         nextErrors.email = 'Enter a valid email address (e.g. user@example.com).';
       }
 
       const country = formData.phoneCountry || phoneCountry(formData.phone) || 'LK';
       const phone = String(formData.phone || '').trim();
-      if (!phone && !editing) {
+      if (!phone && !editing && !approving) {
         nextErrors.phone = 'Required';
       } else if (phone) {
         const pErr = phoneError(phone, country);
@@ -217,7 +222,7 @@ export default function EmployeeEditorModal({
     onSubmit(event, draft ? 'DRAFT' : undefined);
   };
 
-  const displayCode = editing ? staffCode(selectedEmployee) : form.employeeCode || 'Generated automatically';
+  const displayCode = (editing || approving) ? staffCode(selectedEmployee) : form.employeeCode || 'Generated automatically';
 
   return (
     <div className="supplier-workspace-shell purchasing-no-shadows employee-workspace-shell">
@@ -233,20 +238,26 @@ export default function EmployeeEditorModal({
       >
         <header className="allocation-workspace-header">
           <div className="allocation-workspace-title">
-            <span className="allocation-title-icon">
+            <span className="allocation-title-icon" style={approving ? { backgroundColor: '#e0f2fe', color: '#0284c7', borderColor: '#bae6fd' } : undefined}>
               <UserCheck size={23} />
             </span>
             <div>
               <h2 className="erp-dialog-title" id="employee-editor-title">
-                {editing ? 'Edit Employee' : 'New Employee'}
+                {approving
+                  ? `Assign Roles & Complete Approval: ${selectedEmployee?.fullName || selectedEmployee?.username}`
+                  : editing
+                  ? 'Edit Employee'
+                  : 'New Employee'}
               </h2>
-              {editing && <p>{displayCode}</p>}
+              {approving ? (
+                <p>@{selectedEmployee?.username} • {displayCode} • Assign system roles to grant module permissions upon approval</p>
+              ) : (editing && <p>{displayCode}</p>)}
             </div>
           </div>
           <button
             type="button"
             className="purchase-inspection-close allocation-header-close"
-            aria-label="Close employee editor"
+            aria-label={approving ? "Close assign role page" : "Close employee editor"}
             disabled={saving}
             onClick={onClose}
           >
@@ -317,12 +328,13 @@ export default function EmployeeEditorModal({
                   id="employee-username"
                   name="username"
                   value={form.username || ''}
-                  disabled={editing && !isDraft}
+                  disabled={(editing && !isDraft) || approving}
+                  readOnly={approving}
                   aria-invalid={Boolean(attemptedCreate && errors.username)}
                   onChange={(e) => change('username', e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g, ''))}
                   onBlur={() => blur('username')}
                   placeholder="Unique username (e.g. john.doe)"
-                  style={editing && !isDraft ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                  style={(editing && !isDraft) || approving ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
                 />
                 {attemptedCreate && errors.username && <small className="supplier-field-error" role="alert">{errors.username}</small>}
               </label>
@@ -379,31 +391,38 @@ export default function EmployeeEditorModal({
                 {attemptedCreate && errors.phone && <small className="supplier-field-error" role="alert">{errors.phone}</small>}
               </div>
 
-              <label className="supplier-editor-field" htmlFor="employee-password">
-                <span>
-                  {editing && !isDraft ? 'Update Password' : 'Password'}{' '}
-                  {attemptedCreate && errors.password === 'Required' && <span className="supplier-required">Required</span>}
-                </span>
-                <input
-                  className="erp-field"
-                  type="password"
-                  id="employee-password"
-                  name="password"
-                  value={form.password || ''}
-                  aria-invalid={Boolean(attemptedCreate && errors.password)}
-                  onChange={(e) => change('password', e.target.value)}
-                  onBlur={() => blur('password')}
-                  placeholder={
-                    editing
-                      ? 'Leave blank to keep current password'
-                      : 'Temporary password (min. 6 characters)'
-                  }
-                />
-                {attemptedCreate && errors.password && <small className="supplier-field-error" role="alert">{errors.password}</small>}
-              </label>
+              {!approving && (
+                <label className="supplier-editor-field" htmlFor="employee-password">
+                  <span>
+                    {editing && !isDraft ? 'Update Password' : 'Password'}{' '}
+                    {attemptedCreate && errors.password === 'Required' && <span className="supplier-required">Required</span>}
+                  </span>
+                  <input
+                    className="erp-field"
+                    type="password"
+                    id="employee-password"
+                    name="password"
+                    value={form.password || ''}
+                    aria-invalid={Boolean(attemptedCreate && errors.password)}
+                    onChange={(e) => change('password', e.target.value)}
+                    onBlur={() => blur('password')}
+                    placeholder={
+                      editing
+                        ? 'Leave blank to keep current password'
+                        : 'Temporary password (min. 6 characters)'
+                    }
+                  />
+                  {attemptedCreate && errors.password && <small className="supplier-field-error" role="alert">{errors.password}</small>}
+                </label>
+              )}
 
               <div className="supplier-editor-field">
-                <span>Assign Role <span className="supplier-optional" style={{ color: '#94a3b8', fontSize: 'var(--erp-text-xs, 11px)', fontWeight: 400 }}>(Optional)</span></span>
+                <span>
+                  {approving ? 'Assign Roles & Permissions' : 'Assign Role'}{' '}
+                  <span className="supplier-optional" style={{ color: '#94a3b8', fontSize: 'var(--erp-text-xs, 11px)', fontWeight: 400 }}>
+                    {approving ? '(Select roles to grant module permissions)' : '(Optional)'}
+                  </span>
+                </span>
                 <EmployeeRoleSelect
                   roles={activeRoles}
                   value={form.roles || []}
@@ -448,7 +467,11 @@ export default function EmployeeEditorModal({
                 <h4>Employee Profile</h4>
                 <strong>{form.fullName || '—'}</strong>
                 <dl>
-                  {editing && <div><dt>Status</dt><dd><StatusBadge status={isDraft ? 'DRAFT' : form.status || (form.isActive ? 'ACTIVE' : 'INACTIVE')} /></dd></div>}
+                  {approving ? (
+                    <div><dt>Status</dt><dd><StatusBadge status="PENDING" label="Awaiting Approval" /></dd></div>
+                  ) : editing ? (
+                    <div><dt>Status</dt><dd><StatusBadge status={isDraft ? 'DRAFT' : form.status || (form.isActive ? 'ACTIVE' : 'INACTIVE')} /></dd></div>
+                  ) : null}
                   <div>
                     <dt>Staff code</dt>
                     <dd>{displayCode}</dd>
@@ -488,11 +511,25 @@ export default function EmployeeEditorModal({
           </div>
 
           <footer className="allocation-workspace-actions">
-            <span>
-              {isDraft
-                ? 'Complete the details, then select Create Employee.'
-                : 'Staff code is generated automatically.'}
-            </span>
+            {approving && onReject ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="allocation-secondary"
+                  style={{ color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fff' }}
+                  disabled={saving}
+                  onClick={onReject}
+                >
+                  <UserX size={15} /> Reject Registration
+                </button>
+              </div>
+            ) : (
+              <span>
+                {isDraft
+                  ? 'Complete the details, then select Create Employee.'
+                  : 'Staff code is generated automatically.'}
+              </span>
+            )}
             <div>
               <button
                 type="button"
@@ -502,7 +539,7 @@ export default function EmployeeEditorModal({
               >
                 Cancel
               </button>
-              {(!editing || isDraft) && (
+              {(!editing || isDraft) && !approving && (
                 <button
                   type="button"
                   className="allocation-secondary"
@@ -515,14 +552,16 @@ export default function EmployeeEditorModal({
               <button
                 type="submit"
                 className="allocation-primary"
-                disabled={saving || (editing && !isDraft && !hasChanged)}
+                disabled={saving || (editing && !isDraft && !approving && !hasChanged)}
               >
                 {saving ? (
                   <LoaderCircle size={15} className="supplier-editor-spinner" />
+                ) : approving ? (
+                  <Check size={16} />
                 ) : (
                   <Save size={15} />
                 )}
-                {saving ? 'Saving...' : editing && !isDraft ? 'Save Employee' : 'Create Employee'}
+                {saving ? (approving ? 'Approving...' : 'Saving...') : approving ? 'Complete & Approve' : editing && !isDraft ? 'Save Employee' : 'Create Employee'}
               </button>
             </div>
           </footer>
