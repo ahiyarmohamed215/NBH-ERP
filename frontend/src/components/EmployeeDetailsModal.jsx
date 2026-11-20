@@ -25,12 +25,6 @@ export default function EmployeeDetailsModal({
     return rName;
   };
 
-  const getPrimaryRole = (user) => {
-    if (!user || !user.roles || user.roles.length === 0) return 'No role assigned';
-    const mainRole = user.roles.find((r) => (typeof r === 'string' ? r : r?.name) === 'ROLE_ADMIN') || user.roles[0];
-    return formatRoleName(typeof mainRole === 'string' ? mainRole : mainRole?.name);
-  };
-
   const formatJoinedDate = (dateStr) => {
     if (!dateStr) return '—';
     try {
@@ -59,7 +53,6 @@ export default function EmployeeDetailsModal({
     ['Staff code', staffCode(employee)],
     ['Full name', employee.fullName || '—'],
     ['Username', employee.username ? `@${employee.username}` : '—'],
-    ['Primary role', getPrimaryRole(employee)],
     [
       'Assigned roles',
       (employee.roles || [])

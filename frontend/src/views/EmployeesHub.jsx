@@ -147,12 +147,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     return rName;
   };
 
-  const getPrimaryRole = (user) => {
-    if (!user || !user.roles || user.roles.length === 0) return 'No role assigned';
-    const mainRole = user.roles.find((r) => r === 'ROLE_ADMIN') || user.roles[0];
-    return formatRoleName(mainRole);
-  };
-
   // Format joined date
   const formatJoinedDate = (dateStr) => {
     if (!dateStr) return '—';
@@ -256,7 +250,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     const rows = listToExport.map((emp) => [
       `"${emp.fullName || emp.username}"`,
       `"${emp.username}"`,
-      `"${getPrimaryRole(emp)}"`,
+      `"${(emp.roles || []).map(formatRoleName).join(', ') || 'No role assigned'}"`,
       `"Full-time"`,
       `"${emp.phone || ''}"`,
       `"${emp.email || ''}"`,
@@ -348,7 +342,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       metaItems: [
         { label: 'Staff Code', value: escape(staffCode(emp)) },
         { label: 'Employee ID', value: `#${emp.id}` },
-        { label: 'Primary Role', value: escape(getPrimaryRole(emp)) },
+        { label: 'Assigned Roles', value: escape((emp.roles || []).map(formatRoleName).join(', ') || 'No role assigned') },
         { label: 'Status', value: emp.isActive !== false ? 'Active' : 'Inactive' },
         { label: 'Phone', value: escape(emp.phone || '—') },
         { label: 'Email', value: escape(emp.email || '—') },
@@ -1142,7 +1136,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                     />
                   ) : (
                     filteredEmployees.map((emp) => {
-                      const primaryRole = getPrimaryRole(emp);
+                      const roleDisplay = (emp.roles || []).map(formatRoleName).join(', ') || 'No role assigned';
                       const status = employeeStatus(emp);
                       return (
                         <tr
@@ -1173,7 +1167,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           </td>
 
                           <td className="erp-table-cell" style={{ color: (emp.roles && emp.roles.length > 0) ? '#334155' : '#94a3b8', fontStyle: (emp.roles && emp.roles.length > 0) ? 'normal' : 'italic', fontWeight: (emp.roles && emp.roles.length > 0) ? 500 : 400 }}>
-                            {primaryRole}
+                            {roleDisplay}
                           </td>
 
                           <td className="erp-table-cell" style={{ color: '#475569' }}>
