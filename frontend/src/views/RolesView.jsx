@@ -30,11 +30,20 @@ import {
 } from 'lucide-react';
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
 import SearchBar from '../components/SearchBar';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import RecordDeleteDialog from '../components/RecordDeleteDialog';
 import StatusBadge from '../components/StatusBadge';
 import FilterSelect from '../components/FilterSelect';
+import { ToolbarActions } from '../components/ToolbarActions';
 import { printA4Report } from '../utils/printReport';
 import { staffCode } from '../utils/staffCode';
+
+const isAssignableStaff = staff => {
+  const status = String(staff.status || '').toUpperCase();
+  const approval = String(staff.approvalStatus || '').toUpperCase();
+  return staff.isActive !== false && (!status || status === 'ACTIVE') && (!approval || approval === 'APPROVED');
+};
+const permissionLabel = name => String(name).replace(/^ROLE_/, '').toLowerCase().split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
 export default function RolesView({ onRoleChange }) {
   const { user } = useAuth();
@@ -69,7 +78,6 @@ export default function RolesView({ onRoleChange }) {
   });
 
   // Search inside inline view & edit form
-  const [staffSearchInRole, setStaffSearchInRole] = useState('');
   const [inlineStaffSearch, setInlineStaffSearch] = useState('');
   const [isInlineStaffSearchOpen, setIsInlineStaffSearchOpen] = useState(false);
   const [permSearchQuery, setPermSearchQuery] = useState('');
@@ -78,6 +86,7 @@ export default function RolesView({ onRoleChange }) {
   const [saving, setSaving] = useState(false);
   const [deletingRole, setDeletingRole] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [staffToUnassign, setStaffToUnassign] = useState(null);
 
   const staffSearchRef = useRef(null);
 
@@ -110,13 +119,15 @@ export default function RolesView({ onRoleChange }) {
   };
 
   // Fetch all initial data
-  const fetchData = async () => {
+  const fetchData = async (options = {}) => {
+    const manual = options.manual === true;
+    const config = manual ? { force: true, skipCache: true, skipDedupe: true } : {};
     try {
       setLoading(true);
       const [rolesRes, permsRes, usersRes] = await Promise.allSettled([
-        roleApi.getAll(),
-        roleApi.getPermissions(),
-        userApi.getAll({ params: { size: 1000 } }),
+        roleApi.getAll(undefined, config),
+        roleApi.getPermissions(config),
+        userApi.getAll({ size: 1000 }, config),
       ]);
 
       let loadedRoles = [];
@@ -131,6 +142,11 @@ export default function RolesView({ onRoleChange }) {
       if (usersRes.status === 'fulfilled') {
         const rawUsers = usersRes.value?.data?.content || usersRes.value?.data?.data || usersRes.value?.data || [];
         setAllUsers(Array.isArray(rawUsers) ? rawUsers : []);
+      }
+
+      const failed = [rolesRes, permsRes, usersRes].find(result => result.status === 'rejected');
+      if (failed) {
+        addToast(failed.reason?.message || 'Failed to refresh roles, permissions or staff. Please try again.', 'error');
       }
 
       setSelectedRole((prev) => {
@@ -194,7 +210,6 @@ export default function RolesView({ onRoleChange }) {
     setSelectedRole(role);
     setIsCreatingRole(false);
     setRouteModalMode('view');
-    setStaffSearchInRole('');
     setPermSearchQuery('');
 
     const assigned = getAssignedStaffForRole(role);
@@ -234,7 +249,6 @@ export default function RolesView({ onRoleChange }) {
     setIsCreatingRole(true);
     setRouteModalMode('edit');
     setEditTab('staff');
-    setStaffSearchInRole('');
     setPermSearchQuery('');
 
     const nextCode = 'ROL-' + String(roles.length + 1).padStart(3, '0');
@@ -256,7 +270,6 @@ export default function RolesView({ onRoleChange }) {
     setRouteModalMode('view');
     setInlineStaffSearch('');
     setIsInlineStaffSearchOpen(false);
-    setStaffSearchInRole('');
     setPermSearchQuery('');
   };
 
@@ -346,6 +359,7 @@ export default function RolesView({ onRoleChange }) {
 
   // Staff assignment actions
   const handleAssignStaff = (staff) => {
+    if (!isAssignableStaff(staff)) return;
     setRoleEditForm((prev) => ({
       ...prev,
       selectedEmployeeIds: [...prev.selectedEmployeeIds, String(staff.id)],
@@ -369,7 +383,7 @@ export default function RolesView({ onRoleChange }) {
     const selectedSet = new Set(roleEditForm.selectedEmployeeIds.map(String));
     const query = inlineStaffSearch.trim().toLowerCase();
     return allUsers.filter((u) => {
-      if (selectedSet.has(String(u.id))) return false;
+      if (!isAssignableStaff(u) || selectedSet.has(String(u.id))) return false;
       if (!query) return true;
       const name = (u.fullName || '').toLowerCase();
       const username = (u.username || '').toLowerCase();
@@ -401,7 +415,7 @@ export default function RolesView({ onRoleChange }) {
       const targetStatus = saveAsDraft ? 'DRAFT' : (roleEditForm.status || 'ACTIVE');
       const payload = {
         name: roleEditForm.name.trim(),
-        roleCode: roleEditForm.roleCode?.trim() || undefined,
+        roleCode: isCreatingRole ? undefined : roleEditForm.roleCode?.trim() || undefined,
         description: roleEditForm.description?.trim() || '',
         status: targetStatus,
         permissions: roleEditForm.permissions,
@@ -555,17 +569,6 @@ export default function RolesView({ onRoleChange }) {
     return selectedRole ? getAssignedStaffForRole(selectedRole) : [];
   }, [routeModalMode, roleEditForm.selectedEmployeeIds, allUsers, selectedRole, getAssignedStaffForRole]);
 
-  const filteredCurrentlyAssignedStaff = useMemo(() => {
-    const q = staffSearchInRole.trim().toLowerCase();
-    if (!q) return currentlyAssignedStaff;
-    return currentlyAssignedStaff.filter((u) => {
-      const name = (u.fullName || '').toLowerCase();
-      const code = (u.employeeCode || staffCode(u.id) || '').toLowerCase();
-      const email = (u.email || '').toLowerCase();
-      const phone = (u.phone || '').toLowerCase();
-      return name.includes(q) || code.includes(q) || email.includes(q) || phone.includes(q);
-    });
-  }, [currentlyAssignedStaff, staffSearchInRole]);
 
   return (
     <div
@@ -582,6 +585,7 @@ export default function RolesView({ onRoleChange }) {
         gap: '14px',
       }}
     >
+      {!isCreatingRole && <>
       {/* Roles Directory Toolbar (Matching Delivery Routes page style) */}
       <div
         className="master-toolbar"
@@ -651,33 +655,7 @@ export default function RolesView({ onRoleChange }) {
             <option value="INACTIVE">Inactive</option>
           </FilterSelect>
 
-          {(statusFilter !== 'ALL' || searchQuery) && (
-            <button
-              className="erp-button"
-              type="button"
-              onClick={() => {
-                setStatusFilter('ALL');
-                setSearchQuery('');
-              }}
-              style={{
-                height: '38px',
-                padding: '0 12px',
-                border: '1px solid #e2e8f0',
-                backgroundColor: '#f1f5f9',
-                color: '#64748b',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-                boxSizing: 'border-box',
-              }}
-              title="Reset all filters to default"
-            >
-              <X size={13} /> Reset
-            </button>
-          )}
+
 
           <button
             type="button"
@@ -689,27 +667,29 @@ export default function RolesView({ onRoleChange }) {
             <Printer size={15} />
           </button>
 
-          <button
-            type="button"
-            onClick={fetchData}
-            disabled={loading}
-            style={toolbarBtnStyle}
-            title="Refresh roles"
-            aria-label="Refresh roles"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          </button>
+          <ToolbarActions
+            onRefresh={() => fetchData({ manual: true })}
+            loading={loading}
+            refreshTitle="Refresh roles"
+          />
         </div>
       </div>
 
       <div className="role-directory-cards-scroll" aria-label="Employee roles" aria-busy={loading}>
-        <div className="role-directory-cards">
+        <div className={`role-directory-cards${!loading && filteredRoles.length === 0 ? ' role-directory-cards-empty' : ''}`}>
           {loading && roles.length === 0 ? (
             <div className="role-directory-empty" role="status">Loading employee roles...</div>
           ) : filteredRoles.length === 0 ? (
-            <div className="role-directory-empty">
-              <h3>{roles.length ? 'No Roles Match Your Filters' : 'No Roles Found'}</h3>
-              <p>{roles.length ? 'Try a different search or clear the filters to see more employee roles.' : 'Click + New Employee Role to create an employee role.'}</p>
+            <div className="erp-table-frame role-directory-empty-state">
+              <table className="erp-table">
+                <tbody>
+                  <SalesTableEmptyState
+                    colSpan={1}
+                    title={roles.length ? 'No Roles Match Your Filters' : 'No Roles Found'}
+                    description={roles.length ? 'Try a different search or clear the filters to see more employee roles.' : 'Click + New Employee Role to create an employee role.'}
+                  />
+                </tbody>
+              </table>
             </div>
           ) : filteredRoles.map((role) => {
             const assignedStaff = getAssignedStaffForRole(role);
@@ -726,7 +706,6 @@ export default function RolesView({ onRoleChange }) {
                     <StatusBadge status={roleStatus(role)} title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`} onClick={canChangeStatus ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined} />
                   </div>
                 </div>
-                <p className="role-card-description">{role.description || 'No role description specified.'}</p>
                 <div className="role-card-counts">
                   <span><Users size={13} /> {assignedStaff.length} Staff</span>
                   <span><ShieldCheck size={13} /> {role.permissions?.length || 0} Permissions</span>
@@ -748,6 +727,8 @@ export default function RolesView({ onRoleChange }) {
           })}
         </div>
       </div>
+
+      </>}
 
       {/* ------------------------------------------------------------- */}
       {/* POPUP VIEW: PurchaseInspectionModal (Matching Delivery Route) */}
@@ -855,13 +836,13 @@ export default function RolesView({ onRoleChange }) {
       {/* ------------------------------------------------------------- */}
       {routeModalMode === 'edit' && (selectedRole || isCreatingRole) && (
         <div
-          className="modal-backdrop"
+          className={isCreatingRole ? "role-create-workspace-shell purchasing-no-shadows" : "modal-backdrop"}
           style={{ padding: '12px', zIndex: 1100, overflowY: 'auto' }}
         >
           <div
-            className="glass-modal customer-group-dialog role-view-dialog"
-            role="dialog"
-            aria-modal="true"
+            className={`customer-group-dialog role-view-dialog${isCreatingRole ? " role-create-workspace" : " glass-modal"}`}
+            role={isCreatingRole ? "region" : "dialog"}
+            aria-modal={isCreatingRole ? undefined : true}
             aria-label={isCreatingRole ? 'Create Employee Role' : 'Employee Role Details'}
             style={{
               width: '100%',
@@ -890,8 +871,9 @@ export default function RolesView({ onRoleChange }) {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {isCreatingRole && <span className="role-create-title-icon"><ShieldCheck size={20} /></span>}
                 <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', fontWeight: 700, color: '#0f172a' }}>
-                  {isCreatingRole ? 'Create Employee Role' : `Update Employee Role: ${roleEditForm.name || selectedRole?.name}`}
+                  {isCreatingRole ? 'New Employee Role' : `Update Employee Role: ${roleEditForm.name || selectedRole?.name}`}
                 </h3>
                 <span
                   style={{
@@ -963,97 +945,179 @@ export default function RolesView({ onRoleChange }) {
             >
               {/* Left Column: Role Details Form Fields */}
               <div
+                className="role-details-inputs"
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '14px',
+                  gap: '10px',
                   overflowY: 'auto',
+                  minHeight: 0,
                 }}
               >
-                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px' }}>
-                  <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-button)', color: '#0f172a', marginBottom: '14px' }}>
-                    Role Specification
+                <div
+                  className="grn-entry"
+                  style={{
+                    backgroundColor: '#f5f9ff',
+                    border: '1px solid #dbeafe',
+                    borderRadius: '10px',
+                    padding: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontWeight: 700,
+                      fontSize: 'var(--erp-text-subtitle, 14px)',
+                      color: '#1e3a8a',
+                      paddingBottom: '8px',
+                      borderBottom: '1px solid #dbeafe',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Shield size={16} color="#0284c7" />
+                    <span>Role Information</span>
+                  </div>
+
+                  {/* Automatically generated role code */}
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: 'var(--erp-text-caption, 11px)',
+                        fontWeight: 600,
+                        color: '#475569',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      Role Code
+                    </label>
+                    <div
+                      className="role-code-display"
+                      aria-label="Role code"
+                      style={{
+                        width: '100%',
+                        height: '36px',
+                        padding: '0 10px',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '6px',
+                        backgroundColor: '#ffffff',
+                        color: '#64748b',
+                        fontFamily: 'monospace',
+                        boxSizing: 'border-box',
+                        fontSize: 'var(--erp-text-field)',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      {isCreatingRole ? 'Auto-generated when saved' : roleEditForm.roleCode || '—'}
+                    </div>
                   </div>
 
                   {/* Role Name Input */}
-                  <div style={{ marginBottom: '14px' }}>
-                    <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
-                      Role Name *
+                  <div>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: 'var(--erp-text-caption, 11px)',
+                        fontWeight: 600,
+                        color: '#475569',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      Role Name <span style={{ color: '#e11d48' }}>*</span>
                     </label>
                     <input
-                      className="erp-field"
+                      className="erp-field input-glass"
                       type="text"
+                      aria-label="Role name"
+                      aria-required="true"
                       placeholder="e.g. WAREHOUSE_SUPERVISOR"
                       value={roleEditForm.name}
                       onChange={(e) => setRoleEditForm({ ...roleEditForm, name: e.target.value })}
                       disabled={selectedRole && selectedRole.name === 'ROLE_ADMIN'}
                       style={{
                         width: '100%',
-                        height: '34px',
-                        padding: '0 12px',
-                        border: '1px solid #e2e8f0',
+                        height: '36px',
+                        padding: '0 10px',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '6px',
                         backgroundColor: selectedRole && selectedRole.name === 'ROLE_ADMIN' ? '#f1f5f9' : '#ffffff',
+                        color: '#0f172a',
                         boxSizing: 'border-box',
+                        fontSize: 'var(--erp-text-field)',
                       }}
                     />
                   </div>
 
-                  {/* Role Code Input */}
-                  <div style={{ marginBottom: '14px' }}>
-                    <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
-                      Role Code
-                    </label>
-                    <input
-                      className="erp-field"
-                      type="text"
-                      placeholder="e.g. ROL-005 (auto-generated if empty)"
-                      value={roleEditForm.roleCode}
-                      onChange={(e) => setRoleEditForm({ ...roleEditForm, roleCode: e.target.value })}
-                      style={{
-                        width: '100%',
-                        height: '34px',
-                        padding: '0 12px',
-                        border: '1px solid #e2e8f0',
-                        backgroundColor: '#ffffff',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Status Dropdown */}
-                  <div style={{ marginBottom: '14px' }}>
-                    <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
-                      Status
-                    </label>
-                    <FilterSelect
-                      value={roleEditForm.status}
-                      onChange={(e) => setRoleEditForm({ ...roleEditForm, status: e.target.value })}
-                      style={{ width: '100%' }}
-                    >
-                      <option value="ACTIVE">Active</option>
-                      <option value="INACTIVE">Inactive</option>
-                      <option value="DRAFT">Draft</option>
-                    </FilterSelect>
-                  </div>
+                  {!isCreatingRole && (
+                    <div>
+                      <label
+                        style={{
+                          display: 'block',
+                          fontSize: 'var(--erp-text-caption, 11px)',
+                          fontWeight: 600,
+                          color: '#475569',
+                          marginBottom: '6px',
+                        }}
+                      >
+                        Status
+                      </label>
+                      <FilterSelect
+                        value={roleEditForm.status}
+                        onChange={(e) => setRoleEditForm({ ...roleEditForm, status: e.target.value })}
+                        style={{
+                          width: '100%',
+                          height: '36px',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: '6px',
+                          backgroundColor: '#ffffff',
+                          color: '#0f172a',
+                        }}
+                      >
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                        <option value="DRAFT">Draft</option>
+                      </FilterSelect>
+                    </div>
+                  )}
 
                   {/* Description Textarea */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: 'var(--erp-text-caption, 11px)',
+                        fontWeight: 600,
+                        color: '#475569',
+                        marginBottom: '6px',
+                      }}
+                    >
                       Description / Notes
                     </label>
                     <textarea
-                      className="erp-field"
+                      className="erp-field input-glass"
                       rows="4"
+                      aria-label="Role remarks"
                       placeholder="e.g. Responsible for dispatch verification, branch stock management, and gate pass approvals."
                       value={roleEditForm.description}
                       onChange={(e) => setRoleEditForm({ ...roleEditForm, description: e.target.value })}
                       style={{
                         width: '100%',
-                        padding: '8px 12px',
-                        border: '1px solid #e2e8f0',
+                        padding: '8px 10px',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '6px',
                         backgroundColor: '#ffffff',
+                        color: '#0f172a',
                         boxSizing: 'border-box',
+                        fontSize: 'var(--erp-text-field)',
                         resize: 'vertical',
+                        ...(isCreatingRole ? { height: 'calc(4lh + 18px + 3cm)', minHeight: 'calc(4lh + 18px + 3cm)' } : {}),
                       }}
                     />
                   </div>
@@ -1075,6 +1139,7 @@ export default function RolesView({ onRoleChange }) {
               >
                 {/* Sub-tabs */}
                 <div
+                  className="role-assignment-tabs"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -1141,7 +1206,7 @@ export default function RolesView({ onRoleChange }) {
                   >
                     {/* Live search autocomplete */}
                     <div ref={staffSearchRef} style={{ position: 'relative', marginBottom: '14px', flexShrink: 0 }}>
-                      <div style={{ position: 'relative' }}>
+                      <div className="role-centered-search" style={{ position: 'relative' }}>
                         <Search
                           size={16}
                           style={{ position: 'absolute', left: '12px', top: '10px', color: '#94a3b8', pointerEvents: 'none' }}
@@ -1170,6 +1235,7 @@ export default function RolesView({ onRoleChange }) {
                           <button
                             type="button"
                             onClick={() => setInlineStaffSearch('')}
+                            aria-label="Clear staff search"
                             style={{
                               position: 'absolute',
                               right: '10px',
@@ -1254,39 +1320,9 @@ export default function RolesView({ onRoleChange }) {
                       )}
                     </div>
 
-                    {/* Filter assigned staff */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexShrink: 0 }}>
-                      <div style={{ position: 'relative', width: '240px' }}>
-                        <Search
-                          size={14}
-                          style={{ position: 'absolute', left: '10px', top: '9px', color: '#94a3b8', pointerEvents: 'none' }}
-                        />
-                        <input
-                          className="erp-field"
-                          type="text"
-                          placeholder="Filter assigned staff..."
-                          value={staffSearchInRole}
-                          onChange={(e) => setStaffSearchInRole(e.target.value)}
-                          style={{
-                            width: '100%',
-                            height: '32px',
-                            padding: '0 24px 0 32px',
-                            fontSize: 'var(--erp-text-caption)',
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '6px',
-                            boxSizing: 'border-box',
-                          }}
-                        />
-                      </div>
-
-                      <span style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', fontWeight: 600 }}>
-                        Showing {filteredCurrentlyAssignedStaff.length} of {currentlyAssignedStaff.length} staff
-                      </span>
-                    </div>
-
                     {/* Table */}
                     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '6px' }}>
-                      {filteredCurrentlyAssignedStaff.length === 0 ? (
+                      {currentlyAssignedStaff.length === 0 ? (
                         <div style={{ padding: '36px 16px', textAlign: 'center', color: '#64748b' }}>
                           <Users size={32} style={{ margin: '0 auto 8px', color: '#cbd5e1' }} />
                           <p style={{ margin: '0 0 6px 0', fontWeight: 600, color: '#334155' }}>
@@ -1308,7 +1344,7 @@ export default function RolesView({ onRoleChange }) {
                             </tr>
                           </thead>
                           <tbody>
-                            {filteredCurrentlyAssignedStaff.map((staff) => (
+                            {currentlyAssignedStaff.map((staff) => (
                               <tr key={staff.id}>
                                 <td className="erp-table-cell erp-table-code">
                                   {staff.employeeCode || staffCode(staff.id)}
@@ -1329,7 +1365,7 @@ export default function RolesView({ onRoleChange }) {
                                     data-tone="danger"
                                     title="Unassign from role"
                                     aria-label={`Unassign ${staff.fullName || staff.username}`}
-                                    onClick={() => handleUnassignStaff(staff.id)}
+                                    onClick={() => setStaffToUnassign(staff)}
                                   >
                                     <Trash2 size={13} />
                                   </button>
@@ -1343,141 +1379,39 @@ export default function RolesView({ onRoleChange }) {
                   </div>
                 )}
 
-                {/* Sub-tab 2: Assign Permissions */}
                 {editTab === 'permissions' && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      flex: 1,
-                      minHeight: 0,
-                      padding: '16px',
-                      overflowY: 'auto',
-                    }}
-                  >
-                    {/* Search Permissions */}
-                    <div style={{ marginBottom: '14px', position: 'relative', flexShrink: 0 }}>
-                      <Search
-                        size={15}
-                        style={{ position: 'absolute', left: '10px', top: '9px', color: '#94a3b8', pointerEvents: 'none' }}
-                      />
-                      <input
-                        className="erp-field"
-                        type="text"
-                        placeholder="Search permissions by name, description, or module..."
-                        value={permSearchQuery}
-                        onChange={(e) => setPermSearchQuery(e.target.value)}
-                        style={{
-                          width: '100%',
-                          height: '32px',
-                          padding: '0 24px 0 32px',
-                          fontSize: 'var(--erp-text-caption)',
-                          border: '1px solid #cbd5e1',
-                          borderRadius: '6px',
-                          boxSizing: 'border-box',
-                        }}
-                      />
+                  <div className="role-permission-panel">
+                    <div className="role-permission-toolbar">
+                      <SearchBar className="role-centered-search" value={permSearchQuery} onChange={event => setPermSearchQuery(event.target.value)} onClear={() => setPermSearchQuery('')} placeholder="Search permissions or modules..." ariaLabel="Search role permissions" />
+                      <span className="role-permission-count">{roleEditForm.permissions.length} selected</span>
                     </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <p className="role-permission-help">Select the actions this role can perform. Selections are applied when you save the role.</p>
+                    <div className="role-permission-groups">
                       {Object.entries(permissionsByModule).map(([mod, perms]) => {
                         const q = permSearchQuery.trim().toLowerCase();
-                        const filteredPerms = perms.filter((p) => {
-                          if (!q) return true;
-                          const name = (typeof p === 'object' ? p.name : p).toLowerCase();
-                          const desc = (typeof p === 'object' ? p.description || '' : '').toLowerCase();
-                          return name.includes(q) || desc.includes(q) || mod.toLowerCase().includes(q);
-                        });
-
-                        if (filteredPerms.length === 0) return null;
-
-                        const allModulePermNames = filteredPerms.map((p) => (typeof p === 'object' ? p.name : p));
-                        const areAllSelected = allModulePermNames.every((pName) =>
-                          roleEditForm.permissions.includes(pName)
-                        );
-
-                        return (
-                          <div
-                            key={mod}
-                            style={{
-                              backgroundColor: '#f8fafc',
-                              border: '1px solid #e2e8f0',
-                              borderRadius: '8px',
-                              overflow: 'hidden',
-                            }}
-                          >
-                            <div
-                              style={{
-                                padding: '10px 14px',
-                                backgroundColor: '#f1f5f9',
-                                borderBottom: '1px solid #e2e8f0',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 'var(--erp-text-body)' }}>
-                                {mod} MODULE ({filteredPerms.length})
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => handleSelectAllInModule(filteredPerms)}
-                                style={{
-                                  border: 'none',
-                                  background: 'transparent',
-                                  color: '#0284c7',
-                                  fontSize: 'var(--erp-text-caption)',
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {areAllSelected ? 'Deselect All' : 'Select All'}
-                              </button>
-                            </div>
-
-                            <div style={{ padding: '10px 14px', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '8px' }}>
-                              {filteredPerms.map((perm) => {
-                                const pName = typeof perm === 'object' ? perm.name : perm;
-                                const isGranted = roleEditForm.permissions.includes(pName);
-
-                                return (
-                                  <label
-                                    key={pName}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'flex-start',
-                                      gap: '8px',
-                                      padding: '8px 10px',
-                                      backgroundColor: isGranted ? '#f0f9ff' : '#ffffff',
-                                      border: `1px solid ${isGranted ? '#bae6fd' : '#e2e8f0'}`,
-                                      borderRadius: '6px',
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={isGranted}
-                                      onChange={() => handleTogglePermission(pName)}
-                                      style={{ marginTop: '3px' }}
-                                    />
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                      <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 700, color: '#0f172a' }}>
-                                        {pName}
-                                      </div>
-                                      {typeof perm === 'object' && perm.description && (
-                                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                                          {perm.description}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </label>
-                                );
-                              })}
-                            </div>
+                        const filtered = perms.filter(p => `${typeof p === 'object' ? p.name + ' ' + (p.description || '') : p} ${mod}`.toLowerCase().includes(q));
+                        if (!filtered.length) return null;
+                        const names = filtered.map(p => typeof p === 'object' ? p.name : p);
+                        const selected = names.filter(name => roleEditForm.permissions.includes(name)).length;
+                        return <section key={mod} className="role-permission-group" aria-label={`${permissionLabel(mod)} permissions`}>
+                          <header>
+                            <div><h4>{permissionLabel(mod)}</h4><span>{selected} of {filtered.length} selected</span></div>
+                            <button type="button" className="erp-button role-permission-select-all" onClick={() => handleSelectAllInModule(filtered)} aria-label={`${selected === filtered.length ? 'Clear' : 'Select'} ${permissionLabel(mod)} permissions`}>{selected === filtered.length ? 'Clear selection' : 'Select all'}</button>
+                          </header>
+                          <div className="role-permission-options">
+                            {filtered.map(perm => {
+                              const name = typeof perm === 'object' ? perm.name : perm;
+                              const granted = roleEditForm.permissions.includes(name);
+                              return <label key={name} className="role-permission-option" data-selected={granted}>
+                                <input type="checkbox" aria-label={permissionLabel(name)} checked={granted} onChange={() => handleTogglePermission(name)} />
+                                <span><strong>{permissionLabel(name)}</strong>{typeof perm === 'object' && perm.description && <small>{perm.description}</small>}<code>{name}</code></span>
+                                {granted && <Check size={16} aria-hidden="true" />}
+                              </label>;
+                            })}
                           </div>
-                        );
+                        </section>;
                       })}
+                      {!Object.entries(permissionsByModule).some(([mod, perms]) => perms.some(p => `${typeof p === 'object' ? p.name + ' ' + (p.description || '') : p} ${mod}`.toLowerCase().includes(permSearchQuery.trim().toLowerCase()))) && <p className="role-permission-empty">No permissions match your search.</p>}
                     </div>
                   </div>
                 )}
@@ -1490,13 +1424,14 @@ export default function RolesView({ onRoleChange }) {
                 padding: '12px 22px',
                 borderTop: '1px solid #e2e8f0',
                 display: 'flex',
-                justifyContent: 'space-between',
+                justifyContent: 'flex-end',
                 alignItems: 'center',
                 backgroundColor: '#ffffff',
                 flexShrink: 0,
               }}
             >
-              <button
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
                 className="erp-button"
                 type="button"
                 onClick={() => {
@@ -1517,7 +1452,6 @@ export default function RolesView({ onRoleChange }) {
                 Cancel
               </button>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 {isCreatingRole && (
                   <button
                     className="erp-button"
@@ -1564,6 +1498,26 @@ export default function RolesView({ onRoleChange }) {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {staffToUnassign && (
+        <div className="modal-backdrop purchasing-no-shadows purchasing-status-backdrop" style={{ padding: 12, zIndex: 2000 }}>
+          <section className="glass-modal supplier-status-dialog supplier-status-deactivate" role="dialog" aria-modal="true" aria-label="Confirm remove assigned employee" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setStaffToUnassign(null); } }}>
+            <header>
+              <div className="purchasing-status-symbol"><Trash2 size={19} /></div>
+              <h3>Remove assigned employee?</h3>
+              <button type="button" aria-label="Close removal confirmation" onClick={() => setStaffToUnassign(null)}><X size={18} /></button>
+            </header>
+            <div className="purchasing-status-body">
+              <strong>{staffToUnassign.fullName || staffToUnassign.username}</strong>
+              <p className="purchasing-status-description">Remove this employee from the role’s assigned staff? The employee record will remain. Save the role to apply this change.</p>
+            </div>
+            <footer>
+              <button type="button" className="btn btn-glass erp-button" autoFocus onClick={() => setStaffToUnassign(null)}>Cancel</button>
+              <button type="button" className="supplier-status-confirm" onClick={() => { handleUnassignStaff(staffToUnassign.id); setStaffToUnassign(null); }}>Remove employee</button>
+            </footer>
+          </section>
         </div>
       )}
 

@@ -101,10 +101,8 @@
 }
 .role-directory-card {
   min-width: 0;
-  height: 2in;
-  min-height: 2in;
+  min-height: 140px;
   box-sizing: border-box;
-  overflow: auto;
   padding: 16px 18px;
   background: #fff;
   border: 1px solid #e2e8f0;
@@ -181,3 +179,272 @@
   border-radius: 8px;
   border: 1px solid #e2e8f0;
 }
+
+.role-directory-empty-state {
+  grid-column: 1 / -1;
+}
+
+.role-directory-cards-empty {
+  min-height: 100%;
+  box-sizing: border-box;
+  grid-template-rows: 1fr;
+  padding-bottom: 0;
+}
+.role-directory-empty-state {
+  display: flex;
+  min-height: 0;
+}
+.role-directory-empty-state > .erp-table {
+  width: 100%;
+  height: 100%;
+}
+
+.role-create-workspace-shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.role-create-workspace {
+  flex: 1;
+  max-width: none !important;
+  height: 100% !important;
+  min-height: 0;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+.role-create-workspace > :first-child {
+  padding: 10px 16px !important;
+  gap: 10px;
+}
+.role-create-workspace > :first-child h3 { font-size: var(--erp-text-nav,15px) !important; }
+.role-create-workspace > .customer-group-dialog-body {
+  padding: 12px !important;
+  gap: 12px !important;
+}
+.role-create-workspace > :last-child { padding: 10px 14px !important; }
+@media(max-width:700px) {
+  .role-create-workspace > .customer-group-dialog-body {
+    grid-template-columns: minmax(0,1fr) !important;
+    overflow-y: auto !important;
+  }
+  .role-create-workspace > :first-child > div { flex-wrap: wrap; }
+}
+
+/* Match the full workspace used for New GRN. */
+.erp-page:has(.role-create-workspace) > .erp-page-header,
+.erp-page:has(.role-create-workspace) > .erp-tabs { display: none !important; }
+.erp-page:has(.role-create-workspace) {
+  --erp-page-padding: 12px;
+  padding: 12px !important;
+  gap: 0 !important;
+}
+.role-create-workspace-shell { width: 100%; min-width: 0; }
+.role-create-workspace { width: 100%; border-radius: 10px !important; }
+.role-create-workspace > :first-child { padding: 12px 20px !important; flex-wrap: wrap; }
+.role-create-workspace > :first-child h3 { font-size: var(--erp-text-section) !important; }
+.role-create-title-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; flex-shrink: 0;
+  border-radius: 8px; background: #e0f2fe; color: #0284c7;
+}
+.role-create-workspace > .customer-group-dialog-body {
+  grid-template-columns: minmax(310px,.85fr) minmax(0,1.5fr) !important;
+}
+.role-create-workspace > :last-child { padding: 12px 20px !important; }
+@media(max-width:760px) {
+  .role-create-workspace > .customer-group-dialog-body {
+    grid-template-columns: minmax(0,1fr) !important;
+    overflow-y: auto !important;
+  }
+}
+
+/* Use the same compact spacing as the New Employee editor. */
+.role-create-workspace > :first-child { padding: 10px 16px !important; gap: 10px !important; }
+.role-create-workspace > :first-child h3 { font-size: var(--erp-text-nav,15px) !important; }
+.role-create-workspace > .customer-group-dialog-body { padding: 12px !important; gap: 12px !important; }
+.role-create-workspace > .customer-group-dialog-body > div:first-child { gap: 10px !important; }
+.role-create-workspace > .customer-group-dialog-body > div:first-child > div { padding: 12px !important; }
+.role-create-workspace > .customer-group-dialog-body > div:first-child > div > div { margin-bottom: 10px !important; }
+.role-create-workspace > :last-child { padding: 10px 14px !important; gap: 10px; }
+
+.role-code-display {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: var(--erp-text-body);
+  user-select: none;
+  cursor: default;
+}
+
+.role-permission-panel { display:flex; flex-direction:column; flex:1; min-height:0; padding:12px; gap:10px; overflow:hidden; }
+.role-permission-toolbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.role-permission-toolbar > :first-child { flex:1; min-width:180px; }
+.role-permission-count { color:#0369a1; background:#f0f9ff; border-radius:6px; padding:6px 10px; font-size:var(--erp-text-body); font-weight:600; white-space:nowrap; }
+.role-permission-help { margin:0; color:#64748b; font-size:var(--erp-text-caption); }
+.role-permission-groups { overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:12px; }
+.role-permission-group { border:1px solid #e2e8f0; border-radius:8px; flex-shrink:0; overflow:hidden; }
+.role-permission-group > header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; background:#f8fafc; border-bottom:1px solid #e2e8f0; }
+.role-permission-group h4 { margin:0 0 3px; font-size:var(--erp-text-body); color:#0f172a; }
+.role-permission-group header span { font-size:var(--erp-text-caption); color:#64748b; }
+.role-permission-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:8px; padding:10px; }
+.role-permission-option { display:flex; align-items:flex-start; gap:10px; padding:12px; border:1px solid #e2e8f0; border-radius:6px; cursor:pointer; min-width:0; background:#fff; }
+.role-permission-option[data-selected="true"] { border-color:#7dd3fc; background:#f0f9ff; }
+.role-permission-option:focus-within { outline:2px solid #0284c7; outline-offset:1px; }
+.role-permission-option > input { appearance:auto; width:17px; height:17px; min-height:0; padding:0; margin:2px 0 0; flex-shrink:0; accent-color:#0284c7; }
+.role-permission-option > span { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
+.role-permission-option strong { font-size:var(--erp-text-body); font-weight:600; color:#0f172a; overflow-wrap:anywhere; }
+.role-permission-option small { font-size:var(--erp-text-caption); line-height:1.5; color:#475569; }
+.role-permission-option code { font-size:11px; color:#64748b; overflow-wrap:anywhere; }
+.role-permission-option > svg { color:#0284c7; flex-shrink:0; margin-top:2px; }
+.role-permission-empty { padding:24px; color:#64748b; text-align:center; }
+
+/* New Employee Role form fields: match the New Delivery / Delivery Routes page theme and colours */
+.role-create-workspace input.erp-field:not(:disabled),
+.role-create-workspace textarea.erp-field:not(:disabled),
+.role-create-workspace .role-details-inputs input.erp-field,
+.role-create-workspace .role-details-inputs textarea.erp-field {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.role-create-workspace input.erp-field:focus,
+.role-create-workspace textarea.erp-field:focus,
+.role-create-workspace .role-details-inputs input.erp-field:focus,
+.role-create-workspace .role-details-inputs textarea.erp-field:focus {
+  border-color: #0284c7 !important;
+  outline: 2px solid #bae6fd !important;
+  outline-offset: 1px !important;
+  background: #ffffff !important;
+}
+
+.role-permission-group .role-permission-select-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px !important;
+  border: 1px solid #bae6fd;
+  border-radius: 6px;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: var(--erp-text-caption) !important;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.role-permission-group .role-permission-select-all:hover {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #075985;
+}
+.role-permission-group .role-permission-select-all:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+.role-permission-group .role-permission-select-all:active { background: #bae6fd; }
+
+.role-create-workspace .role-details-inputs {
+  min-width: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.role-create-workspace .role-details-inputs::-webkit-scrollbar,
+.role-create-workspace .role-details-inputs textarea::-webkit-scrollbar { display: none; }
+.role-create-workspace .role-details-inputs > div {
+  background: #f5f9ff !important;
+  border: 1px solid #dbeafe !important;
+  border-radius: 10px !important;
+  padding: 12px !important;
+}
+.role-create-workspace .role-details-inputs textarea {
+  scrollbar-width: none;
+}
+
+/* Align fields and search controls with the invoice/delivery workspaces. */
+.role-create-workspace .role-details-inputs input.erp-field,
+.role-create-workspace .role-code-display {
+  height: 36px !important;
+  min-height: 36px;
+  padding: 0 10px !important;
+  border-radius: 6px;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  font-family: inherit;
+  font-size: var(--erp-text-field);
+  box-sizing: border-box;
+}
+.role-create-workspace .role-code-display {
+  color: #64748b !important;
+  font-family: monospace !important;
+}
+.role-create-workspace .role-details-inputs textarea.erp-field {
+  display: block;
+  margin: 0;
+  padding: 8px 10px !important;
+  border-radius: 6px;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  font-family: inherit;
+  font-size: var(--erp-text-field);
+  line-height: 1.5;
+}
+.role-view-dialog .role-centered-search {
+  display: flex !important;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.role-view-dialog .role-centered-search:focus-within { border-color: #0284c7; }
+.role-view-dialog .role-centered-search > input {
+  flex: 1;
+  width: 0 !important;
+  min-width: 0;
+  height: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-family: inherit;
+  font-size: var(--erp-text-field);
+}
+.role-view-dialog .role-centered-search > svg,
+.role-view-dialog .role-centered-search > button {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  flex-shrink: 0;
+  align-self: center;
+  margin: 0;
+}
+.role-view-dialog .role-centered-search > svg { display: block; color: #64748b !important; }
+.role-view-dialog .role-centered-search > button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; min-height: 0;
+  padding: 0 !important; border: 0; border-radius: 4px;
+  background: transparent; color: #64748b;
+}
+.role-view-dialog .role-centered-search > button:hover { background: #f1f5f9; color: #0284c7; }
+.role-assignment-tabs { padding: 0 12px !important; gap: 8px; flex-wrap: wrap; }
+.role-assignment-tabs > button { height: 42px; padding: 0 12px !important; gap: 6px !important; }
+.role-permission-toolbar { align-items: center; }
+.role-permission-count { min-height: 38px; display: inline-flex; align-items: center; box-sizing: border-box; }
