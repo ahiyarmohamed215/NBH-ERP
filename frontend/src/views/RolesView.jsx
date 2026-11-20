@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
 import SearchBar from '../components/SearchBar';
-import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import RecordDeleteDialog from '../components/RecordDeleteDialog';
 import StatusBadge from '../components/StatusBadge';
 import FilterSelect from '../components/FilterSelect';
@@ -703,92 +702,51 @@ export default function RolesView({ onRoleChange }) {
         </div>
       </div>
 
-      <div className="erp-table-frame erp-table-scroll role-directory-table">
-        <table className="erp-table">
-          <thead>
-            <tr>
-              {['Role code', 'Role', 'Description', 'Staff', 'Permissions', 'Status', 'Actions'].map((label) => (
-                <th key={label} className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`}>
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {loading && roles.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                  Loading employee roles...
-                </td>
-              </tr>
-            ) : filteredRoles.length === 0 ? (
-              <SalesTableEmptyState
-                colSpan="7"
-                title={roles.length ? 'No Roles Match Your Filters' : 'No Roles Found'}
-                description={
-                  roles.length
-                    ? 'Try a different search or clear the filters to see more employee roles.'
-                    : 'Click + New Employee Role to create an employee role.'
-                }
-              />
-            ) : (
-              filteredRoles.map((role) => {
-                const assignedStaff = getAssignedStaffForRole(role);
-                const protectedRole = ['ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN'].includes(role.name);
-                const canChangeStatus = canEditRole && !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(role.name);
-                return (
-                  <tr
-                    key={role.id}
-                    onClick={() => handleOpenRoleView(role)}
-                    style={{
-                      borderBottom: '1px solid #f1f5f9',
-                      cursor: 'pointer',
-                      transition: 'background-color 0.1s ease',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                    title="Click row to view employee role"
-                  >
-                    <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
-                      {role.roleCode || ('ROL-' + String(role.id).padStart(3, '0'))}
-                    </td>
-                    <td className="erp-table-cell">
-                      <button
-                        type="button"
-                        className="role-directory-view"
-                        aria-label={`View permissions for ${role.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenRoleView(role);
-                        }}
-                      >
-                        {role.name}
-                      </button>
-                    </td>
-                    <td className="erp-table-cell role-directory-description">{role.description || '—'}</td>
-                    <td className="erp-table-cell">{assignedStaff.length}</td>
-                    <td className="erp-table-cell">{role.permissions?.length || 0}</td>
-                    <td className="erp-table-cell" onClick={(e) => e.stopPropagation()}>
-                      <StatusBadge
-                        status={roleStatus(role)}
-                        title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`}
-                        onClick={canChangeStatus ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined}
-                      />
-                    </td>
-                    <td className="erp-table-cell erp-table-actions" onClick={(e) => e.stopPropagation()}>
+      <div className="role-directory-cards-scroll" aria-label="Employee roles" aria-busy={loading}>
+        <div className="role-directory-cards">
+          {loading && roles.length === 0 ? (
+            <div className="role-directory-empty" role="status">Loading employee roles...</div>
+          ) : filteredRoles.length === 0 ? (
+            <div className="role-directory-empty">
+              <h3>{roles.length ? 'No Roles Match Your Filters' : 'No Roles Found'}</h3>
+              <p>{roles.length ? 'Try a different search or clear the filters to see more employee roles.' : 'Click + New Employee Role to create an employee role.'}</p>
+            </div>
+          ) : filteredRoles.map((role) => {
+            const assignedStaff = getAssignedStaffForRole(role);
+            const protectedRole = ['ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN'].includes(role.name);
+            const canChangeStatus = canEditRole && !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(role.name);
+            return (
+              <article key={role.id} className="role-directory-card" onClick={() => handleOpenRoleView(role)}>
+                <div className="role-card-header">
+                  <div className="role-card-identity">
+                    <h3><button type="button" className="role-directory-view" aria-label={`View permissions for ${role.name}`} onClick={(e) => { e.stopPropagation(); handleOpenRoleView(role); }}>{role.name}</button></h3>
+                    <span className="role-card-code">{role.roleCode || ('ROL-' + String(role.id).padStart(3, '0'))}</span>
+                  </div>
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <StatusBadge status={roleStatus(role)} title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`} onClick={canChangeStatus ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined} />
+                  </div>
+                </div>
+                <p className="role-card-description">{role.description || 'No role description specified.'}</p>
+                <div className="role-card-counts">
+                  <span><Users size={13} /> {assignedStaff.length} Staff</span>
+                  <span><ShieldCheck size={13} /> {role.permissions?.length || 0} Permissions</span>
+                </div>
+                <div className="role-card-footer">
+                  <button type="button" className="role-directory-view" aria-label={`View role ${role.name}`} onClick={(e) => { e.stopPropagation(); handleOpenRoleView(role); }}>View Role Details →</button>
+                  <div onClick={(e) => e.stopPropagation()}>
                       <div className="erp-row-actions">
-                        <button type="button" className="erp-table-icon-action" title="View role" aria-label={`View role ${role.name}`} onClick={() => handleOpenRoleView(role)}><Eye size={13} /></button>
+                        
                         {canEditRole && <button type="button" className="erp-table-icon-action" title="Edit Role & Permissions" aria-label={`Edit role ${role.name}`} onClick={() => handleOpenEditModal(role)}><Edit2 size={13} /></button>}
                         <button type="button" className="erp-table-icon-action" title="Print Role Specification (A4)" aria-label="Print Role Specification (A4)" onClick={() => handlePrintSingleRole(role)}><Printer size={13} /></button>
                         {canEditRole && !protectedRole && <button type="button" className="erp-table-icon-action" data-tone="danger" title={assignedStaff.length ? 'Reassign staff before deleting this role' : 'Delete role'} aria-label={`Delete ${role.name}`} disabled={assignedStaff.length > 0} onClick={() => handleDeleteRole(role)}><Trash2 size={13} /></button>}
                       </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </div>
 
       {/* ------------------------------------------------------------- */}

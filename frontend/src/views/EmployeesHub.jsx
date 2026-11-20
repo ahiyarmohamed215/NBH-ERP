@@ -1593,7 +1593,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                 <FilterSelect
                   value={approvalStatusFilter}
                   onChange={(e) => setApprovalStatusFilter(e.target.value)}
-                  style={{ width: '150px' }}
+                  style={{ width: '140px' }}
                   title="Filter approvals by status"
                   ariaLabel="Filter approvals by status"
                 >

@@ -119,15 +119,15 @@ test('Employee Roles page functions like delivery route page with cards, inline 
     const createBtn = host.querySelector('button[aria-label="New Employee Role"]');
     assert.ok(createBtn && createBtn.textContent.includes('New Employee Role'), 'New Employee Role button present beside search bar');
 
-    const roleRows = host.querySelectorAll('tbody tr');
-    assert.ok(roleRows.length >= 1, 'One role row rendered');
+    const roleRows = host.querySelectorAll('.role-directory-card');
+    assert.ok(roleRows.length >= 1, 'One role card rendered');
 
     const rowText = roleRows[0].textContent;
-    assert.ok(rowText.includes('ROLE_DISPATCHER'), 'Row shows role title');
-    assert.ok(rowText.includes('ROL-001'), 'Row shows role code');
-    assert.ok(rowText.includes('1'), 'Row shows 1 staff count');
+    assert.ok(rowText.includes('ROLE_DISPATCHER'), 'Card shows role title');
+    assert.ok(rowText.includes('ROL-001'), 'Card shows role code');
+    assert.ok(rowText.includes('1'), 'Card shows 1 staff count');
 
-    // 2. Click Role Row to open Workspace View Mode
+    // 2. Click Role Card to open Workspace View Mode
     await act(async () => {
       roleRows[0].click();
     });
