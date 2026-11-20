@@ -1368,18 +1368,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                 handleEmployeeStatus(emp, status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
                               } : undefined}
                             />
-                            {emp.passwordResetRequested && (
-                              <span
-                                style={{ marginLeft: '6px', display: 'inline-block', cursor: 'pointer' }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleTabChange('password-resets');
-                                }}
-                                title="Click to view Password Reset Request"
-                              >
-                                <StatusBadge status="WARNING" label="Reset Requested" title="Password Reset Requested by Employee (Click to view)" />
-                              </span>
-                            )}
                           </td>
 
                           <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>

@@ -49,9 +49,9 @@ test('Forgot Password request feature is available on Login and handled in Admin
   assert.ok(apiClientSrc.includes("forgotPassword: (data) => api.post('/auth/forgot-password', data)"), 'apiClient defines forgotPassword');
   assert.ok(apiClientSrc.includes("'/auth/forgot-password'"), 'apiClient whitelists /auth/forgot-password');
 
-  // Verify Admin UI indicates reset requested
-  assert.ok(employeesHubSrc.includes('emp.passwordResetRequested'), 'EmployeesHub renders badge when passwordResetRequested is true');
-  assert.ok(employeesHubSrc.includes('Reset Requested'), 'EmployeesHub displays Reset Requested badge');
+  // Verify Admin UI handles reset requests in dedicated view and modal
+  assert.ok(employeesHubSrc.includes('PasswordResetRequestsView'), 'EmployeesHub integrates PasswordResetRequestsView');
+  assert.ok(!employeesHubSrc.includes('label="Reset Requested"'), 'EmployeesHub omits Reset Requested badge from directory table');
   assert.ok(modalSrc.includes('Password Reset Requested by Employee'), 'EmployeeEditorModal displays reset alert');
 });
 
