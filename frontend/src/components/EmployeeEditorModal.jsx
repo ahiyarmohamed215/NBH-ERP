@@ -4,12 +4,13 @@ import {
   Save,
   LoaderCircle,
   UserCheck,
+  Phone,
 } from 'lucide-react';
 import { staffCode } from '../utils/staffCode';
 import StatusBadge from './StatusBadge';
 import EmployeeRoleSelect from './EmployeeRoleSelect';
 import FilterSelect from './FilterSelect';
-import InternationalPhoneInput from './InternationalPhoneInput';
+import { signupPhoneInput } from '../utils/authValidation';
 import { phoneCountry, phoneError, normalizePhone } from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
 import './AllocationWorkspace.css';
@@ -152,10 +153,6 @@ export default function EmployeeEditorModal({
       } else if (phone) {
         const pErr = phoneError(phone, country);
         if (pErr) nextErrors.phone = pErr;
-      }
-
-      if (!formData.roles || formData.roles.length === 0) {
-        nextErrors.roles = 'Required';
       }
     }
     return nextErrors;
@@ -352,19 +349,34 @@ export default function EmployeeEditorModal({
                 <span>
                   Contact Number {attemptedCreate && errors.phone === 'Required' && <span className="supplier-required">Required</span>}
                 </span>
-                <InternationalPhoneInput
-                  value={form.phone}
-                  country={form.phoneCountry || phoneCountry(form.phone)}
-                  error={attemptedCreate ? errors.phone : ''}
-                  onBlur={() => blur('phone')}
-                  onChange={(value) => change('phone', value)}
-                  onCountryChange={(value) => {
-                    setForm((prev) => ({ ...prev, phoneCountry: value }));
-                    if (attemptedCreate) {
-                      setErrors(validate({ ...form, phoneCountry: value }, false));
-                    }
-                  }}
-                />
+                <div className="employee-registration-phone">
+                  <span className="employee-phone-prefix" aria-hidden="true"><Phone size={15} /><span>+94</span></span>
+                  <input
+                    id="employee-phone"
+                    name="phone"
+                    type="tel"
+                    className="erp-field"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    aria-label="Contact number"
+                    aria-invalid={Boolean(attemptedCreate && errors.phone)}
+                    placeholder="771234567"
+                    pattern="[0-9]{9}"
+                    maxLength={9}
+                    value={signupPhoneInput(form.phone || '')}
+                    onBlur={() => blur('phone')}
+                    onChange={(event) => {
+                      setForm(previous => ({ ...previous, phoneCountry: 'LK' }));
+                      change('phone', signupPhoneInput(event.target.value, signupPhoneInput(form.phone || '')));
+                    }}
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      setForm(previous => ({ ...previous, phoneCountry: 'LK' }));
+                      change('phone', signupPhoneInput(event.clipboardData.getData('text')));
+                    }}
+                  />
+                </div>
+                {attemptedCreate && errors.phone && <small className="supplier-field-error" role="alert">{errors.phone}</small>}
               </div>
 
               <label className="supplier-editor-field" htmlFor="employee-password">
@@ -391,7 +403,7 @@ export default function EmployeeEditorModal({
               </label>
 
               <div className="supplier-editor-field">
-                <span>Assign Role {attemptedCreate && errors.roles === 'Required' && <span className="supplier-required">Required</span>}</span>
+                <span>Assign Role <span className="supplier-optional" style={{ color: '#94a3b8', fontSize: 'var(--erp-text-xs, 11px)', fontWeight: 400 }}>(Optional)</span></span>
                 <EmployeeRoleSelect
                   roles={activeRoles}
                   value={form.roles || []}

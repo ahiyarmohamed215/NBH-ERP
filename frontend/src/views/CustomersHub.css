@@ -12,7 +12,20 @@
 .customers-icon-button:disabled { opacity:.55; cursor:not-allowed; }
 .route-directory-loading{grid-column:1/-1;padding:48px 20px;text-align:center;border:1px solid var(--erp-border,#e2e8f0);border-radius:8px;background:#fff;color:var(--erp-muted,#64748b);font-family:var(--font-sans,inherit);font-size:var(--erp-text-body)}
 .customers-page :is(button,input):focus-visible { outline:2px solid var(--erp-accent, #0284c7); outline-offset:2px; }
-.customers-page .customers-reset { background:#f1f5f9; color:#475569; gap:4px; }
+.customers-page .customers-reset {
+  height:38px;
+  padding:0 12px;
+  border:1px solid #e2e8f0;
+  background:#f1f5f9;
+  color:#64748b;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  white-space:nowrap;
+  flex-shrink:0;
+  box-sizing:border-box;
+}
 .customer-details-modal.master-details-modal .master-details-management .btn { padding:8px 16px !important; }
 .route-group-metadata{display:grid;gap:14px;margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid #e2e8f0}
 .route-group-metadata dt{margin-bottom:4px;font-size:var(--erp-text-caption);font-weight:600;color:#64748b}

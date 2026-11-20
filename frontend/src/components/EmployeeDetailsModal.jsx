@@ -77,7 +77,7 @@ export default function EmployeeDetailsModal({
     ],
     ['Employment type', employee.employeeType || 'Full-time'],
     ['Joined date', formatJoinedDate(employee.createdAt)],
-    ...(employee.statusReason ? [['Status reason', employee.statusReason, true]] : []),
+    ['Status reason', employee.statusReason || '—'],
   ];
 
   return (

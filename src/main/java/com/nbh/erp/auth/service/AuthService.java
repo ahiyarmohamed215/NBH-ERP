@@ -464,6 +464,10 @@ public class AuthService {
         User user = userRepository.findByUsernameOrEmailWithRolesAndPermissions(input)
                 .orElseThrow(() -> new BusinessException("No registered account found matching '" + input + "'."));
 
+        if (!Boolean.TRUE.equals(user.getIsActive()) || (user.getApprovalStatus() != null && !"APPROVED".equalsIgnoreCase(user.getApprovalStatus()))) {
+            throw new BusinessException("Contact the administrator because you are not active.");
+        }
+
         user.setPasswordResetRequested(true);
         user.setPasswordResetNotes("Reset requested by user on " + java.time.LocalDateTime.now());
         userRepository.save(user);

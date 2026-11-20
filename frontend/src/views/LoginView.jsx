@@ -79,6 +79,8 @@ export default function LoginView({ onSwitchToSignup }) {
       const message = err.friendlyMessage || err.message || '';
       setForgotErrorMessage(/no registered account found/i.test(message)
         ? 'Check your registered username or email and try again. If you have forgotten both, contact your administrator.'
+        : /not active/i.test(message)
+        ? 'Contact the administrator because you are not active.'
         : message || 'Unable to submit your request. Please try again or contact your administrator.');
     } finally {
       setForgotLoading(false);

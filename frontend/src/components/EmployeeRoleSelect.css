@@ -1,9 +1,3 @@
-.employee-editor .employee-role-search .purchase-search-input input {
-  height: 38px;
-  padding: 0 36px;
-  border-radius: 6px;
-  font-weight: 400;
-}
 .purchase-product-search.employee-role-popup {
   position: fixed;
   z-index: 1400;
@@ -33,4 +27,61 @@
 .employee-role-popup .purchase-product-results > button:disabled {
   cursor: not-allowed;
   opacity: .6;
+}
+
+.employee-editor .employee-role-search .purchase-search-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+}
+.employee-editor .employee-role-search .purchase-search-input:focus-within { border-color: #0284c7; }
+.employee-editor .employee-role-search .purchase-search-input:has(input[aria-invalid="true"]) { border-color: #ef4444; }
+.employee-editor .employee-role-search .purchase-search-input > input.erp-field {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  line-height: normal;
+  font-weight: 400;
+  text-align: left;
+}
+.employee-editor .employee-role-search .purchase-search-input > svg,
+.employee-editor .employee-role-search .purchase-search-input > button {
+  position: static;
+  inset: auto;
+  transform: none;
+  flex-shrink: 0;
+  align-self: center;
+  margin: 0;
+}
+.employee-editor .employee-role-search .purchase-search-input > svg {
+  display: block;
+  pointer-events: none;
+}
+.employee-editor .employee-role-search .purchase-search-input > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }

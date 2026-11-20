@@ -28,6 +28,7 @@ public class UserDto {
     private String approvalStatus;
     private Boolean passwordResetRequested;
     private String passwordResetNotes;
+    private String resetStatus;
     private String statusReason;
     private List<String> roles;
     private List<String> permissions;
@@ -52,6 +53,18 @@ public class UserDto {
                 .map(com.nbh.erp.role.entity.Role::getName)
                 .collect(Collectors.toList());
 
+        String resetStatus = "PENDING";
+        if (!Boolean.TRUE.equals(user.getPasswordResetRequested())) {
+            String notes = user.getPasswordResetNotes() != null ? user.getPasswordResetNotes().toLowerCase() : "";
+            if (notes.contains("cancelled") || notes.contains("canceled")) {
+                resetStatus = "CANCELLED";
+            } else if (notes.contains("changed") || notes.contains("reset") || user.isMustChangePassword()) {
+                resetStatus = "CHANGED";
+            } else {
+                resetStatus = "CHANGED";
+            }
+        }
+
         return UserDto.builder()
                 .id(user.getId())
                 .username(user.getUsername())
@@ -66,6 +79,7 @@ public class UserDto {
                 .approvalStatus(user.getApprovalStatus())
                 .passwordResetRequested(user.getPasswordResetRequested())
                 .passwordResetNotes(user.getPasswordResetNotes())
+                .resetStatus(resetStatus)
                 .statusReason(user.getStatusReason())
                 .roles(roleNames)
                 .permissions(perms)

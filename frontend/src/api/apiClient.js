@@ -576,8 +576,9 @@ export const userApi = {
   completeDraft: (id, data) => api.post(`/users/${id}/complete`, data),
   getPasswordResetRequests: () => api.get('/users/password-reset-requests'),
   resetPassword: (id, password) => api.post(`/users/${id}/reset-password`, {password}),
+  cancelPasswordReset: (id) => api.post(`/users/${id}/cancel-password-reset`),
   getStaffLookup: () => api.get('/users/lookup'),
-  getAll: (params) => fetchAllPages('/users', params),
+  getAll: (params, config = {}) => fetchAllPages('/users', params, config),
   getPending: (params) => fetchAllPages('/users/pending', params),
   getPendingCount: () => api.get('/users/pending/count'),
   getById: (id) => api.get(`/users/${id}`),
@@ -594,10 +595,10 @@ export const userApi = {
 };
 
 export const roleApi = {
-  getAll: (params) => api.get('/roles', { params }),
+  getAll: (params, config = {}) => api.get('/roles', { params, ...config }),
   getById: (id) => api.get(/roles/),
   search: (query, params) => api.get('/roles/search', { params: { query, ...params } }),
-  getPermissions: () => api.get('/roles/permissions'),
+  getPermissions: (config = {}) => api.get('/roles/permissions', config),
   create: (data) => api.post('/roles', data),
   update: (id, data) => api.put(`/roles/${id}`, data),
   changeStatus: (id, status, reason) => api.patch(`/roles/${id}/status`, { status, reason }),

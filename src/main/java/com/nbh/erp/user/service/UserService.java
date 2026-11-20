@@ -91,7 +91,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public java.util.List<UserDto> getPasswordResetRequests() {
-        return userRepository.findByPasswordResetRequestedTrueAndDeletedAtIsNullOrderByUpdatedAtAsc().stream().map(UserDto::from).toList();
+        return userRepository.findPasswordResetRequestsAndHistory().stream().map(UserDto::from).toList();
     }
 
     @Transactional
@@ -105,11 +105,22 @@ public class UserService {
         com.nbh.erp.common.validation.PasswordValidator.validate(password, user.getUsername(), user.getEmail());
         if (passwordEncoder.matches(password, user.getPassword())) throw new BusinessException("Choose a different temporary password.");
         user.setPassword(passwordEncoder.encode(password)); user.setMustChangePassword(true);
-        user.setPasswordResetRequested(false); user.setPasswordResetNotes(null);
+        user.setPasswordResetRequested(false);
+        user.setPasswordResetNotes("Password changed by administrator on " + java.time.LocalDateTime.now());
         user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.saveAndFlush(user);
         passwordResetMailService.send(user, password);
         auditLogService.log("PASSWORD_RESET", "EMPLOYEES", "User", user.getUsername(), "Temporary password sent to registered email; password change required.");
+    }
+
+    @Transactional
+    public void cancelPasswordReset(Long id) {
+        User user = userRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
+        SecurityUtils.enforceCanEdit("USER", "Cancel employee password reset");
+        user.setPasswordResetRequested(false);
+        user.setPasswordResetNotes("Reset request cancelled on " + java.time.LocalDateTime.now());
+        userRepository.saveAndFlush(user);
+        auditLogService.log("PASSWORD_RESET_CANCELLED", "EMPLOYEES", "User", user.getUsername(), "Password reset request cancelled.");
     }
 
     @Transactional
@@ -137,14 +148,16 @@ public class UserService {
         }
 
         Set<Role> roles = new HashSet<>();
-        for (String roleName : request.getRoles()) {
-            Role role = roleRepository.findByName(roleName)
-                    .orElseThrow(() -> new ResourceNotFoundException("Role", "name", roleName));
-            SecurityUtils.checkRoleGrant(role);
-            if (role.getStatus() != null && "INACTIVE".equalsIgnoreCase(role.getStatus())) {
-                throw new BusinessException("Cannot assign inactive role: " + role.getName());
+        if (request.getRoles() != null) {
+            for (String roleName : request.getRoles()) {
+                Role role = roleRepository.findByName(roleName)
+                        .orElseThrow(() -> new ResourceNotFoundException("Role", "name", roleName));
+                SecurityUtils.checkRoleGrant(role);
+                if (role.getStatus() != null && "INACTIVE".equalsIgnoreCase(role.getStatus())) {
+                    throw new BusinessException("Cannot assign inactive role: " + role.getName());
+                }
+                roles.add(role);
             }
-            roles.add(role);
         }
 
         User user = User.builder()

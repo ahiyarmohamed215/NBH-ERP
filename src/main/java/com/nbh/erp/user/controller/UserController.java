@@ -82,6 +82,13 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.ok("Temporary password emailed. Employee must change it at next sign-in.", null));
     }
 
+    @PostMapping("/{id}/cancel-password-reset")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    public ResponseEntity<ApiResponse<Void>> cancelPasswordReset(@PathVariable Long id) {
+        userService.cancelPasswordReset(id);
+        return ResponseEntity.ok(ApiResponse.ok("Password reset request cancelled.", null));
+    }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
     @Operation(summary = "Update an existing user")

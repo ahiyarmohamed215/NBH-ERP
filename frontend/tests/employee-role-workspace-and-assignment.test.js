@@ -77,7 +77,7 @@ test('Employee Roles page functions like delivery route page with cards, inline 
         { name: 'INVENTORY_VIEW', module: 'INVENTORY', description: 'View inventory items' },
       ],
     });
-    apis.userApi.getAll = async () => ({ data: { content: [mockStaff1, mockStaff2] } });
+    apis.userApi.getAll = async () => ({ data: { content: [mockStaff1, mockStaff2, { ...mockStaff2, id: 103, fullName: 'Inactive Staff', isActive: false }, { ...mockStaff2, id: 104, fullName: 'Pending Staff', approvalStatus: 'PENDING' }, { ...mockStaff2, id: 105, fullName: 'Draft Staff', status: 'DRAFT' }] } });
 
     apis.roleApi.create = async (payload) => {
       createdRolePayload = payload;
@@ -119,6 +119,19 @@ test('Employee Roles page functions like delivery route page with cards, inline 
     const createBtn = host.querySelector('button[aria-label="New Employee Role"]');
     assert.ok(createBtn && createBtn.textContent.includes('New Employee Role'), 'New Employee Role button present beside search bar');
 
+    const refreshCalls = [];
+    const getRoles = apis.roleApi.getAll;
+    apis.roleApi.getAll = async (params, config) => {
+      refreshCalls.push(config);
+      return getRoles(params, config);
+    };
+    await act(async () => {
+      host.querySelector('button[aria-label="Refresh roles"]').click();
+    });
+    assert.equal(refreshCalls.length, 1, 'Refresh button reloads roles');
+    assert.deepEqual(refreshCalls[0], { force: true, skipCache: true, skipDedupe: true }, 'Manual refresh bypasses cached and in-flight responses');
+    apis.roleApi.getAll = getRoles;
+
     const roleRows = host.querySelectorAll('.role-directory-card');
     assert.ok(roleRows.length >= 1, 'One role card rendered');
 
@@ -155,6 +168,18 @@ test('Employee Roles page functions like delivery route page with cards, inline 
     const editDialog = host.querySelector('.modal-backdrop .role-view-dialog');
     assert.ok(editDialog, 'Edit modal dialog rendered in backdrop');
     assert.ok(editDialog.textContent.includes('Update Employee Role: ROLE_DISPATCHER'), 'Edit mode title rendered');
+    await act(async () => { Array.from(editDialog.querySelectorAll('button')).find(button => button.textContent.includes('Assign Permissions')).click(); });
+    const permission = editDialog.querySelector('input[aria-label="Inventory View"]');
+    assert.ok(permission, 'Permissions have readable labels and checkboxes');
+    await act(async () => { permission.click(); });
+    assert.ok(permission.checked, 'Clicking permission selects it');
+    await act(async () => { permission.click(); });
+    await act(async () => { Array.from(editDialog.querySelectorAll('button')).find(button => button.textContent.includes('Assign Staff')).click(); });
+    await act(async () => { editDialog.querySelector('input[aria-label="Search employees to assign to role"]').focus(); });
+    assert.equal(editDialog.querySelector('[data-candidate-staff-id="103"]'), null, 'Inactive staff cannot be selected');
+    assert.equal(editDialog.querySelector('[data-candidate-staff-id="104"]'), null, 'Pending staff cannot be selected');
+    assert.equal(editDialog.querySelector('[data-candidate-staff-id="105"]'), null, 'Draft staff cannot be selected');
+
     const searchToAssign = editDialog.querySelector('input[aria-label="Search employees to assign to role"]');
     assert.ok(searchToAssign, 'Live staff assignment search bar rendered in edit mode');
 
@@ -177,6 +202,13 @@ test('Employee Roles page functions like delivery route page with cards, inline 
     // Now assigned staff table should show 2 staff rows
     const editStaffRows = editDialog.querySelectorAll('table tbody tr');
     assert.equal(editStaffRows.length, 2, 'Two staff members now assigned in edit form');
+
+    await act(async () => { editDialog.querySelector('button[aria-label="Unassign Alice Smith"]').click(); });
+    const removalDialog = host.querySelector('[aria-label="Confirm remove assigned employee"]');
+    assert.ok(removalDialog, 'Removing assigned staff asks for confirmation');
+    assert.equal(editDialog.querySelectorAll('table tbody tr').length, 2, 'Staff stays assigned until confirmed');
+    await act(async () => { Array.from(removalDialog.querySelectorAll('button')).find(button => button.textContent === 'Cancel').click(); });
+    assert.equal(editDialog.querySelectorAll('table tbody tr').length, 2, 'Cancel keeps the employee assigned');
 
     // Submit update
     const updateSubmitBtn = Array.from(editDialog.querySelectorAll('button')).find((b) => b.textContent.includes('Update Employee Role'));
@@ -204,9 +236,11 @@ test('Employee Roles page functions like delivery route page with cards, inline 
       newCreateBtn.click();
     });
 
-    const createDialog = host.querySelector('.modal-backdrop .role-view-dialog');
-    assert.ok(createDialog, 'Create modal dialog rendered in backdrop');
-    assert.ok(createDialog.textContent.includes('Create Employee Role'), 'Create mode title displayed');
+    const createDialog = host.querySelector('.role-create-workspace-shell .role-create-workspace');
+    assert.ok(createDialog, 'Create role renders as inline workspace');
+    assert.equal(host.querySelector('.modal-backdrop'), null, 'Create role has no popup backdrop');
+    assert.equal(host.querySelector('.master-toolbar'), null, 'Directory toolbar is hidden while creating a role');
+    assert.ok(createDialog.textContent.includes('New Employee Role'), 'Create mode title displayed');
 
     // Set role name
     const roleNameInput = createDialog.querySelector('input[placeholder="e.g. WAREHOUSE_SUPERVISOR"]');

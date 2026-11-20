@@ -122,11 +122,11 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(pendingBtn.classList.contains('employee-approvals-review-button'), 'Pending Approvals button uses warehouse review styling');
 
     // 2. Verify Table Columns
-    // Expected: Employee Code, Name and Username, Phone Number, Email, Registered, Status, Action
+    // Expected: Employee Code, Employee Name, Phone Number, Email, Registered, Status, Action
     const ths = [...approvalSection.querySelectorAll('thead th')].map(th => th.textContent.trim());
     assert.deepEqual(
       ths,
-      ['Employee Code', 'Name and Username', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'],
+      ['Employee Code', 'Employee Name', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'],
       'Table headers match required columns'
     );
 
@@ -220,13 +220,20 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.equal(approvedRows.length, 1, 'Only 1 row rendered for APPROVED filter');
     assert.ok(approvedRows[0].textContent.includes('Carol White'), 'APPROVED row is Carol White');
 
-    // 9. Clicking "Pending Approvals" button switches filter to PENDING
+    // 9. Clicking "Pending Approvals" button switches filter to PENDING and opens Warehouse Review page
     await act(async () => {
       pendingBtn.click();
     });
     const switchedPendingRows = approvalSection.querySelectorAll('tbody tr');
     assert.equal(switchedPendingRows.length, 1, 'Clicking Pending Approvals button filters to pending');
     assert.ok(switchedPendingRows[0].textContent.includes('Alice Johnson'), 'Pending row is Alice Johnson');
+
+    assert.ok(approvalSection.classList.contains('onhold-warehouse-queue'), 'Section has onhold-warehouse-queue class');
+    assert.ok(approvalSection.querySelector('.onhold-review-header'), 'Warehouse review header is rendered');
+    assert.equal(approvalSection.querySelector('#warehouse-queue-title')?.textContent, 'Warehouse Review', 'Warehouse Review title matches');
+    const reviewBtn = switchedPendingRows[0].querySelector('.onhold-queue-review-action');
+    assert.ok(reviewBtn, 'Action button renders as Review pill button');
+    assert.equal(reviewBtn.textContent.trim(), 'Review');
 
     // 10. Verify clicking the row opens the Assign Role full page (like GRN, NOT a popup modal)
     assert.equal(host.querySelector('.modal-backdrop'), null, 'No modal backdrop initially');
@@ -269,6 +276,17 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
       cancelBtn.click();
     });
     assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Workspace closed via Cancel button');
+
+    // Close review queue via top close button
+    const freshApprovalSection = host.querySelector('.employee-request-page');
+    assert.ok(freshApprovalSection, 'Employee request page exists after closing workspace');
+    const queueCloseBtn = freshApprovalSection.querySelector('.onhold-review-close');
+    assert.ok(queueCloseBtn, 'Queue close button exists');
+    await act(async () => {
+      queueCloseBtn.click();
+    });
+    assert.equal(freshApprovalSection.querySelector('.onhold-review-header'), null, 'Queue header closed');
+    assert.equal(freshApprovalSection.classList.contains('onhold-warehouse-queue'), false, 'Warehouse queue class removed');
 
     // 12. Verify that on the Employee List tab, the approval button is removed from beside the search bar
     await act(async () => {

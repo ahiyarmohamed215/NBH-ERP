@@ -45,9 +45,11 @@ frontend/dist-ssr/
 *.p12
 *.pfx
 *.jks
-*.keystore
+*.key
+tmp/store
 *.pem
 *.key
+tmp/
 *.crt
 *.cer
 *.der
