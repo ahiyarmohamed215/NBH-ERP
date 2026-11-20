@@ -59,6 +59,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const [resetRequests, setResetRequests] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [roleFilter, setRoleFilter] = useState('ALL');
@@ -103,14 +104,18 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   };
 
   // Fetch users and roles
-  const loadData = async () => {
+  const loadData = async (isRefresh = false) => {
     try {
-      setLoading(true);
+      if (isRefresh || employees.length > 0) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       const [allRes, pendingRes, rolesRes, resetsRes] = await Promise.all([
-        hasPermission(currentUser,'USER_VIEW') ? userApi.getAll({ page: 0, size: 200, sort: 'id,desc' }) : Promise.resolve({data:[]}),
-        userApi.getPending({ page: 0, size: 50 }).catch(()=>({data:[]})),
-        roleApi.getAll({ status: 'ACTIVE' }).catch(()=>({data:[]})),
-        hasPermission(currentUser,'USER_VIEW') ? userApi.getPasswordResetRequests() : Promise.resolve({data:[]}),
+        (currentUser == null || hasPermission(currentUser, 'USER_VIEW')) ? userApi.getAll({ page: 0, size: 200, sort: 'id,desc' }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        userApi.getPending({ page: 0, size: 50 }).catch(() => ({ data: [] })),
+        roleApi.getAll({ status: 'ACTIVE' }).catch(() => ({ data: [] })),
+        (currentUser == null || hasPermission(currentUser, 'USER_VIEW')) ? userApi.getPasswordResetRequests().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
       ]);
 
       setEmployees(allRes.data?.content || allRes.data || []);
@@ -121,14 +126,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       addToast(err.message || 'Failed to load employee records', 'error');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [currentUser]);
 
-  useDataSync(loadData, ['erp:data_changed', 'erp:roles_updated', 'erp:users_updated']);
+  useDataSync(() => loadData(true), ['erp:data_changed', 'erp:roles_updated', 'erp:users_updated']);
 
   // Format role name for display (e.g., ROLE_MANAGER -> Manager)
   const formatRoleName = (rName) => {
@@ -909,7 +915,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
       </ErpTabs>
 
-      {activeTab === 'password-resets' && <PasswordResetRequestsView requests={resetRequests} loading={loading} canManage={canEditUser} onRefresh={loadData} />}
+      {activeTab === 'password-resets' && <PasswordResetRequestsView requests={resetRequests} loading={loading} refreshing={refreshing} canManage={canEditUser} onRefresh={() => loadData(true)} />}
 
       {/* Tab 1: Employee List */}
       {activeTab === 'list' && (
@@ -1008,12 +1014,13 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
               <button
                 type="button"
-                onClick={loadData}
+                onClick={() => loadData(true)}
+                disabled={loading || refreshing}
                 style={toolbarBtnStyle}
                 title="Refresh employee records"
                 aria-label="Refresh employee records"
               >
-                <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+                <RefreshCw size={15} className={loading || refreshing ? 'animate-spin' : ''} />
               </button>
             </div>
           </div>
@@ -1036,31 +1043,31 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               <table className={`erp-table${!loading && !filteredEmployees.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '140px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       EMPLOYEE CODE
                     </th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ minWidth: '180px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       EMPLOYEE NAME
                     </th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '160px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       ROLE
                     </th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ minWidth: '200px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       PHONE / EMAIL
                     </th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '130px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       JOINED
                     </th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '160px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       STATUS
                     </th>
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading erp-table-actions" style={{ width: '120px', textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       ACTIONS
                     </th>
                   </tr>
                 </thead>
-                <tbody>
-                  {loading ? (
+                <tbody style={refreshing ? { opacity: 0.65, pointerEvents: 'none', transition: 'opacity 0.15s ease' } : { transition: 'opacity 0.15s ease' }}>
+                  {loading && employees.length === 0 ? (
                     <tr>
                       <td className="erp-table-cell" colSpan="7" style={{ textAlign: 'center', color: '#64748b' }}>
                         Loading employee records...
@@ -1144,8 +1151,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               } : undefined}
                             />
                             {emp.passwordResetRequested && (
-                              <span style={{ marginLeft: '6px', display: 'inline-block' }}>
-                                <StatusBadge status="WARNING" label="Reset Requested" title="Password Reset Requested by Employee" />
+                              <span
+                                style={{ marginLeft: '6px', display: 'inline-block', cursor: 'pointer' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTabChange('password-resets');
+                                }}
+                                title="Click to view Password Reset Request"
+                              >
+                                <StatusBadge status="WARNING" label="Reset Requested" title="Password Reset Requested by Employee (Click to view)" />
                               </span>
                             )}
                           </td>
@@ -1225,10 +1239,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       {/* ------------------------------------------------------------- */}
       {activeTab === 'pending-approvals' && (
         <section className="employee-request-page" aria-label="Pending employee approvals">
-          <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search pending registrations..." ariaLabel="Search pending registrations" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={loadData} loading={loading} exportTitle="Export pending approvals to CSV" printTitle="Print pending approvals" refreshTitle="Refresh pending approvals" />
+          <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search pending registrations..." ariaLabel="Search pending registrations" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={() => loadData(true)} loading={loading || refreshing} exportTitle="Export pending approvals to CSV" printTitle="Print pending approvals" refreshTitle="Refresh pending approvals" />
           <div className="erp-table-frame erp-table-scroll">
             <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`}><thead><tr>{['Staff code','Employee','Email','Phone','Registered','Status','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
-              <tbody>{loading ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? (
+              <tbody style={refreshing ? { opacity: 0.65, pointerEvents: 'none', transition: 'opacity 0.15s ease' } : { transition: 'opacity 0.15s ease' }}>{loading && pendingApprovals.length === 0 ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? (
                 <SalesTableEmptyState
                   colSpan={7}
                   title={pendingApprovals.length ? 'No Pending Registrations Match Your Filters' : 'No Pending Registrations'}

@@ -512,6 +512,14 @@ export const ROUTE_DEFINITIONS = [
     permission: 'USER_MANAGE',
   },
   {
+    path: '/employees/password-resets',
+    view: 'employees',
+    tab: 'password-resets',
+    title: 'Password Reset Requests',
+    moduleName: 'Employees',
+    permission: 'USER_VIEW',
+  },
+  {
     path: '/employees/roles',
     view: 'employees',
     tab: 'roles',
@@ -551,6 +559,14 @@ export const ROUTE_DEFINITIONS = [
     title: 'Pending Approvals & Roles',
     moduleName: 'Employees',
     permission: 'USER_MANAGE',
+  },
+  {
+    path: '/admin/password-resets',
+    view: 'employees',
+    tab: 'password-resets',
+    title: 'Password Reset Requests',
+    moduleName: 'Employees',
+    permission: 'USER_VIEW',
   },
   {
     path: '/admin/roles',
@@ -693,6 +709,7 @@ export function buildUrl(view, tab = '', params = {}) {
       return '/reports/customers';
     case 'employees':
       if (tab === 'pending-approvals') return '/employees/pending-approvals';
+      if (tab === 'password-resets') return '/employees/password-resets';
       if (tab === 'roles') return '/employees/roles';
       return '/employees';
     case 'profile': return '/profile';
@@ -762,6 +779,8 @@ export function resolveLegacyHash(hash) {
     employees: '/employees',
     roles: '/employees/roles',
     'pending-approvals': '/employees/pending-approvals',
+    'password-resets': '/employees/password-resets',
+    'password-reset-requests': '/employees/password-resets',
     profile: '/profile',
     'recycle-bin': '/recycle-bin',
     'help-support': '/help-support',

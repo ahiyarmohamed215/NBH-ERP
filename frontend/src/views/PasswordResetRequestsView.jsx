@@ -15,7 +15,7 @@ const requestDate = notes => {
   return Number.isNaN(date.getTime()) ? 'Pending request' : date.toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'});
 };
 
-export default function PasswordResetRequestsView({requests = [], loading, canManage, onRefresh}) {
+export default function PasswordResetRequestsView({requests = [], loading, refreshing, canManage, onRefresh}) {
   const {addToast} = useToast();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
@@ -39,10 +39,10 @@ export default function PasswordResetRequestsView({requests = [], loading, canMa
   }
   const print = () => printA4Report({title: 'Password reset requests', columns: [{header:'Employee',accessor:'fullName'},{header:'Username',accessor:'username'},{header:'Email',accessor:'email'}], data:filtered});
   return <section className="employee-request-page" aria-label="Password reset requests">
-    <EmployeeDirectoryToolbar value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} placeholder="Search password reset requests..." ariaLabel="Search password reset requests" onPrint={print} onRefresh={onRefresh} loading={loading} printTitle="Print password reset requests" refreshTitle="Refresh password reset requests" />
+    <EmployeeDirectoryToolbar value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} placeholder="Search password reset requests..." ariaLabel="Search password reset requests" onPrint={print} onRefresh={onRefresh} loading={loading || refreshing} printTitle="Print password reset requests" refreshTitle="Refresh password reset requests" />
     <div className="erp-table-frame erp-table-scroll"><table className={`erp-table${!loading && !filtered.length ? ' sales-table-is-empty' : ''}`}>
       <thead><tr>{['Employee','Username','Registered email','Request','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
-      <tbody>{loading ? <tr><td colSpan={5}>Loading requests...</td></tr> : filtered.length === 0 ? (
+      <tbody style={refreshing ? { opacity: 0.65, pointerEvents: 'none', transition: 'opacity 0.15s ease' } : { transition: 'opacity 0.15s ease' }}>{loading && requests.length === 0 ? <tr><td colSpan={5}>Loading requests...</td></tr> : filtered.length === 0 ? (
         <SalesTableEmptyState
           colSpan={5}
           title={requests.length ? 'No Requests Match Your Filters' : 'No Password Reset Requests'}

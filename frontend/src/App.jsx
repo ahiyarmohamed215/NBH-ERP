@@ -185,10 +185,11 @@ function AppContent() {
         id: 'employees',
         label: 'Employees',
         icon: Contact,
-        permissions: ['USER_MANAGE', 'ROLE_MANAGE'],
+        permissions: ['USER_MANAGE', 'ROLE_MANAGE', 'USER_VIEW'],
         subItems: [
-          { id: 'list', label: 'Employee List', permission: 'USER_MANAGE' },
+          { id: 'list', label: 'Employee List', permission: 'USER_VIEW' },
           { id: 'pending-approvals', label: 'Pending Approvals & Roles', permission: 'USER_MANAGE' },
+          { id: 'password-resets', label: 'Password Resets', permission: 'USER_VIEW' },
           { id: 'roles', label: 'Roles', permission: 'ROLE_MANAGE' },
         ],
       },
@@ -342,6 +343,9 @@ function AppContent() {
     } else if (view === 'refunds' || view === 'sales-returns') {
       targetView = 'invoicing';
       effectiveSub = 'refunds';
+    } else if (view === 'password-resets' || view === 'password-reset-requests') {
+      targetView = 'employees';
+      effectiveSub = 'password-resets';
     } else if (view === 'admin' || view === 'users' || view === 'employees') {
       targetView = 'employees';
       effectiveSub = sub || effectiveSub || 'list';
