@@ -70,90 +70,6 @@
   border-radius: 6px !important;
 }
 
-.employee-editor .allocation-receipt {
-  padding: 12px !important;
-  gap: 10px !important;
-  border-radius: 8px !important;
-  border: 1px solid #dbeafe !important;
-  background: #f5f9ff !important;
-}
-
-.employee-editor .allocation-receipt-heading {
-  padding-bottom: 8px !important;
-  gap: 8px !important;
-}
-
-.employee-editor .allocation-receipt-symbol {
-  width: 32px !important;
-  height: 32px !important;
-  border-radius: 6px !important;
-}
-
-.employee-editor .allocation-receipt-heading h3 {
-  font-size: var(--erp-text-body, 13px) !important;
-  margin: 0 !important;
-}
-
-.employee-editor .allocation-receipt-heading p {
-  font-size: var(--erp-text-caption, 11px) !important;
-  margin: 2px 0 0 0 !important;
-}
-
-.employee-editor .allocation-receipt-section {
-  padding: 8px 0 !important;
-  border-top: 1px solid #e2e8f0 !important;
-}
-
-.employee-editor .allocation-receipt-section h4 {
-  font-size: var(--erp-text-caption, 11px) !important;
-  margin: 0 0 4px 0 !important;
-  color: #64748b !important;
-  text-transform: uppercase !important;
-  letter-spacing: 0.03em !important;
-}
-
-.employee-editor .allocation-receipt-section strong {
-  font-size: var(--erp-text-body, 13px) !important;
-}
-
-.employee-editor .allocation-receipt-section dl {
-  margin: 6px 0 0 0 !important;
-  gap: 6px 14px !important;
-  display: grid !important;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-}
-
-.employee-editor .allocation-receipt-section dt {
-  font-size: var(--erp-text-caption, 11px) !important;
-  color: #64748b !important;
-  margin-bottom: 2px !important;
-}
-
-.employee-editor .allocation-receipt-section dd {
-  font-size: var(--erp-text-small, 12px) !important;
-  font-weight: 500 !important;
-  color: #1e293b !important;
-}
-
-.employee-editor .allocation-receipt-notes {
-  padding: 8px 0 0 0 !important;
-  border-top: 1px solid #e2e8f0 !important;
-}
-
-.employee-editor .allocation-receipt-notes h4 {
-  font-size: var(--erp-text-caption, 11px) !important;
-  margin: 0 0 4px 0 !important;
-  color: #64748b !important;
-  text-transform: uppercase !important;
-  letter-spacing: 0.03em !important;
-}
-
-.employee-editor .allocation-receipt-notes p {
-  font-size: var(--erp-text-small, 12px) !important;
-  color: #334155 !important;
-  margin: 0 !important;
-}
-
 .employee-editor .allocation-workspace-actions {
   padding: 10px 14px !important;
   gap: 10px !important;
@@ -229,3 +145,120 @@
 .employee-reset-dialog p { font-size: var(--erp-text-body); line-height: 1.5; }
 .employee-reset-dialog form { display: grid; gap: 14px; }
 .employee-reset-dialog label { display: grid; gap: 6px; }
+
+/* Warehouse Review queue style for Approvals page */
+.employee-request-page.grn-page,
+.employee-request-page.onhold-warehouse-queue {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid var(--erp-border, #e2e8f0);
+}
+
+.erp-page.inventory-allocation-focus > .erp-page-header,
+.erp-page.inventory-allocation-focus > .erp-tabs {
+  display: none !important;
+}
+
+.employee-request-page .onhold-review-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--erp-border, #e2e8f0);
+  flex-shrink: 0;
+  background: #fff;
+}
+
+.employee-request-page .onhold-review-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.employee-request-page .onhold-review-heading h1 {
+  margin: 0;
+  font-size: var(--erp-text-dialog, 18px);
+  color: var(--erp-heading, #0f172a);
+}
+
+.employee-request-page .onhold-review-heading p {
+  margin: 4px 0 0 0;
+  font-size: var(--erp-text-caption, 12px);
+  color: var(--erp-muted, #64748b);
+}
+
+.employee-request-page .onhold-review-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: var(--erp-accent, #0284c7);
+  flex-shrink: 0;
+}
+
+.employee-request-page .onhold-review-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--erp-border, #cbd5e1);
+  border-radius: 6px;
+  color: var(--erp-muted, #64748b);
+  background: #fff;
+  cursor: pointer;
+}
+.employee-request-page .onhold-review-close:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.employee-request-page .onhold-review-body {
+  gap: 12px;
+  padding: 12px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.employee-request-page .onhold-queue-review-action {
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 12px !important;
+  border-radius: 6px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: var(--erp-accent, #0284c7);
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.employee-request-page .onhold-queue-review-action:hover:not(:disabled) {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+}
+
+.employee-registration-phone { position:relative; }
+.employee-phone-prefix {
+  position:absolute; left:12px; top:8px; bottom:8px;
+  display:flex; align-items:center; gap:8px; padding-right:10px;
+  border-right:1px solid var(--erp-field-border,#cbd5e1);
+  color:var(--erp-text,#334155); font-size:var(--erp-text-field,.85rem);
+  pointer-events:none;
+}
+.employee-editor .employee-registration-phone > input { padding-left:88px !important; }

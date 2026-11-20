@@ -816,9 +816,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
 
   return (
-    <div className={`erp-page${modalMode === 'add' || modalMode === 'edit' ? ' inventory-allocation-focus' : ''}`}
+    <div className={`erp-page${modalMode === 'add' || modalMode === 'edit' || modalMode === 'approve' ? ' inventory-allocation-focus' : ''}`}
       style={{
-        padding: (modalMode === 'add' || modalMode === 'edit') ? '12px' : '24px 32px',
+        padding: (modalMode === 'add' || modalMode === 'edit' || modalMode === 'approve' || activeTab === 'pending-approvals') ? '12px' : '24px 32px',
+        gap: (modalMode === 'add' || modalMode === 'edit' || modalMode === 'approve') ? 0 : '14px',
         flex: 1,
         height: '100%',
         maxHeight: '100%',
@@ -888,17 +889,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             </header>
 
             <form onSubmit={handleSaveModal} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-              <div className="allocation-workspace-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(330px, 0.9fr) minmax(490px, 1.35fr)', gap: '24px', padding: '20px 24px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
+              <div className="allocation-workspace-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 0.85fr) minmax(440px, 1.35fr)', gap: '12px', padding: '12px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
                 {/* Left Side: Registration Details Card */}
                 <div
                   style={{
                     backgroundColor: '#f8fafc',
                     border: '1px solid #e2e8f0',
-                    borderRadius: '10px',
-                    padding: '20px',
+                    borderRadius: '8px',
+                    padding: '14px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '16px',
+                    gap: '12px',
                     overflowY: 'auto',
                     minHeight: 0,
                   }}
@@ -992,11 +993,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   style={{
                     backgroundColor: '#ffffff',
                     border: '1px solid #e2e8f0',
-                    borderRadius: '10px',
-                    padding: '20px',
+                    borderRadius: '8px',
+                    padding: '14px',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '14px',
+                    gap: '12px',
                     minHeight: 0,
                     overflow: 'hidden',
                   }}
@@ -1456,10 +1457,18 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       {/* ------------------------------------------------------------- */}
       {activeTab === 'pending-approvals' && (
         <section
-          className={`employee-request-page${showReviewQueue ? ' grn-page onhold-editor onhold-warehouse-queue' : ''}`}
+          className={`employee-request-page grn-page onhold-editor${showReviewQueue ? ' onhold-warehouse-queue' : ''}`}
           aria-label="Employee approvals"
           aria-labelledby={showReviewQueue ? 'warehouse-queue-title' : undefined}
-          style={showReviewQueue ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : undefined}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            width: '100%',
+            height: '100%',
+            overflow: 'hidden',
+          }}
         >
           {showReviewQueue && (
             <header className="onhold-review-header">
@@ -1482,7 +1491,18 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               </button>
             </header>
           )}
-          <div className={showReviewQueue ? 'grn-form-body onhold-review-body' : undefined} style={showReviewQueue ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : undefined}>
+          <div
+            className="grn-form-body onhold-review-body"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+              padding: '12px',
+              overflow: 'hidden',
+            }}
+          >
             <EmployeeDirectoryToolbar
               value={pendingSearchQuery}
               onChange={event => setPendingSearchQuery(event.target.value)}
@@ -1529,8 +1549,20 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               printTitle="Print approvals"
               refreshTitle="Refresh approvals"
             />
-            <div className="erp-table-frame erp-table-scroll">
-              <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`}>
+            <div
+              className="erp-table-frame erp-table-scroll"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                backgroundColor: '#ffffff',
+                border: '1px solid #e2e8f0',
+                borderRadius: '8px',
+                overflow: 'auto',
+              }}
+            >
+              <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
                   <tr>
                     {['Employee Code', 'Employee Name', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'].map(label => (
