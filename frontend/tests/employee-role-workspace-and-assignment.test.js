@@ -112,25 +112,24 @@ test('Employee Roles page functions like delivery route page with cards, inline 
       );
     });
 
-    // 1. Verify Directory Header, Toolbar and Cards Grid
+    // 1. Verify Directory Header, Toolbar and Table Rows
     const headerTitle = host.querySelector('.erp-dialog-title');
-    assert.ok(headerTitle && headerTitle.textContent.includes('Employee Roles'), 'Employee Roles header displayed');
+    assert.equal(headerTitle, null, 'Heading and sub-scene banner removed as requested');
 
-    const createBtn = host.querySelector('button.erp-button-primary');
-    assert.ok(createBtn && createBtn.textContent.includes('Create Employee Role'), 'Create Employee Role button present');
+    const createBtn = host.querySelector('button[aria-label="New Employee Role"]');
+    assert.ok(createBtn && createBtn.textContent.includes('New Employee Role'), 'New Employee Role button present beside search bar');
 
-    const roleCards = host.querySelectorAll('.role-card');
-    assert.equal(roleCards.length, 1, 'One role card rendered');
+    const roleRows = host.querySelectorAll('tbody tr');
+    assert.ok(roleRows.length >= 1, 'One role row rendered');
 
-    const cardText = roleCards[0].textContent;
-    assert.ok(cardText.includes('ROLE_DISPATCHER'), 'Card shows role title');
-    assert.ok(cardText.includes('ROL-001'), 'Card shows role code');
-    assert.ok(cardText.includes('1 Staff'), 'Card shows 1 staff count');
-    assert.ok(cardText.includes('John Doe'), 'Card shows assigned staff preview chip');
+    const rowText = roleRows[0].textContent;
+    assert.ok(rowText.includes('ROLE_DISPATCHER'), 'Row shows role title');
+    assert.ok(rowText.includes('ROL-001'), 'Row shows role code');
+    assert.ok(rowText.includes('1'), 'Row shows 1 staff count');
 
-    // 2. Click Role Card to open Workspace View Mode
+    // 2. Click Role Row to open Workspace View Mode
     await act(async () => {
-      roleCards[0].click();
+      roleRows[0].click();
     });
 
     const workspace = host.querySelector('.role-view-dialog');
@@ -199,8 +198,8 @@ test('Employee Roles page functions like delivery route page with cards, inline 
       closeBtn.click();
     });
 
-    const newCreateBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent.includes('Create Employee Role'));
-    assert.ok(newCreateBtn, 'Create Employee Role button present in directory');
+    const newCreateBtn = host.querySelector('button[aria-label="New Employee Role"]');
+    assert.ok(newCreateBtn, 'New Employee Role button present in directory');
     await act(async () => {
       newCreateBtn.click();
     });

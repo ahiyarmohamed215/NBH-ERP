@@ -34,7 +34,7 @@ test('authenticated employee navigation renders every tab and retired links fall
       await act(async()=>window.dispatchEvent(new window.Event('erp:roles_updated')));
       assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Employee Roles'));
       assert.equal(button('New Employee').disabled,true,'Role access must not grant employee creation');
-      assert.equal(button('Create Employee Role').disabled,permission==='ROLE_VIEW');
+      assert.equal(button('New Employee Role').disabled,permission==='ROLE_VIEW');
     }
   } finally {
     await act(async()=>root.unmount());

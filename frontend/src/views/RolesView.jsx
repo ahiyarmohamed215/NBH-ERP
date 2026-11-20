@@ -29,7 +29,8 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
-import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
+import SearchBar from '../components/SearchBar';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import RecordDeleteDialog from '../components/RecordDeleteDialog';
 import StatusBadge from '../components/StatusBadge';
 import FilterSelect from '../components/FilterSelect';
@@ -86,6 +87,28 @@ export default function RolesView({ onRoleChange }) {
     if (r.status) return r.status.toUpperCase();
     return 'ACTIVE';
   }, []);
+
+  const toolbarBtnStyle = {
+    height: '38px',
+    width: '38px',
+    minWidth: '38px',
+    padding: 0,
+    backgroundColor: '#ffffff',
+    border: '1px solid #cbd5e1',
+    borderRadius: '6px',
+    color: '#334155',
+    fontSize: 'var(--erp-text-body)',
+    fontWeight: 600,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    boxSizing: 'border-box',
+    boxShadow: 'none',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
+    transition: 'all 0.15s ease',
+  };
 
   // Fetch all initial data
   const fetchData = async () => {
@@ -560,84 +583,211 @@ export default function RolesView({ onRoleChange }) {
         gap: '14px',
       }}
     >
-      {/* ------------------------------------------------------------- */}
-      {/* HEADER: Title, Subtitle, and Create Role Button               */}
-      {/* ------------------------------------------------------------- */}
+      {/* Roles Directory Toolbar (Matching Delivery Routes page style) */}
       <div
+        className="master-toolbar"
         style={{
+          backgroundColor: '#ffffff',
+          borderRadius: '8px',
+          border: '1px solid #e2e8f0',
+          padding: '10px 16px',
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '2px',
-          flexWrap: 'wrap',
+          justifyContent: 'space-between',
           gap: '12px',
+          width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
+          flexWrap: 'wrap',
           flexShrink: 0,
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
         }}
       >
-        <div>
-          <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: '0 0 4px 0' }}>
-            Employee Roles
-          </h2>
-          <p style={{ color: '#64748b', fontSize: 'var(--erp-text-field)', margin: 0 }}>
-            Configure company roles, manage fine-grained access permissions, and assign staff members.
-          </p>
+        {/* Left: Search Bar with New Employee Role button next to it */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: '220px' }}>
+            <SearchBar
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onClear={() => setSearchQuery('')}
+              placeholder="Search employee roles by name, code, description, or assigned staff..."
+              ariaLabel="Search employee roles"
+            />
+          </div>
+
+          <button
+            disabled={!canEditRole}
+            type="button"
+            onClick={handleOpenCreateRoleView}
+            className="btn btn-primary erp-button erp-button-primary"
+            aria-label="New Employee Role"
+            title="New Employee Role"
+            style={{
+              height: '38px',
+              padding: '0 16px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={17} /> New Employee Role
+          </button>
         </div>
 
-        <button
-          className="erp-button erp-button-primary"
-          type="button"
-          disabled={!canEditRole}
-          onClick={handleOpenCreateRoleView}
-          style={{
-            padding: '9px 18px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            cursor: 'pointer',
-            transition: 'background-color 0.15s ease',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
-        >
-          <Plus size={16} /> Create Employee Role
-        </button>
-      </div>
-
-      <EmployeeDirectoryToolbar
-        value={searchQuery} onChange={event => setSearchQuery(event.target.value)} onClear={() => setSearchQuery('')}
-        placeholder="Search employee roles by name, code, description, or assigned staff..." ariaLabel="Search employee roles"
-        controls={<>
-          <FilterSelect value={statusFilter} onChange={event => setStatusFilter(event.target.value)} aria-label="Role status filter" style={{width:140}}>
-            <option value="ALL">All Statuses</option><option value="DRAFT">Draft</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
+        {/* Right: Status Filter, Reset, Print & Refresh */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
+          <FilterSelect
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ width: '140px' }}
+            title="Filter records by status"
+            ariaLabel="Role status filter"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="DRAFT">Draft</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
           </FilterSelect>
-          {(statusFilter !== 'ALL' || searchQuery) && <button type="button" className="erp-button role-directory-reset" title="Reset all filters to default" onClick={() => {setStatusFilter('ALL'); setSearchQuery('');}}><X size={13} /> Reset</button>}
-        </>}
-        onExportCsv={handleExportRolesCSV} onPrint={handlePrintRolesReport} onRefresh={fetchData} loading={loading}
-        exportTitle="Export roles to CSV" printTitle="Print Employee Roles Directory (A4)" refreshTitle="Refresh roles"
-      />
+
+          {(statusFilter !== 'ALL' || searchQuery) && (
+            <button
+              className="erp-button"
+              type="button"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setSearchQuery('');
+              }}
+              style={{
+                height: '38px',
+                padding: '0 12px',
+                border: '1px solid #e2e8f0',
+                backgroundColor: '#f1f5f9',
+                color: '#64748b',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                boxSizing: 'border-box',
+              }}
+              title="Reset all filters to default"
+            >
+              <X size={13} /> Reset
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePrintRolesReport}
+            style={toolbarBtnStyle}
+            title="Print Employee Roles Directory (A4)"
+            aria-label="Print Employee Roles Directory (A4)"
+          >
+            <Printer size={15} />
+          </button>
+
+          <button
+            type="button"
+            onClick={fetchData}
+            disabled={loading}
+            style={toolbarBtnStyle}
+            title="Refresh roles"
+            aria-label="Refresh roles"
+          >
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </div>
+      </div>
 
       <div className="erp-table-frame erp-table-scroll role-directory-table">
         <table className="erp-table">
-          <thead><tr>{['Role code','Role','Description','Staff','Permissions','Status','Actions'].map(label => <th key={label} className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`}>{label}</th>)}</tr></thead>
-          <tbody>{loading && roles.length === 0 ? <tr><td colSpan={7}>Loading employee roles...</td></tr> : filteredRoles.length === 0 ? <tr><td colSpan={7}>No employee roles found matching current search.</td></tr> : filteredRoles.map(role => {
-            const assignedStaff = getAssignedStaffForRole(role);
-            const protectedRole = ['ROLE_SUPER_ADMIN','SUPER_ADMIN','ROLE_ADMIN'].includes(role.name);
-            const canChangeStatus = canEditRole && !['ROLE_SUPER_ADMIN','SUPER_ADMIN'].includes(role.name);
-            return <tr key={role.id}>
-              <td className="erp-table-cell erp-table-code">{role.roleCode || ('ROL-' + String(role.id).padStart(3, '0'))}</td>
-              <td className="erp-table-cell"><button type="button" className="role-directory-view" aria-label={`View permissions for ${role.name}`} onClick={() => handleOpenRoleView(role)}>{role.name}</button></td>
-              <td className="erp-table-cell role-directory-description">{role.description || '—'}</td>
-              <td className="erp-table-cell">{assignedStaff.length}</td>
-              <td className="erp-table-cell">{role.permissions?.length || 0}</td>
-              <td className="erp-table-cell"><StatusBadge status={roleStatus(role)} title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`} onClick={canChangeStatus ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined} /></td>
-              <td className="erp-table-cell erp-table-actions"><div className="erp-row-actions">
-                <button type="button" className="erp-table-icon-action" title="View role" aria-label={`View role ${role.name}`} onClick={() => handleOpenRoleView(role)}><Eye size={13} /></button>
-                {canEditRole && <button type="button" className="erp-table-icon-action" title="Edit Role & Permissions" aria-label={`Edit role ${role.name}`} onClick={() => handleOpenEditModal(role)}><Edit2 size={13} /></button>}
-                <button type="button" className="erp-table-icon-action" title="Print Role Specification (A4)" aria-label="Print Role Specification (A4)" onClick={() => handlePrintSingleRole(role)}><Printer size={13} /></button>
-                {canEditRole && !protectedRole && <button type="button" className="erp-table-icon-action" data-tone="danger" title={assignedStaff.length ? 'Reassign staff before deleting this role' : 'Delete role'} aria-label={`Delete ${role.name}`} disabled={assignedStaff.length > 0} onClick={() => handleDeleteRole(role)}><Trash2 size={13} /></button>}
-              </div></td>
-            </tr>;
-          })}</tbody>
+          <thead>
+            <tr>
+              {['Role code', 'Role', 'Description', 'Staff', 'Permissions', 'Status', 'Actions'].map((label) => (
+                <th key={label} className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`}>
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {loading && roles.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                  Loading employee roles...
+                </td>
+              </tr>
+            ) : filteredRoles.length === 0 ? (
+              <SalesTableEmptyState
+                colSpan="7"
+                title={roles.length ? 'No Roles Match Your Filters' : 'No Roles Found'}
+                description={
+                  roles.length
+                    ? 'Try a different search or clear the filters to see more employee roles.'
+                    : 'Click + New Employee Role to create an employee role.'
+                }
+              />
+            ) : (
+              filteredRoles.map((role) => {
+                const assignedStaff = getAssignedStaffForRole(role);
+                const protectedRole = ['ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN'].includes(role.name);
+                const canChangeStatus = canEditRole && !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(role.name);
+                return (
+                  <tr
+                    key={role.id}
+                    onClick={() => handleOpenRoleView(role)}
+                    style={{
+                      borderBottom: '1px solid #f1f5f9',
+                      cursor: 'pointer',
+                      transition: 'background-color 0.1s ease',
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
+                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                    title="Click row to view employee role"
+                  >
+                    <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
+                      {role.roleCode || ('ROL-' + String(role.id).padStart(3, '0'))}
+                    </td>
+                    <td className="erp-table-cell">
+                      <button
+                        type="button"
+                        className="role-directory-view"
+                        aria-label={`View permissions for ${role.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenRoleView(role);
+                        }}
+                      >
+                        {role.name}
+                      </button>
+                    </td>
+                    <td className="erp-table-cell role-directory-description">{role.description || '—'}</td>
+                    <td className="erp-table-cell">{assignedStaff.length}</td>
+                    <td className="erp-table-cell">{role.permissions?.length || 0}</td>
+                    <td className="erp-table-cell" onClick={(e) => e.stopPropagation()}>
+                      <StatusBadge
+                        status={roleStatus(role)}
+                        title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`}
+                        onClick={canChangeStatus ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined}
+                      />
+                    </td>
+                    <td className="erp-table-cell erp-table-actions" onClick={(e) => e.stopPropagation()}>
+                      <div className="erp-row-actions">
+                        <button type="button" className="erp-table-icon-action" title="View role" aria-label={`View role ${role.name}`} onClick={() => handleOpenRoleView(role)}><Eye size={13} /></button>
+                        {canEditRole && <button type="button" className="erp-table-icon-action" title="Edit Role & Permissions" aria-label={`Edit role ${role.name}`} onClick={() => handleOpenEditModal(role)}><Edit2 size={13} /></button>}
+                        <button type="button" className="erp-table-icon-action" title="Print Role Specification (A4)" aria-label="Print Role Specification (A4)" onClick={() => handlePrintSingleRole(role)}><Printer size={13} /></button>
+                        {canEditRole && !protectedRole && <button type="button" className="erp-table-icon-action" data-tone="danger" title={assignedStaff.length ? 'Reassign staff before deleting this role' : 'Delete role'} aria-label={`Delete ${role.name}`} disabled={assignedStaff.length > 0} onClick={() => handleDeleteRole(role)}><Trash2 size={13} /></button>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
         </table>
       </div>
 
