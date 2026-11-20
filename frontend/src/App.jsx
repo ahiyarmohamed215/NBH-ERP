@@ -188,7 +188,7 @@ function AppContent() {
         permissions: ['USER_MANAGE', 'ROLE_MANAGE', 'USER_VIEW'],
         subItems: [
           { id: 'list', label: 'Employee List', permission: 'USER_VIEW' },
-          { id: 'pending-approvals', label: 'Pending Approvals & Roles', permission: 'USER_MANAGE' },
+          { id: 'pending-approvals', label: 'Approvals', permission: 'USER_MANAGE' },
           { id: 'password-resets', label: 'Password Resets', permission: 'USER_VIEW' },
           { id: 'roles', label: 'Roles', permission: 'ROLE_MANAGE' },
         ],

@@ -936,7 +936,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           onClick={() => handleTabChange('pending-approvals')}
 
         >
-          <UserCheck size={16} /> Pending Approvals
+          <UserCheck size={16} /> Approvals
         </ErpTab>
 
         <ErpTab tabId="password-resets" data-active={activeTab === 'password-resets'} aria-pressed={activeTab === 'password-resets'} onClick={() => handleTabChange('password-resets')}>
@@ -1289,14 +1289,14 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
       {/* ------------------------------------------------------------- */}
       {activeTab === 'pending-approvals' && (
-        <section className="employee-request-page" aria-label="Pending employee approvals">
-          <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search pending registrations..." ariaLabel="Search pending registrations" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={() => loadData(true)} loading={loading || refreshing} exportTitle="Export pending approvals to CSV" printTitle="Print pending approvals" refreshTitle="Refresh pending approvals" />
+        <section className="employee-request-page" aria-label="Employee approvals">
+          <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search registrations awaiting approval..." ariaLabel="Search approvals" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={() => loadData(true)} loading={loading || refreshing} exportTitle="Export approvals to CSV" printTitle="Print approvals" refreshTitle="Refresh approvals" />
           <div className="erp-table-frame erp-table-scroll">
             <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`}><thead><tr>{['Staff code','Employee','Email','Phone','Registered','Status','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
               <tbody style={refreshing ? { opacity: 0.65, pointerEvents: 'none', transition: 'opacity 0.15s ease' } : { transition: 'opacity 0.15s ease' }}>{loading && pendingApprovals.length === 0 ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? (
                 <SalesTableEmptyState
                   colSpan={7}
-                  title={pendingApprovals.length ? 'No Pending Registrations Match Your Filters' : 'No Pending Registrations'}
+                  title={pendingApprovals.length ? 'No Approvals Match Your Filters' : 'No Approvals Found'}
                   description={
                     pendingApprovals.length
                       ? 'Try a different search to see more registrations.'
