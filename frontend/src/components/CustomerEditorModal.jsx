@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Save, LoaderCircle, Users } from 'lucide-react';
 import StatusBadge from './StatusBadge';
+import InternationalPhoneInput from './InternationalPhoneInput';
+import { phoneCountry, phoneError } from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
 import './AllocationWorkspace.css';
 
@@ -30,12 +32,22 @@ export default function CustomerEditorModal({
       if (!formData.name || formData.name.trim().length < 2) {
         nextErrors.name = 'Customer name must be at least 2 characters';
       }
-      if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-        nextErrors.email = 'Invalid email address format';
+      if (formData.email && (formData.email.trim().length > 100 || !/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(formData.email.trim()))) {
+        nextErrors.email = 'Enter a valid email address (e.g. info@example.com).';
+      }
+      const pCountry = formData.phoneCountry || phoneCountry(formData.phone) || 'LK';
+      if (formData.phone && formData.phone.trim()) {
+        const pErr = phoneError(formData.phone, pCountry);
+        if (pErr) nextErrors.phone = pErr;
       }
     } else {
-      if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-        nextErrors.email = 'Invalid email address format';
+      if (formData.email && (formData.email.trim().length > 100 || !/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(formData.email.trim()))) {
+        nextErrors.email = 'Enter a valid email address (e.g. info@example.com).';
+      }
+      const pCountry = formData.phoneCountry || phoneCountry(formData.phone) || 'LK';
+      if (formData.phone && formData.phone.trim()) {
+        const pErr = phoneError(formData.phone, pCountry);
+        if (pErr) nextErrors.phone = pErr;
       }
     }
     return nextErrors;
@@ -157,19 +169,23 @@ export default function CustomerEditorModal({
                 />
               </label>
 
-              <label className="supplier-editor-field" htmlFor="customer-phone">
+              <div className="supplier-editor-field">
                 <span>Contact Number</span>
-                <input
-                  className="erp-field"
-                  type="tel"
-                  id="customer-phone"
-                  name="phone"
-                  aria-label="Contact number"
-                  value={form.phone || ''}
-                  onChange={(e) => change('phone', e.target.value)}
-                  placeholder="+94 77 123 4567"
+                <InternationalPhoneInput
+                  value={form.phone}
+                  country={form.phoneCountry || phoneCountry(form.phone)}
+                  error={errors.phone}
+                  onBlur={() => blur('phone')}
+                  onChange={(value) => change('phone', value)}
+                  onCountryChange={(value) => {
+                    setForm((prev) => ({ ...prev, phoneCountry: value }));
+                    setErrors((prev) => ({
+                      ...prev,
+                      phone: phoneError(form.phone, value),
+                    }));
+                  }}
                 />
-              </label>
+              </div>
 
               <label className="supplier-editor-field" htmlFor="customer-email">
                 <span>Email Address</span>

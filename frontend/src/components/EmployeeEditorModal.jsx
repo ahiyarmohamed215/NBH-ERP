@@ -9,6 +9,8 @@ import { staffCode } from '../utils/staffCode';
 import StatusBadge from './StatusBadge';
 import EmployeeRoleSelect from './EmployeeRoleSelect';
 import FilterSelect from './FilterSelect';
+import InternationalPhoneInput from './InternationalPhoneInput';
+import { phoneCountry, phoneError, normalizePhone } from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
 import './AllocationWorkspace.css';
 
@@ -60,22 +62,51 @@ export default function EmployeeEditorModal({
   const validate = (formData, forDraft = false) => {
     const nextErrors = {};
     if (!forDraft) {
-      if (!formData.fullName?.trim()) nextErrors.fullName = 'Required';
-      else if (formData.fullName.trim().length < 2) {
+      const fullName = String(formData.fullName || '').trim();
+      if (!fullName) {
+        nextErrors.fullName = 'Required';
+      } else if (fullName.length < 2) {
         nextErrors.fullName = 'Full name must be at least 2 characters';
+      } else if (fullName.length > 100) {
+        nextErrors.fullName = 'Full name must be between 2 and 100 characters';
+      } else if (!/^(?=.*\p{L})[\p{L}\p{M} .'-]+$/u.test(fullName)) {
+        nextErrors.fullName = 'Full name can only contain letters, spaces, hyphens, apostrophes, and dots.';
       }
-      if ((!editing || isDraft) && !formData.username?.trim()) nextErrors.username = 'Required';
-      else if ((!editing || isDraft) && formData.username.trim().length < 3) {
+
+      const username = String(formData.username || '').trim();
+      if ((!editing || isDraft) && !username) {
+        nextErrors.username = 'Required';
+      } else if ((!editing || isDraft) && username.length < 3) {
         nextErrors.username = 'Username must be at least 3 characters';
+      } else if ((!editing || isDraft) && username.length > 50) {
+        nextErrors.username = 'Username must be between 3 and 50 characters';
+      } else if ((!editing || isDraft) && !/^[a-zA-Z0-9._-]+$/.test(username)) {
+        nextErrors.username = 'Username can only contain letters, numbers, dots, hyphens, and underscores.';
       }
-      if ((!editing || isDraft) && !formData.password) nextErrors.password = 'Required';
-      else if ((!editing || isDraft) && formData.password.length < 6) {
+
+      const password = formData.password || '';
+      if ((!editing || isDraft) && !password) {
+        nextErrors.password = 'Required';
+      } else if (password && password.length < 6) {
         nextErrors.password = 'Password must be at least 6 characters';
       }
-      if (!formData.email?.trim()) nextErrors.email = 'Required';
-      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-        nextErrors.email = 'Invalid email address format';
+
+      const email = String(formData.email || '').trim();
+      if (!email) {
+        nextErrors.email = 'Required';
+      } else if (email.length > 100 || !/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(email)) {
+        nextErrors.email = 'Enter a valid email address (e.g. user@example.com).';
       }
+
+      const country = formData.phoneCountry || phoneCountry(formData.phone) || 'LK';
+      const phone = String(formData.phone || '').trim();
+      if (!phone && !editing) {
+        nextErrors.phone = 'Required';
+      } else if (phone) {
+        const pErr = phoneError(phone, country);
+        if (pErr) nextErrors.phone = pErr;
+      }
+
       if (!formData.roles || formData.roles.length === 0) {
         nextErrors.roles = 'Required';
       }
@@ -84,11 +115,20 @@ export default function EmployeeEditorModal({
   };
 
   const change = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
-    if (attemptedCreate) setErrors((prevErr) => ({ ...prevErr, [field]: validate({ ...form, [field]: value }, false)[field] || '' }));
+    setForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (attemptedCreate) {
+        setErrors(validate(next, false));
+      }
+      return next;
+    });
   };
 
-  const blur = () => {};
+  const blur = (field) => {
+    if (attemptedCreate) {
+      setErrors(validate(form, false));
+    }
+  };
 
   const toggleRole = (roleName) => {
     const isSuperAdminRole = roleName === 'ROLE_SUPER_ADMIN' || roleName === 'SUPER_ADMIN';
@@ -99,16 +139,13 @@ export default function EmployeeEditorModal({
     const exists = current.includes(roleName);
     const nextRoles = exists ? current.filter((r) => r !== roleName) : [...current, roleName];
     setForm((prev) => ({ ...prev, roles: nextRoles }));
-    if (attemptedCreate) setErrors((prevErr) => ({ ...prevErr, roles: validate({ ...form, roles: nextRoles }, false).roles || '' }));
+    if (attemptedCreate) setErrors(validate({ ...form, roles: nextRoles }, false));
   };
 
   const clearAllRoles = () => {
-    if (isSuperAdmin) {
-      setForm((prev) => ({ ...prev, roles: ['ROLE_SUPER_ADMIN'] }));
-    } else {
-      setForm((prev) => ({ ...prev, roles: [] }));
-    }
-    if (attemptedCreate) setErrors((prevErr) => ({ ...prevErr, roles: 'Required' }));
+    const nextRoles = isSuperAdmin ? ['ROLE_SUPER_ADMIN'] : [];
+    setForm((prev) => ({ ...prev, roles: nextRoles }));
+    if (attemptedCreate) setErrors(validate({ ...form, roles: nextRoles }, false));
   };
 
   const hasInput = ['fullName', 'username', 'email', 'phone', 'password'].some((field) =>
@@ -124,7 +161,13 @@ export default function EmployeeEditorModal({
     setErrors(next);
     if (draft && !hasInput) return;
     if (Object.keys(next).length) {
-      formRef.current?.elements.namedItem(Object.keys(next)[0])?.focus();
+      const firstField = Object.keys(next)[0];
+      const element = formRef.current?.elements.namedItem(firstField);
+      if (element && typeof element.focus === 'function') {
+        element.focus();
+      } else {
+        formRef.current?.querySelector(`[name="${firstField}"]`)?.focus();
+      }
       return;
     }
     onSubmit(event, draft ? 'DRAFT' : undefined);
@@ -213,12 +256,12 @@ export default function EmployeeEditorModal({
                   id="employee-fullName"
                   name="fullName"
                   value={form.fullName || ''}
-                  aria-invalid={Boolean(errors.fullName)}
+                  aria-invalid={Boolean(attemptedCreate && errors.fullName)}
                   onChange={(e) => change('fullName', e.target.value)}
                   onBlur={() => blur('fullName')}
                   placeholder="Employee full name"
                 />
-                {errors.fullName && errors.fullName !== 'Required' && <small className="supplier-field-error">{errors.fullName}</small>}
+                {attemptedCreate && errors.fullName && <small className="supplier-field-error" role="alert">{errors.fullName}</small>}
               </label>
 
               <label className="supplier-editor-field" htmlFor="employee-username">
@@ -231,13 +274,13 @@ export default function EmployeeEditorModal({
                   name="username"
                   value={form.username || ''}
                   disabled={editing && !isDraft}
-                  aria-invalid={Boolean(errors.username)}
+                  aria-invalid={Boolean(attemptedCreate && errors.username)}
                   onChange={(e) => change('username', e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g, ''))}
                   onBlur={() => blur('username')}
                   placeholder="Unique username (e.g. john.doe)"
                   style={editing && !isDraft ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
                 />
-                {errors.username && errors.username !== 'Required' && <small className="supplier-field-error">{errors.username}</small>}
+                {attemptedCreate && errors.username && <small className="supplier-field-error" role="alert">{errors.username}</small>}
               </label>
 
               <label className="supplier-editor-field" htmlFor="employee-email">
@@ -250,26 +293,32 @@ export default function EmployeeEditorModal({
                   id="employee-email"
                   name="email"
                   value={form.email || ''}
-                  aria-invalid={Boolean(errors.email)}
+                  aria-invalid={Boolean(attemptedCreate && errors.email)}
                   onChange={(e) => change('email', e.target.value)}
                   onBlur={() => blur('email')}
                   placeholder="name@example.com"
                 />
-                {errors.email && errors.email !== 'Required' && <small className="supplier-field-error">{errors.email}</small>}
+                {attemptedCreate && errors.email && <small className="supplier-field-error" role="alert">{errors.email}</small>}
               </label>
 
-              <label className="supplier-editor-field" htmlFor="employee-phone">
-                <span>Contact Number</span>
-                <input
-                  className="erp-field"
-                  type="tel"
-                  id="employee-phone"
-                  name="phone"
-                  value={form.phone || ''}
-                  onChange={(e) => change('phone', e.target.value)}
-                  placeholder="+94 77 123 4567"
+              <div className="supplier-editor-field">
+                <span>
+                  Contact Number {attemptedCreate && errors.phone === 'Required' && <span className="supplier-required">Required</span>}
+                </span>
+                <InternationalPhoneInput
+                  value={form.phone}
+                  country={form.phoneCountry || phoneCountry(form.phone)}
+                  error={attemptedCreate ? errors.phone : ''}
+                  onBlur={() => blur('phone')}
+                  onChange={(value) => change('phone', value)}
+                  onCountryChange={(value) => {
+                    setForm((prev) => ({ ...prev, phoneCountry: value }));
+                    if (attemptedCreate) {
+                      setErrors(validate({ ...form, phoneCountry: value }, false));
+                    }
+                  }}
                 />
-              </label>
+              </div>
 
               <label className="supplier-editor-field" htmlFor="employee-password">
                 <span>
@@ -282,7 +331,7 @@ export default function EmployeeEditorModal({
                   id="employee-password"
                   name="password"
                   value={form.password || ''}
-                  aria-invalid={Boolean(errors.password)}
+                  aria-invalid={Boolean(attemptedCreate && errors.password)}
                   onChange={(e) => change('password', e.target.value)}
                   onBlur={() => blur('password')}
                   placeholder={
@@ -291,13 +340,21 @@ export default function EmployeeEditorModal({
                       : 'Temporary password (min. 6 characters)'
                   }
                 />
-                {errors.password && errors.password !== 'Required' && <small className="supplier-field-error">{errors.password}</small>}
+                {attemptedCreate && errors.password && <small className="supplier-field-error" role="alert">{errors.password}</small>}
               </label>
 
               <div className="supplier-editor-field">
                 <span>Assign Role {attemptedCreate && errors.roles === 'Required' && <span className="supplier-required">Required</span>}</span>
-                <EmployeeRoleSelect roles={activeRoles} value={form.roles || []} formatRoleName={formatRoleName} onToggle={toggleRole} onClear={clearAllRoles} isSuperAdmin={isSuperAdmin} invalid={Boolean(errors.roles)} />
-                {errors.roles && errors.roles !== 'Required' && <small className="supplier-field-error">{errors.roles}</small>}
+                <EmployeeRoleSelect
+                  roles={activeRoles}
+                  value={form.roles || []}
+                  formatRoleName={formatRoleName}
+                  onToggle={toggleRole}
+                  onClear={clearAllRoles}
+                  isSuperAdmin={isSuperAdmin}
+                  invalid={Boolean(attemptedCreate && errors.roles)}
+                />
+                {attemptedCreate && errors.roles && <small className="supplier-field-error" role="alert">{errors.roles}</small>}
               </div>
 
               <label className="supplier-editor-field" htmlFor="employee-type">

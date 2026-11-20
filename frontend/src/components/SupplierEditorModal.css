@@ -21,7 +21,7 @@
 .supplier-editor fieldset:disabled input,.supplier-editor fieldset:disabled textarea{background:#f1f5f9;color:#64748b}
 .supplier-phone-input{display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px}
 .supplier-editor .supplier-phone-input .modern-select-field{height:36px;border-radius:5px;font-size:var(--erp-text-small)}
-.supplier-field-error,.supplier-field-hint{font-size:var(--erp-text-badge);font-weight:400;line-height:1.3}.supplier-field-error{color:#0284c7}.supplier-field-hint{color:#64748b}
+.supplier-field-error,.supplier-field-hint{font-size:var(--erp-text-badge);font-weight:400;line-height:1.3}.supplier-field-error{color:#b91c1c;font-weight:500}.supplier-field-hint{color:#64748b}
 .supplier-editor-spinner{animation:supplier-editor-spin 1s linear infinite}@keyframes supplier-editor-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.supplier-editor-spinner{animation:none}}
 @media(max-width:480px){.supplier-editor .supplier-editor-fields{gap:10px;padding:12px}.supplier-editor .supplier-editor-header,.supplier-editor footer{padding:12px}.supplier-editor input,.supplier-editor textarea{padding:7px;font-size:var(--erp-text-small)}}

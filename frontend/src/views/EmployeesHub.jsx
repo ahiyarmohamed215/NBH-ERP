@@ -22,6 +22,7 @@ import FilterSelect from '../components/FilterSelect';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import EmployeeDetailsModal from '../components/EmployeeDetailsModal';
 import EmployeeEditorModal from '../components/EmployeeEditorModal';
+import { phoneCountry, normalizePhone } from '../utils/purchasingValidation';
 import './EmployeeDialogs.css';
 import './EmployeeWorkflow.css';
 import { Plus, Search, Edit2, CheckCircle, X, Phone, Mail, Shield, ShieldCheck, Clock, ListFilter, Check, UserCheck, UserX, Info, Eye, Trash2, Printer, RefreshCw, KeyRound } from 'lucide-react';
@@ -566,6 +567,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       fullName: '',
       email: '',
       phone: '',
+      phoneCountry: 'LK',
       employeeCode: '',
       password: '',
       employeeType: 'Full-time',
@@ -599,6 +601,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       fullName: emp.fullName || '',
       email: emp.email || '',
       phone: emp.phone || '',
+      phoneCountry: phoneCountry(emp.phone) || 'LK',
       employeeCode: emp.employeeCode || '',
       password: '',
       employeeType: emp.employeeType || 'Full-time',
@@ -727,10 +730,14 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     if (submitting) return;
 
     const isDraft = draftStatus === 'DRAFT';
+    const phoneToSend = formData.phone?.trim()
+      ? normalizePhone(formData.phone, formData.phoneCountry || phoneCountry(formData.phone))
+      : (formData.phone || '');
+
     if (modalMode === 'add') {
       try {
         setSubmitting(true);
-        const payload = {...formData, roles: formData.roles || []};
+        const payload = {...formData, phone: phoneToSend, roles: formData.roles || []};
         if (isDraft) await userApi.createDraft(payload);
         else await userApi.create(payload);
         addToast(isDraft ? 'Employee draft saved' : `Employee "${formData.fullName || formData.username}" created successfully`, 'success');
@@ -757,11 +764,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           }
         }
         if (selectedEmployee.approvalStatus === 'DRAFT' || selectedEmployee.status === 'DRAFT') {
-          const payload = {...formData, roles: rolesToSave};
+          const payload = {...formData, phone: phoneToSend, roles: rolesToSave};
           if (isDraft) await userApi.saveDraft(selectedEmployee.id, payload);
           else await userApi.completeDraft(selectedEmployee.id, payload);
         } else await userApi.update(selectedEmployee.id, {
-          fullName: formData.fullName, email: formData.email, phone: formData.phone,
+          fullName: formData.fullName, email: formData.email, phone: phoneToSend,
           employeeType: formData.employeeType, password: formData.password || undefined,
           roles: rolesToSave,
         });
