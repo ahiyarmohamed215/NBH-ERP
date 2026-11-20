@@ -228,6 +228,39 @@ test('Password Reset features: active status check, status filter (Pending, Canc
 
     assert.equal(cancelCalledWith, 201, 'cancelPasswordReset API called for employee 201');
 
+    // 8b. Verify clicking table row opens popup view like employee popup view with details and buttons
+    const rows = [...host.querySelectorAll('tbody tr')];
+    assert.ok(rows.length > 0, 'Table rows exist');
+    await act(async () => {
+      rows[0].click();
+    });
+
+    const rowModal = host.querySelector('.modal-backdrop.master-details-backdrop');
+    assert.ok(rowModal, 'Popup view opens when clicking table row');
+    assert.ok(rowModal.querySelector('.master-details-grid'), 'Popup view contains master-details grid');
+    assert.ok(rowModal.textContent.includes('Staff code'), 'Displays Staff code');
+    assert.ok(rowModal.textContent.includes('Assigned roles'), 'Displays Assigned roles');
+    assert.ok(rowModal.textContent.includes('Request date'), 'Displays Request date');
+    assert.ok(rowModal.textContent.includes('alice@example.com'), 'Displays employee email in details');
+
+    // Verify buttons in the popup view
+    const modalActions = rowModal.querySelector('.master-details-management');
+    assert.ok(modalActions, 'Popup view has actions container like employee popup view');
+    const changePwdModalBtn = [...modalActions.querySelectorAll('button')].find(b => b.textContent.includes('Change Password'));
+    assert.ok(changePwdModalBtn, 'Action button Change Password exists in popup view');
+    const cancelModalBtn = [...modalActions.querySelectorAll('button')].find(b => b.textContent.includes('Cancel Request'));
+    assert.ok(cancelModalBtn, 'Action button Cancel Request exists in popup view');
+
+    const printBtn = rowModal.querySelector('.master-details-print-btn');
+    assert.ok(printBtn, 'Print button exists in footer');
+    const closeFooterBtn = [...rowModal.querySelectorAll('.master-details-footer button')].find(b => b.textContent.trim() === 'Close');
+    assert.ok(closeFooterBtn, 'Close button exists in footer');
+
+    // Close modal
+    await act(async () => {
+      closeFooterBtn.click();
+    });
+
     // 9. Verify Active status employee check on forgot-password request
     const { default: LoginView } = await server.ssrLoadModule('/src/views/LoginView.jsx');
     apis.authApi.forgotPassword = async () => {
