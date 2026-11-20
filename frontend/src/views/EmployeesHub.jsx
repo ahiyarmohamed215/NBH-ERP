@@ -1158,23 +1158,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             Manage employee records, role assignments, and registration approvals.
           </p>
         </div>
-
-        {activeTab !== 'list' && (
-          <button disabled={!hasPermission(currentUser,'USER_MANAGE')}
-            type="button"
-            onClick={handleOpenAdd}
-            className="btn btn-primary erp-button erp-button-primary"
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> New Employee
-          </button>
-        )}
       </div>
 
       {/* Subtabs Bar (Underline Style - Fixed / Sticky at Top) */}

@@ -734,7 +734,7 @@ export default function RolesView({ onRoleChange }) {
                 <div className="role-card-footer">
                   <button type="button" className="role-directory-view" aria-label={`View role ${role.name}`} onClick={(e) => { e.stopPropagation(); handleOpenRoleView(role); }}>View Role Details →</button>
                   <div onClick={(e) => e.stopPropagation()}>
-                      <div className="erp-row-actions">
+                      <div className="erp-row-actions grn-style-actions">
                         
                         {canEditRole && <button type="button" className="erp-table-icon-action" title="Edit Role & Permissions" aria-label={`Edit role ${role.name}`} onClick={() => handleOpenEditModal(role)}><Edit2 size={13} /></button>}
                         <button type="button" className="erp-table-icon-action" title="Print Role Specification (A4)" aria-label="Print Role Specification (A4)" onClick={() => handlePrintSingleRole(role)}><Printer size={13} /></button>

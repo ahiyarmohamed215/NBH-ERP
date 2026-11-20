@@ -101,7 +101,10 @@
 }
 .role-directory-card {
   min-width: 0;
-  min-height: 140px;
+  height: 2in;
+  min-height: 2in;
+  box-sizing: border-box;
+  overflow: auto;
   padding: 16px 18px;
   background: #fff;
   border: 1px solid #e2e8f0;

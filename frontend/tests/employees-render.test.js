@@ -24,6 +24,14 @@ test('authenticated employee navigation renders every tab and retired links fall
         assert.ok(host.querySelector('[aria-label="Password reset requests"]'));
       }
       assert.equal(host.querySelector('[aria-label^="Employee notifications:"]'),null);
+      if (['roles', 'pending-approvals', 'password-resets'].includes(activeSubTab)) {
+        const newEmpBtn = [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'New Employee');
+        assert.equal(newEmpBtn, undefined, `New Employee button must not be present on ${activeSubTab}`);
+      }
+      if (activeSubTab === 'list') {
+        const newEmpBtn = [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'New Employee');
+        assert.ok(newEmpBtn, 'New Employee button exists on employee list');
+      }
       if (['targets', 'attendance', 'payroll', 'commissions'].includes(activeSubTab)) {
         assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Employee List'), 'Removed modules must fall back to the list');
       }
@@ -33,7 +41,7 @@ test('authenticated employee navigation renders every tab and retired links fall
       apis.authApi.getMe=async()=>({data:{username:'role-staff',roles:['ROLE_LIMITED'],permissions:[permission]}});
       await act(async()=>window.dispatchEvent(new window.Event('erp:roles_updated')));
       assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Employee Roles'));
-      assert.equal(button('New Employee').disabled,true,'Role access must not grant employee creation');
+      assert.equal(button('New Employee'), undefined, 'Role access must not grant employee creation and button is not shown');
       assert.equal(button('New Employee Role').disabled,permission==='ROLE_VIEW');
     }
   } finally {
