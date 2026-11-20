@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
 
-test('Employee Approvals page table columns, pending approvals button, row click popup, and eye icon removal', async () => {
+test('Employee Approvals page: table columns, pending approvals filter button, row click and edit icon opening assign role full page like GRN, CSV icon removed', async () => {
   const window = new Window();
   Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, IS_REACT_ACT_ENVIRONMENT: true });
   const { createRoot } = await import('react-dom/client');
@@ -119,6 +119,7 @@ test('Employee Approvals page table columns, pending approvals button, row click
 
     const pendingBtn = [...searchContainer.querySelectorAll('button')].find(b => b.textContent.includes('Pending Approvals'));
     assert.ok(pendingBtn, 'Button beside the search bar called "Pending Approvals" exists');
+    assert.ok(pendingBtn.classList.contains('employee-approvals-review-button'), 'Pending Approvals button uses warehouse review styling');
 
     // 2. Verify Table Columns
     // Expected: Employee Code, Name and Username, Phone Number, Email, Registered, Status, Action
@@ -171,9 +172,17 @@ test('Employee Approvals page table columns, pending approvals button, row click
     assert.ok(allRows[2].textContent.includes('Carol White'), 'Row 3 displays Carol White');
     assert.ok(allRows[2].textContent.includes('APPROVED'), 'Row 3 displays APPROVED status');
 
-    // 5. Verify Eye icon is removed from all rows
+    // 5. Verify Eye icon is removed from all rows, and CSV button is removed from toolbar
     const eyeIconAction = host.querySelector('[aria-label="View registration"]');
     assert.equal(eyeIconAction, null, 'Eye icon action button is removed');
+
+    const csvBtn = toolbar.querySelector('button[title*="CSV"], button[aria-label*="CSV"]');
+    assert.equal(csvBtn, null, 'CSV button is removed from approvals toolbar');
+
+    // Verify Action column icons: ONLY Edit2 (Assign roles) and Printer (Print registration)
+    const actionButtons = [...allRows[0].querySelectorAll('button')];
+    const actionLabels = actionButtons.map(b => b.getAttribute('aria-label') || b.getAttribute('title'));
+    assert.deepEqual(actionLabels, ['Assign roles', 'Print registration'], 'Action column keeps only edit (Assign roles) and print icons');
 
     // 6. Test Filtering by PENDING using status filter
     await act(async () => {
@@ -219,25 +228,49 @@ test('Employee Approvals page table columns, pending approvals button, row click
     assert.equal(switchedPendingRows.length, 1, 'Clicking Pending Approvals button filters to pending');
     assert.ok(switchedPendingRows[0].textContent.includes('Alice Johnson'), 'Pending row is Alice Johnson');
 
-    // 10. Verify clicking the row opens the popup
-    assert.equal(host.querySelector('.glass-modal'), null, 'Modal not open initially');
+    // 10. Verify clicking the row opens the Assign Role full page (like GRN, NOT a popup modal)
+    assert.equal(host.querySelector('.modal-backdrop'), null, 'No modal backdrop initially');
+    assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Workspace not open initially');
 
     await act(async () => {
       switchedPendingRows[0].click();
     });
 
-    const modal = host.querySelector('.glass-modal');
-    assert.ok(modal, 'Clicking row opens the pending employee popup');
-    assert.ok(modal.textContent.includes('Alice Johnson'), 'Popup displays employee details');
-    assert.ok(modal.textContent.includes('@alice.johnson'), 'Popup displays username');
+    const workspace = host.querySelector('.supplier-workspace-shell');
+    assert.ok(workspace, 'Opens assign role page in full-page workspace like GRN');
+    assert.equal(host.querySelector('.modal-backdrop'), null, 'NOT a modal backdrop popup');
+    assert.ok(workspace.textContent.includes('Assign Roles & Complete Approval'), 'Shows Assign Roles title');
+    assert.ok(workspace.textContent.includes('Alice Johnson'), 'Displays employee full name');
+    assert.ok(workspace.textContent.includes('EMP-0101'), 'Displays staff code');
+    assert.ok(workspace.textContent.includes('Assign Roles & Permissions'), 'Shows Role assignment section');
 
-    // Close modal
+    // Close workspace via header X
+    const closeBtn = workspace.querySelector('[aria-label="Close assign role page"]');
     await act(async () => {
-      modal.querySelector('button[title="Close"]').click();
+      closeBtn.click();
     });
-    assert.equal(host.querySelector('.glass-modal'), null, 'Modal closed');
+    assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Full page workspace closed, back to table');
 
-    // 6. Verify that on the Employee List tab, the button beside the search bar also exists and switches to approvals
+    // 11. Verify clicking the Edit icon also opens the Assign Role full page
+    const freshRows = host.querySelectorAll('.employee-request-page tbody tr');
+    const editBtn = freshRows[0].querySelector('[aria-label="Assign roles"]');
+    assert.ok(editBtn, 'Edit icon exists');
+
+    await act(async () => {
+      editBtn.click();
+    });
+
+    const workspaceFromEdit = host.querySelector('.supplier-workspace-shell');
+    assert.ok(workspaceFromEdit, 'Clicking edit icon opens assign role full page');
+
+    // Close via Cancel button
+    const cancelBtn = [...workspaceFromEdit.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel');
+    await act(async () => {
+      cancelBtn.click();
+    });
+    assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Workspace closed via Cancel button');
+
+    // 12. Verify that on the Employee List tab, the approval button is removed from beside the search bar
     await act(async () => {
       root.render(
         React.createElement(AuthProvider, null,
@@ -250,15 +283,20 @@ test('Employee Approvals page table columns, pending approvals button, row click
 
     const listToolbar = host.querySelector('.master-toolbar');
     assert.ok(listToolbar, 'Master toolbar on employee list exists');
+    const newEmpBtn = [...listToolbar.querySelectorAll('button')].find(b => b.textContent.includes('New Employee'));
+    assert.ok(newEmpBtn, 'New Employee button exists beside the search bar in Employee List');
     const listPendingBtn = [...listToolbar.querySelectorAll('button')].find(b => b.textContent.includes('Approvals'));
-    assert.ok(listPendingBtn, 'Approvals button exists beside the search bar in Employee List');
+    assert.equal(listPendingBtn, undefined, 'Approvals button is removed from employee list toolbar');
 
+    // Tab navigation to Approvals remains available on the main tab header
+    const approvalsTab = [...host.querySelectorAll('.erp-tab')].find(tab => tab.textContent.includes('Approvals'));
+    assert.ok(approvalsTab, 'Approvals main tab exists');
     await act(async () => {
-      listPendingBtn.click();
+      approvalsTab.click();
     });
 
     const activeTab = host.querySelector('.erp-tab[data-active="true"]');
-    assert.ok(activeTab && activeTab.textContent.includes('Approvals'), 'Clicking Approvals button navigates to Approvals tab');
+    assert.ok(activeTab && activeTab.textContent.includes('Approvals'), 'Clicking Approvals tab navigates to Approvals tab');
 
   } finally {
     await act(async () => root.unmount());

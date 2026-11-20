@@ -21,7 +21,10 @@ export function phoneError(value,country='LK') {
   if(!String(value || '').trim()) return '';
   if(!/^[+\d\s().-]+$/.test(value) || value.length>30) return 'Enter a valid contact number.';
   const phone=parsePhoneNumberFromString(value,country);
-  if(!phone?.isValid() || (phone.country && phone.country!==country)) return `Enter a valid number for the selected country (+${getCountryCallingCode(country)}).`;
+  if(!phone?.isValid() || (phone.country && phone.country!==country)) {
+    if(country==='LK') return 'Enter a valid 10-digit Sri Lankan phone number (e.g. 077 123 4567 or 77 123 4567).';
+    return `Enter a valid number for the selected country (+${getCountryCallingCode(country)}).`;
+  }
   return '';
 }
 export function normalizePhone(value,country='LK') {return String(value || '').trim() ? parsePhoneNumberFromString(value,country)?.number || value : '';}

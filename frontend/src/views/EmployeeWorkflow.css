@@ -54,6 +54,10 @@
   gap: 4px !important;
 }
 
+.employee-editor .supplier-phone-input {
+  grid-template-columns: 104px minmax(0, 1fr) !important;
+}
+
 .employee-editor .supplier-editor-field > span {
   font-size: var(--erp-text-caption, 12px);
   color: #475569;
@@ -161,6 +165,65 @@
 .employee-request-page .erp-table-scroll { flex: 1; min-height: 0; overflow: auto; }
 .employee-request-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .employee-record-link { background: none; border: 0; padding: 0; color: #0369a1; cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Match the Warehouse Review button color for Approvals page */
+.employee-request-page .employee-approvals-review-button,
+.employee-approvals-review-button {
+  background: #fef3c7;
+  color: #854d0e;
+  border: 1px solid #f3d68a;
+  height: 38px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 600;
+  font-size: var(--erp-text-small, 13px);
+  border-radius: var(--erp-table-radius, 6px);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.employee-request-page .employee-approvals-review-button:hover:not(:disabled),
+.employee-approvals-review-button:hover:not(:disabled) {
+  background: #fcebb5;
+  border-color: #d9b760;
+  color: #713f12;
+}
+
+.employee-request-page .employee-approvals-review-button:active:not(:disabled),
+.employee-request-page .employee-approvals-review-button[data-active="true"],
+.employee-approvals-review-button:active:not(:disabled),
+.employee-approvals-review-button[data-active="true"] {
+  background: #f8e4a3;
+  border-color: #cda54c;
+  color: #713f12;
+}
+
+.employee-request-page .employee-approvals-review-button:focus-visible,
+.employee-approvals-review-button:focus-visible {
+  outline: 2px solid #a16207;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .employee-approvals-review-button {
+    transition: none;
+  }
+}
+
+.employee-approvals-count-badge {
+  margin-left: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 9999px;
+  background-color: #fde68a;
+  color: #78350f;
+  border: 1px solid #fcd34d;
+}
 .employee-reset-dialog { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 24px; color: #334155; }
 .employee-reset-dialog h2 { margin: 0; font-size: var(--erp-text-dialog); }
 .employee-reset-dialog p { font-size: var(--erp-text-body); line-height: 1.5; }

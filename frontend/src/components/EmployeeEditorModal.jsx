@@ -73,7 +73,9 @@ export default function EmployeeEditorModal({
     if ((form.fullName || '').trim() !== (init.fullName || '').trim()) return true;
     if ((form.username || '').trim() !== (init.username || '').trim()) return true;
     if ((form.email || '').trim().toLowerCase() !== (init.email || '').trim().toLowerCase()) return true;
-    if ((form.phone || '').trim() !== (init.phone || '').trim()) return true;
+    const currentNormPhone = normalizePhone(form.phone, form.phoneCountry || 'LK');
+    const initNormPhone = normalizePhone(init.phone, init.phoneCountry || 'LK');
+    if (currentNormPhone !== initNormPhone) return true;
     if ((form.phoneCountry || 'LK') !== (init.phoneCountry || 'LK')) return true;
     if ((form.password || '') !== (init.password || '')) return true;
     if ((form.employeeType || 'Full-time') !== (init.employeeType || 'Full-time')) return true;
