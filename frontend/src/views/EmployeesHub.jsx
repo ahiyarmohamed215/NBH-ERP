@@ -860,20 +860,22 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           </p>
         </div>
 
-        <button disabled={!hasPermission(currentUser,'USER_MANAGE')}
-          type="button"
-          onClick={handleOpenAdd}
-          className="btn btn-primary erp-button erp-button-primary"
-          style={{
-            padding: '9px 18px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            cursor: 'pointer',
-          }}
-        >
-          <Plus size={17} /> New Employee
-        </button>
+        {activeTab !== 'list' && (
+          <button disabled={!hasPermission(currentUser,'USER_MANAGE')}
+            type="button"
+            onClick={handleOpenAdd}
+            className="btn btn-primary erp-button erp-button-primary"
+            style={{
+              padding: '9px 18px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+            }}
+          >
+            <Plus size={17} /> New Employee
+          </button>
+        )}
       </div>
 
       {/* Subtabs Bar (Underline Style - Fixed / Sticky at Top) */}
@@ -948,15 +950,36 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               flexShrink: 0,
             }}
           >
-            {/* Left Control: Reusable SearchBar with blue focus border */}
-            <div style={{ flex: 1, minWidth: '240px' }}>
-              <SearchBar
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onClear={() => setSearchQuery('')}
-                placeholder="Search employees by name, staff code, email, phone or role..."
-                ariaLabel="Search employees"
-              />
+            {/* Left Control: Reusable SearchBar with New Employee button next to it */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <SearchBar
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onClear={() => setSearchQuery('')}
+                  placeholder="Search employees by name, staff code, email, phone or role..."
+                  ariaLabel="Search employees"
+                />
+              </div>
+
+              <button
+                disabled={!hasPermission(currentUser, 'USER_MANAGE')}
+                type="button"
+                onClick={handleOpenAdd}
+                className="btn btn-primary erp-button erp-button-primary"
+                style={{
+                  height: '38px',
+                  padding: '0 16px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                <Plus size={17} /> New Employee
+              </button>
             </div>
 
             {/* Right Controls: Status Filter (with Draft), Reset, Print & Refresh */}
