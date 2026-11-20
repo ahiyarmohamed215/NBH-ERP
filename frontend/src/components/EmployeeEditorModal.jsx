@@ -13,6 +13,7 @@ import InternationalPhoneInput from './InternationalPhoneInput';
 import { phoneCountry, phoneError, normalizePhone } from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
 import './AllocationWorkspace.css';
+import '../views/EmployeeWorkflow.css';
 
 export default function EmployeeEditorModal({
   form,
@@ -220,7 +221,7 @@ export default function EmployeeEditorModal({
   const displayCode = editing ? staffCode(selectedEmployee) : form.employeeCode || 'Generated automatically';
 
   return (
-    <div className="supplier-workspace-shell purchasing-no-shadows">
+    <div className="supplier-workspace-shell purchasing-no-shadows employee-workspace-shell">
       <div
         className="allocation-workspace supplier-editor supplier-workspace employee-editor"
         aria-labelledby="employee-editor-title"

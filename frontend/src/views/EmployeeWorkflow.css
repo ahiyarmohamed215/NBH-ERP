@@ -7,6 +7,154 @@
 .employee-editor input[aria-invalid="true"]:focus,
 .employee-editor select[aria-invalid="true"]:focus,
 .employee-editor textarea[aria-invalid="true"]:focus { border-color: #ef4444 !important; outline: 2px solid #fca5a5 !important; outline-offset: 1px; background: #fef2f2 !important; }
+
+/* Align New Employee workspace padding and gaps with New Invoice page */
+.employee-workspace-shell {
+  padding: 0 !important;
+}
+
+.employee-editor.allocation-workspace {
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.employee-editor .allocation-workspace-header {
+  padding: 10px 16px !important;
+  gap: 10px !important;
+}
+
+.employee-editor .allocation-title-icon {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 8px !important;
+}
+
+.employee-editor .allocation-workspace-title h2 {
+  font-size: var(--erp-text-nav, 15px) !important;
+  margin: 0 !important;
+}
+
+.employee-editor .allocation-workspace-title p {
+  margin: 2px 0 0 0 !important;
+  font-size: var(--erp-text-caption, 12px) !important;
+}
+
+.employee-editor .allocation-workspace-body {
+  padding: 12px !important;
+  gap: 12px !important;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.85fr) !important;
+}
+
+.employee-editor .supplier-editor-fields {
+  gap: 10px 12px !important;
+  padding: 0 !important;
+}
+
+.employee-editor .supplier-editor-field {
+  gap: 4px !important;
+}
+
+.employee-editor .supplier-editor-field > span {
+  font-size: var(--erp-text-caption, 12px);
+  color: #475569;
+  font-weight: 500;
+}
+
+.employee-editor .erp-field {
+  height: 36px !important;
+  padding: 6px 10px !important;
+  border-radius: 6px !important;
+}
+
+.employee-editor .allocation-receipt {
+  padding: 12px !important;
+  gap: 10px !important;
+  border-radius: 8px !important;
+  border: 1px solid #dbeafe !important;
+  background: #f5f9ff !important;
+}
+
+.employee-editor .allocation-receipt-heading {
+  padding-bottom: 8px !important;
+  gap: 8px !important;
+}
+
+.employee-editor .allocation-receipt-symbol {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 6px !important;
+}
+
+.employee-editor .allocation-receipt-heading h3 {
+  font-size: var(--erp-text-body, 13px) !important;
+  margin: 0 !important;
+}
+
+.employee-editor .allocation-receipt-heading p {
+  font-size: var(--erp-text-caption, 11px) !important;
+  margin: 2px 0 0 0 !important;
+}
+
+.employee-editor .allocation-receipt-section {
+  padding: 8px 0 !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.employee-editor .allocation-receipt-section h4 {
+  font-size: var(--erp-text-caption, 11px) !important;
+  margin: 0 0 4px 0 !important;
+  color: #64748b !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.03em !important;
+}
+
+.employee-editor .allocation-receipt-section strong {
+  font-size: var(--erp-text-body, 13px) !important;
+}
+
+.employee-editor .allocation-receipt-section dl {
+  margin: 6px 0 0 0 !important;
+  gap: 6px 14px !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.employee-editor .allocation-receipt-section dt {
+  font-size: var(--erp-text-caption, 11px) !important;
+  color: #64748b !important;
+  margin-bottom: 2px !important;
+}
+
+.employee-editor .allocation-receipt-section dd {
+  font-size: var(--erp-text-small, 12px) !important;
+  font-weight: 500 !important;
+  color: #1e293b !important;
+}
+
+.employee-editor .allocation-receipt-notes {
+  padding: 8px 0 0 0 !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.employee-editor .allocation-receipt-notes h4 {
+  font-size: var(--erp-text-caption, 11px) !important;
+  margin: 0 0 4px 0 !important;
+  color: #64748b !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.03em !important;
+}
+
+.employee-editor .allocation-receipt-notes p {
+  font-size: var(--erp-text-small, 12px) !important;
+  color: #334155 !important;
+  margin: 0 !important;
+}
+
+.employee-editor .allocation-workspace-actions {
+  padding: 10px 14px !important;
+  gap: 10px !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
 .employee-request-page { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
 .employee-request-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .employee-request-toolbar > :first-child { flex: 1; min-width: 180px; }
