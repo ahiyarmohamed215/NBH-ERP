@@ -1535,7 +1535,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             </div>
           </div>
 
-          <AdjustmentTable rows={filteredAdjustments} loading={adjustmentsLoading} canEdit={canEditInventory} onView={setViewingRecord} onEdit={handleOpenEditRecord} onCancel={(rec) => requestAdjustmentTransition(rec, 'CANCELLED')} totalCount={adjustments.length}/>
+          <AdjustmentTable rows={filteredAdjustments} loading={adjustmentsLoading} canEdit={canEditInventory} onView={setViewingRecord} onEdit={handleOpenEditRecord} onCancel={(rec) => requestAdjustmentTransition(rec, 'CANCELLED')} totalCount={adjustmentRecords.length}/>
         </div>
       )}
       {/* ------------------------------------------------------------- */}

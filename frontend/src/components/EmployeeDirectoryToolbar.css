@@ -11,6 +11,18 @@
   border-radius: var(--erp-table-radius);
   background: var(--erp-table-row-bg);
 }
+.employee-directory-toolbar-search-container {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 260px;
+  flex-wrap: wrap;
+}
+.employee-directory-toolbar-search-wrapper {
+  flex: 1;
+  min-width: 220px;
+}
 .employee-directory-toolbar-actions {
   display: flex;
   align-items: center;
@@ -22,6 +34,8 @@
 .employee-directory-toolbar .erp-search-group { min-width: min(220px, 100%) !important; }
 @media (max-width: 600px) {
   .employee-directory-toolbar { padding: 10px 12px; }
+  .employee-directory-toolbar-search-container { width: 100%; min-width: 0; }
+  .employee-directory-toolbar-search-wrapper { width: 100%; min-width: 0; }
   .employee-directory-toolbar > .erp-search-group { flex-basis: 100% !important; }
   .employee-directory-toolbar-actions { width: 100%; }
 }

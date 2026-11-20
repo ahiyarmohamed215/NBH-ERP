@@ -283,6 +283,14 @@ export const ROUTE_DEFINITIONS = [
     permission: 'INVENTORY_VIEW',
   },
   {
+    path: '/inventory/inventory-list',
+    view: 'inventory',
+    tab: 'inventory-list',
+    title: 'Inventory Balances',
+    moduleName: 'Inventory',
+    permission: 'INVENTORY_VIEW',
+  },
+  {
     path: '/inventory/adjustments',
     view: 'inventory',
     tab: 'adjustments',
@@ -316,6 +324,14 @@ export const ROUTE_DEFINITIONS = [
   },
   {
     path: '/inventory/allocation',
+    view: 'inventory',
+    tab: 'pos-quotas',
+    title: 'Inventory Allocation',
+    moduleName: 'Inventory',
+    permission: 'INVENTORY_VIEW',
+  },
+  {
+    path: '/inventory/pos-quotas',
     view: 'inventory',
     tab: 'pos-quotas',
     title: 'Inventory Allocation',
@@ -369,6 +385,14 @@ export const ROUTE_DEFINITIONS = [
   // Purchasing
   {
     path: '/purchasing/orders',
+    view: 'purchasing',
+    tab: 'purchase-orders',
+    title: 'Purchase Orders',
+    moduleName: 'Purchasing',
+    permission: 'SUPPLIER_VIEW',
+  },
+  {
+    path: '/purchasing/purchase-orders',
     view: 'purchasing',
     tab: 'purchase-orders',
     title: 'Purchase Orders',
@@ -758,6 +782,8 @@ export function resolveLegacyHash(hash) {
     brands: '/inventory/brands',
     categories: '/inventory/categories',
     adjustments: '/inventory/adjustments',
+    'pos-quotas': '/inventory/allocation',
+    allocation: '/inventory/allocation',
     customers: '/customers',
     'customer-groups': '/customers/groups',
     'customer-history': '/customers/history',

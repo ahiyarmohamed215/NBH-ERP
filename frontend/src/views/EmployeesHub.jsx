@@ -53,6 +53,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const [activeTab, setActiveTab] = useModuleTab('employees',resolveTab(activeSubTab),'list',currentUser);
 
   const [pendingSearchQuery, setPendingSearchQuery] = useState('');
+  const [approvalStatusFilter, setApprovalStatusFilter] = useState('ALL');
 
   // Data states
   const [employees, setEmployees] = useState([]);
@@ -225,18 +226,57 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     });
   }, [employees, searchQuery, statusFilter]);
 
-  // Filtered pending approvals
+  // Resolve user approval status ('PENDING' | 'APPROVED' | 'REJECTED' | 'DRAFT')
+  const resolveApprovalStatus = (user) => {
+    if (!user) return 'PENDING';
+    const s = (user.approvalStatus || '').toUpperCase();
+    if (s === 'PENDING') return 'PENDING';
+    if (s === 'REJECTED') return 'REJECTED';
+    if (s === 'APPROVED') return 'APPROVED';
+    if (s === 'DRAFT') return 'DRAFT';
+    if (user.status === 'REJECTED') return 'REJECTED';
+    if (user.status === 'DRAFT') return 'DRAFT';
+    return user.isActive ? 'APPROVED' : 'PENDING';
+  };
+
+  // All approval registrations merged across employees and pending registrations
+  const allApprovalUsers = useMemo(() => {
+    const map = new Map();
+    for (const emp of employees) {
+      if (emp && emp.id) {
+        map.set(String(emp.id), emp);
+      }
+    }
+    for (const p of pendingApprovals) {
+      if (p && p.id) {
+        const existing = map.get(String(p.id)) || {};
+        map.set(String(p.id), { ...existing, ...p, approvalStatus: p.approvalStatus || 'PENDING' });
+      }
+    }
+    return Array.from(map.values());
+  }, [employees, pendingApprovals]);
+
+  // Filtered registrations for approval page (supports status filter: ALL, PENDING, REJECTED, APPROVED)
   const filteredPendingList = useMemo(() => {
-    if (!pendingSearchQuery.trim()) return pendingApprovals;
-    const q = pendingSearchQuery.toLowerCase().trim();
-    return pendingApprovals.filter(
-      (u) =>
+    return allApprovalUsers.filter((u) => {
+      const status = resolveApprovalStatus(u);
+      if (status !== 'PENDING' && status !== 'REJECTED' && status !== 'APPROVED') {
+        return false;
+      }
+      if (approvalStatusFilter !== 'ALL' && status !== approvalStatusFilter) {
+        return false;
+      }
+      if (!pendingSearchQuery.trim()) return true;
+      const q = pendingSearchQuery.toLowerCase().trim();
+      return (
         (u.username && u.username.toLowerCase().includes(q)) ||
         (u.fullName && u.fullName.toLowerCase().includes(q)) ||
         (u.email && u.email.toLowerCase().includes(q)) ||
-        (u.phone && u.phone.includes(q))
-    );
-  }, [pendingApprovals, pendingSearchQuery]);
+        (u.phone && u.phone.includes(q)) ||
+        (staffCode(u) && staffCode(u).toLowerCase().includes(q))
+      );
+    });
+  }, [allApprovalUsers, approvalStatusFilter, pendingSearchQuery]);
 
   // Export CSV
   const handleExportCSV = () => {
@@ -1008,6 +1048,48 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               >
                 <Plus size={17} /> New Employee
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setApprovalStatusFilter('PENDING');
+                  handleTabChange('pending-approvals');
+                }}
+                className="erp-button"
+                style={{
+                  height: '38px',
+                  padding: '0 14px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  color: '#0f172a',
+                  fontWeight: 500,
+                }}
+                title="Approvals"
+                aria-label="Approvals"
+              >
+                <UserCheck size={16} style={{ color: '#0284c7' }} /> Approvals
+                {pendingApprovals.length > 0 && (
+                  <span
+                    style={{
+                      marginLeft: '4px',
+                      padding: '2px 7px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      borderRadius: '9999px',
+                      backgroundColor: '#fef3c7',
+                      color: '#b45309',
+                    }}
+                  >
+                    {pendingApprovals.length}
+                  </span>
+                )}
+              </button>
             </div>
 
             {/* Right Controls: Status Filter (with Draft), Reset, Print & Refresh */}
@@ -1290,33 +1372,230 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       {/* ------------------------------------------------------------- */}
       {activeTab === 'pending-approvals' && (
         <section className="employee-request-page" aria-label="Employee approvals">
-          <EmployeeDirectoryToolbar value={pendingSearchQuery} onChange={event => setPendingSearchQuery(event.target.value)} onClear={() => setPendingSearchQuery('')} placeholder="Search registrations awaiting approval..." ariaLabel="Search approvals" onExportCsv={handleExportPendingCSV} onPrint={handlePrintPendingList} onRefresh={() => loadData(true)} loading={loading || refreshing} exportTitle="Export approvals to CSV" printTitle="Print approvals" refreshTitle="Refresh approvals" />
+          <EmployeeDirectoryToolbar
+            value={pendingSearchQuery}
+            onChange={event => setPendingSearchQuery(event.target.value)}
+            onClear={() => setPendingSearchQuery('')}
+            placeholder="Search registrations awaiting approval..."
+            ariaLabel="Search approvals"
+            searchSibling={
+              <button
+                type="button"
+                className={`btn ${approvalStatusFilter === 'PENDING' ? 'btn-primary erp-button erp-button-primary' : 'erp-button'}`}
+                onClick={() => {
+                  setApprovalStatusFilter('PENDING');
+                  setPendingSearchQuery('');
+                }}
+                style={{
+                  height: '38px',
+                  padding: '0 16px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  ...(approvalStatusFilter === 'PENDING'
+                    ? {}
+                    : { backgroundColor: '#ffffff', border: '1px solid #e2e8f0', color: '#0f172a', fontWeight: 500 }),
+                }}
+                title="Pending Approvals"
+                aria-label="Pending Approvals"
+              >
+                <UserCheck size={16} style={{ color: approvalStatusFilter === 'PENDING' ? 'inherit' : '#0284c7' }} /> Pending Approvals
+              </button>
+            }
+            controls={
+              <>
+                <FilterSelect
+                  value={approvalStatusFilter}
+                  onChange={(e) => setApprovalStatusFilter(e.target.value)}
+                  style={{ width: '150px' }}
+                  title="Filter approvals by status"
+                  ariaLabel="Filter approvals by status"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="APPROVED">Approved</option>
+                </FilterSelect>
+
+                {(approvalStatusFilter !== 'ALL' || pendingSearchQuery) && (
+                  <button
+                    className="erp-button"
+                    type="button"
+                    onClick={() => {
+                      setApprovalStatusFilter('ALL');
+                      setPendingSearchQuery('');
+                    }}
+                    style={{
+                      height: '38px',
+                      padding: '0 12px',
+                      border: '1px solid #e2e8f0',
+                      backgroundColor: '#f1f5f9',
+                      color: '#64748b',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      boxSizing: 'border-box',
+                    }}
+                    title="Reset all filters to default"
+                  >
+                    <X size={13} /> Reset
+                  </button>
+                )}
+              </>
+            }
+            onExportCsv={handleExportPendingCSV}
+            onPrint={handlePrintPendingList}
+            onRefresh={() => loadData(true)}
+            loading={loading || refreshing}
+            exportTitle="Export approvals to CSV"
+            printTitle="Print approvals"
+            refreshTitle="Refresh approvals"
+          />
           <div className="erp-table-frame erp-table-scroll">
-            <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`}><thead><tr>{['Staff code','Employee','Email','Phone','Registered','Status','Actions'].map(label => <th className={`erp-table-heading${label === 'Actions' ? ' erp-table-actions' : ''}`} key={label}>{label}</th>)}</tr></thead>
-              <tbody style={refreshing ? { opacity: 0.65, pointerEvents: 'none', transition: 'opacity 0.15s ease' } : { transition: 'opacity 0.15s ease' }}>{loading && pendingApprovals.length === 0 ? <tr><td colSpan={7}>Loading registrations...</td></tr> : filteredPendingList.length === 0 ? (
-                <SalesTableEmptyState
-                  colSpan={7}
-                  title={pendingApprovals.length ? 'No Approvals Match Your Filters' : 'No Approvals Found'}
-                  description={
-                    pendingApprovals.length
-                      ? 'Try a different search to see more registrations.'
-                      : 'New employee registrations awaiting approval will appear here.'
-                  }
-                />
-              ) : filteredPendingList.map(person => (
-                <tr key={person.id}>
-                  <td className="erp-table-cell erp-table-code"><button type="button" className="employee-record-link" onClick={() => setViewingPendingEmployee(person)}>{staffCode(person)}</button></td>
-                  <td className="erp-table-cell">{person.fullName || person.username}</td><td className="erp-table-cell">{person.email || '—'}</td><td className="erp-table-cell">{person.phone || '—'}</td><td className="erp-table-cell">{formatJoinedDate(person.createdAt)}</td>
-                  <td className="erp-table-cell"><StatusBadge status="PENDING" /></td>
-                  <td className="erp-table-cell erp-table-actions"><div className="erp-row-actions">
-                    <button type="button" className="erp-table-icon-action" title="View registration" aria-label="View registration" onClick={() => setViewingPendingEmployee(person)}><Eye size={13} /></button>
-                    {canEditUser && <><button type="button" className="erp-table-icon-action" title="Assign roles" aria-label="Assign roles" onClick={() => handleOpenApprove(person)}><Edit2 size={15} /></button>
-                    <button type="button" className="erp-table-icon-action" title="Approve registration" aria-label="Approve registration" onClick={() => handleRequestApprove(person)}><Check size={15} /></button>
-                    <button type="button" className="erp-table-icon-action" data-tone="danger" title="Reject registration" aria-label="Reject registration" onClick={() => handleRequestReject(person)}><UserX size={15} /></button></>}
-                    <button type="button" className="erp-table-icon-action" title="Print registration" aria-label="Print registration" onClick={() => handlePrintEmployee(person)}><Printer size={15} /></button>
-                  </div></td>
+            <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`}>
+              <thead>
+                <tr>
+                  {['Employee Code', 'Name and Username', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'].map(label => (
+                    <th
+                      className={`erp-table-heading${label === 'Action' ? ' erp-table-actions' : ''}`}
+                      key={label}
+                    >
+                      {label}
+                    </th>
+                  ))}
                 </tr>
-              ))}</tbody>
+              </thead>
+              <tbody style={refreshing ? { opacity: 0.65, pointerEvents: 'none', transition: 'opacity 0.15s ease' } : { transition: 'opacity 0.15s ease' }}>
+                {loading && allApprovalUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7}>Loading registrations...</td>
+                  </tr>
+                ) : filteredPendingList.length === 0 ? (
+                  <SalesTableEmptyState
+                    colSpan={7}
+                    title={allApprovalUsers.length ? 'No Approvals Match Your Filters' : 'No Approvals Found'}
+                    description={
+                      allApprovalUsers.length
+                        ? 'Try adjusting your search query or status filter to see more registrations.'
+                        : 'New employee registrations awaiting approval will appear here.'
+                    }
+                  />
+                ) : (
+                  filteredPendingList.map(person => (
+                    <tr
+                      key={person.id}
+                      onClick={() => setViewingPendingEmployee(person)}
+                      style={{
+                        borderBottom: '1px solid #f1f5f9',
+                        cursor: 'pointer',
+                        transition: 'background-color 0.1s ease',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                      title="Click row to view registration details"
+                    >
+                      <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
+                        {staffCode(person)}
+                      </td>
+                      <td className="erp-table-cell">
+                        <div>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                            {person.fullName || person.username}
+                          </div>
+                          <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
+                            {person.username ? `@${person.username}` : '—'}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="erp-table-cell" style={{ color: '#475569' }}>
+                        {person.phone ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <Phone size={12} style={{ color: '#94a3b8' }} />
+                            {person.phone}
+                          </span>
+                        ) : '—'}
+                      </td>
+                      <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                        {person.email ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <Mail size={12} style={{ color: '#94a3b8' }} />
+                            <span style={{ overflowWrap: 'anywhere' }}>{person.email}</span>
+                          </span>
+                        ) : '—'}
+                      </td>
+                      <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                        {formatJoinedDate(person.createdAt)}
+                      </td>
+                      <td className="erp-table-cell">
+                        <StatusBadge status={resolveApprovalStatus(person)} />
+                      </td>
+                      <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
+                        <div className="erp-row-actions" style={{ justifyContent: 'flex-end' }}>
+                          {canEditUser && (
+                            <>
+                              <button
+                                type="button"
+                                className="erp-table-icon-action"
+                                title="Assign roles"
+                                aria-label="Assign roles"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleOpenApprove(person);
+                                }}
+                              >
+                                <Edit2 size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="erp-table-icon-action"
+                                title="Approve registration"
+                                aria-label="Approve registration"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleRequestApprove(person);
+                                }}
+                              >
+                                <Check size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="erp-table-icon-action"
+                                data-tone="danger"
+                                title="Reject registration"
+                                aria-label="Reject registration"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleRequestReject(person);
+                                }}
+                              >
+                                <UserX size={15} />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="erp-table-icon-action"
+                            title="Print registration"
+                            aria-label="Print registration"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handlePrintEmployee(person);
+                            }}
+                          >
+                            <Printer size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
             </table>
           </div>
         </section>
@@ -1646,15 +1925,30 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                         fontWeight: 700,
                         padding: '2px 8px',
                         borderRadius: '9999px',
-                        backgroundColor: '#fef3c7',
-                        color: '#b45309',
-                        border: '1px solid #fde68a',
+                        backgroundColor:
+                          resolveApprovalStatus(viewingPendingEmployee) === 'APPROVED'
+                            ? '#dcfce7'
+                            : resolveApprovalStatus(viewingPendingEmployee) === 'REJECTED'
+                            ? '#fee2e2'
+                            : '#fef3c7',
+                        color:
+                          resolveApprovalStatus(viewingPendingEmployee) === 'APPROVED'
+                            ? '#15803d'
+                            : resolveApprovalStatus(viewingPendingEmployee) === 'REJECTED'
+                            ? '#dc2626'
+                            : '#b45309',
+                        border:
+                          resolveApprovalStatus(viewingPendingEmployee) === 'APPROVED'
+                            ? '1px solid #bbf7d0'
+                            : resolveApprovalStatus(viewingPendingEmployee) === 'REJECTED'
+                            ? '1px solid #fecaca'
+                            : '1px solid #fde68a',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
                       }}
                     >
-                      <Clock size={11} /> Awaiting Approval
+                      <Clock size={11} /> {resolveApprovalStatus(viewingPendingEmployee) === 'APPROVED' ? 'Approved' : resolveApprovalStatus(viewingPendingEmployee) === 'REJECTED' ? 'Rejected' : 'Awaiting Approval'}
                     </span>
                   </div>
                   <div style={{ fontSize: 'var(--erp-text-body)', color: '#64748b', marginTop: '2px' }}>

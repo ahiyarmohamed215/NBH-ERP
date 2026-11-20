@@ -9,7 +9,7 @@ import NbhLogo from './components/NbhLogo';
 import {canUseRecycleBin} from './utils/recycleBinAccess';
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal';
 import useErpShortcuts from './hooks/useErpShortcuts';
-import {canAccessModule,canAccessTab,resolveModuleTab,DEFAULT_MODULE_TABS} from './utils/moduleAccess';
+import {canAccessModule,canAccessTab,resolveModuleTab,DEFAULT_MODULE_TABS,isAdministrator} from './utils/moduleAccess';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import WorkspaceFallback from './components/WorkspaceFallback';
 import { RouterProvider, useRouter } from './router/RouterContext';
@@ -138,13 +138,7 @@ function AppContent() {
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
 
   const isSuperAdmin = Boolean(
-    user?.roles?.includes('ROLE_SUPER_ADMIN') ||
-    user?.roles?.includes('SUPER_ADMIN') ||
-    user?.roles?.includes('ROLE_ADMIN') ||
-    (Array.isArray(user?.roles) && user.roles.some((r) => {
-      const name = typeof r === 'string' ? r : r?.name;
-      return name === 'ROLE_ADMIN' || name === 'ROLE_SUPER_ADMIN' || name === 'SUPER_ADMIN';
-    }))
+    isAdministrator(user)
   );
   const userPermissions = user?.permissions || [];
 
@@ -425,6 +419,7 @@ function AppContent() {
       effectiveSub = 'day-summary';
     }
 
+    effectiveSub = resolveModuleTab(user, targetView, effectiveSub, DEFAULT_MODULE_TABS[targetView]) || effectiveSub;
     const targetUrl = buildUrl(targetView, effectiveSub, params);
     navigate(targetUrl);
   }, [user, navigate]);

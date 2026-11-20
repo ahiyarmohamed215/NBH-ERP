@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { matchRoute, buildUrl, resolveLegacyHash, ROUTE_DEFINITIONS } from './routes';
-import { canAccessModule, canAccessTab } from '../utils/moduleAccess';
+import { canAccessModule, canAccessTab, resolveModuleTab, DEFAULT_MODULE_TABS } from '../utils/moduleAccess';
 
 const RouterContext = createContext(null);
 
@@ -48,7 +48,14 @@ export function RouterProvider({ children, user }) {
   const currentRoute = routeResolution.route;
   const routeParams = routeResolution.params;
   const currentView = currentRoute?.view || (locationState.pathname === '/' ? 'dashboard' : 'not-found');
-  const subTab = currentRoute?.tab || '';
+  const subTab = useMemo(() => {
+    if (!currentRoute?.tab) return '';
+    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/reports', '/employees', '/customers', '/payments'].includes(currentRoute.path);
+    if (isRoot) {
+      return resolveModuleTab(user, currentRoute.view, currentRoute.tab, DEFAULT_MODULE_TABS[currentRoute.view]) || currentRoute.tab;
+    }
+    return currentRoute.tab;
+  }, [currentRoute, user]);
 
   // Optional human-readable label for deep-linked entity (e.g. INV-2026-0001 instead of raw inv_...)
   const [documentLabel, setDocumentLabel] = useState(null);
@@ -138,8 +145,9 @@ export function RouterProvider({ children, user }) {
       return false;
     }
 
-    // Check tab permission if tab is specified
-    if (currentRoute.tab && !canAccessTab(user, currentRoute.view, currentRoute.tab)) {
+    // Check tab permission if tab is specified and not a module root route
+    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/reports', '/employees', '/customers', '/payments'].includes(currentRoute.path);
+    if (!isRoot && currentRoute.tab && !canAccessTab(user, currentRoute.view, currentRoute.tab)) {
       return false;
     }
 

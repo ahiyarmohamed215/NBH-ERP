@@ -5331,8 +5331,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                               {filteredCustomerInvoices.length === 0 ? (
                                 <SalesTableEmptyState
                                   colSpan={8}
-                                  title={customerInvoices?.length ? 'No Invoices Match Your Filters' : 'No Invoices Found'}
-                                  description={customerInvoices?.length ? 'Try adjusting your search query or status filter.' : `No invoices recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                  title={historyInvoices?.length ? 'No Invoices Match Your Filters' : 'No Invoices Found'}
+                                  description={historyInvoices?.length ? 'Try adjusting your search query or status filter.' : `No invoices recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
                                 />
                               ) : (
                                 filteredCustomerInvoices.map((inv) => {
@@ -5515,8 +5515,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                               {filteredCustomerPayments.length === 0 ? (
                                 <SalesTableEmptyState
                                   colSpan={7}
-                                  title={customerPayments?.length ? 'No Payments Match Your Filters' : 'No Payment Receipts Found'}
-                                  description={customerPayments?.length ? 'Try adjusting your search query.' : `No payments recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                  title={historyPayments?.length ? 'No Payments Match Your Filters' : 'No Payment Receipts Found'}
+                                  description={historyPayments?.length ? 'Try adjusting your search query.' : `No payments recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
                                 />
                               ) : (
                                 filteredCustomerPayments.map((pmt) => (
@@ -5589,8 +5589,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                               {filteredCustomerCheques.length === 0 ? (
                                 <SalesTableEmptyState
                                   colSpan={7}
-                                  title={customerCheques?.length ? 'No Cheques Match Your Filters' : 'No Cheques Found'}
-                                  description={customerCheques?.length ? 'Try adjusting your search query.' : `No cheques recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
+                                  title={historyCheques?.length ? 'No Cheques Match Your Filters' : 'No Cheques Found'}
+                                  description={historyCheques?.length ? 'Try adjusting your search query.' : `No cheques recorded for ${selectedHistoryCustomer?.name || 'this customer'}.`}
                                 />
                               ) : (
                                 filteredCustomerCheques.map((chq) => {
