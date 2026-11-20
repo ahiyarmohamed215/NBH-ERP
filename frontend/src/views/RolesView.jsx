@@ -622,7 +622,7 @@ export default function RolesView({ onRoleChange }) {
             disabled={!canEditRole}
             type="button"
             onClick={handleOpenCreateRoleView}
-            className="btn btn-primary erp-button erp-button-primary"
+            className="erp-button erp-button-primary"
             aria-label="New Employee Role"
             title="New Employee Role"
             style={{
@@ -630,11 +630,20 @@ export default function RolesView({ onRoleChange }) {
               padding: '0 16px',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '8px',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
               flexShrink: 0,
+              backgroundColor: '#0284c7',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '6px',
+              fontWeight: 600,
+              fontSize: 'var(--erp-text-button)',
+              transition: 'background-color 0.15s ease',
             }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
           >
             <Plus size={17} /> New Employee Role
           </button>
@@ -858,10 +867,11 @@ export default function RolesView({ onRoleChange }) {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
+            {/* Modal Header (Sales Return Workspace Style) */}
             <div
+              className="sales-return-editor-header"
               style={{
-                padding: '14px 22px',
+                padding: '12px 20px',
                 borderBottom: '1px solid #e2e8f0',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -871,23 +881,17 @@ export default function RolesView({ onRoleChange }) {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                {isCreatingRole && <span className="role-create-title-icon"><ShieldCheck size={20} /></span>}
-                <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', fontWeight: 700, color: '#0f172a' }}>
-                  {isCreatingRole ? 'New Employee Role' : `Update Employee Role: ${roleEditForm.name || selectedRole?.name}`}
-                </h3>
-                <span
-                  style={{
-                    fontSize: 'var(--erp-text-caption)',
-                    fontWeight: 600,
-                    backgroundColor: '#f0f9ff',
-                    color: '#0284c7',
-                    border: '1px solid #bae6fd',
-                    padding: '2px 8px',
-                    borderRadius: '9999px',
-                  }}
-                >
-                  {roleEditForm.selectedEmployeeIds.length} Assigned Staff
+                <span className="sales-return-header-icon-box" style={{ width: 36, height: 36, borderRadius: 8, backgroundColor: '#e0f2fe', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <ShieldCheck size={20} />
                 </span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', fontWeight: 700, color: '#0f172a' }}>
+                    {isCreatingRole ? 'New Employee Role' : `Update Employee Role: ${roleEditForm.name || selectedRole?.name}`}
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 'var(--erp-text-small)', color: '#64748b' }}>
+                    {isCreatingRole ? 'Define role specification, assign staff members, and configure module permissions.' : 'Update role details, assigned staff members, and module permissions.'}
+                  </p>
+                </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -943,184 +947,183 @@ export default function RolesView({ onRoleChange }) {
                 minHeight: 0,
               }}
             >
-              {/* Left Column: Role Details Form Fields */}
+              {/* Left Column: Role Details Form Fields (Sales Return Light Blue Theme) */}
               <div
-                className="role-details-inputs"
+                className="role-details-inputs grn-entry sales-return-entry"
                 style={{
+                  backgroundColor: '#f5f9ff',
+                  border: '1px solid #dbeafe',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '10px',
+                  gap: '8px',
                   overflowY: 'auto',
                   minHeight: 0,
+                  boxSizing: 'border-box',
                 }}
               >
                 <div
-                  className="grn-entry"
+                  className="sales-return-entry-header"
                   style={{
-                    backgroundColor: '#f5f9ff',
-                    border: '1px solid #dbeafe',
-                    borderRadius: '10px',
-                    padding: '12px',
                     display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                    boxSizing: 'border-box',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontWeight: 700,
+                    fontSize: 'var(--erp-text-body, 14px)',
+                    color: '#1e3a8a',
+                    paddingBottom: '6px',
+                    borderBottom: '1px solid #dbeafe',
+                    marginBottom: '2px',
+                    flexShrink: 0,
                   }}
                 >
-                  <div
+                  <Shield size={16} color="#0284c7" />
+                  <span className="sales-return-entry-title">Role Information</span>
+                </div>
+
+                {/* Automatically generated role code */}
+                <div>
+                  <label
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      fontWeight: 700,
-                      fontSize: 'var(--erp-text-subtitle, 14px)',
-                      color: '#1e3a8a',
-                      paddingBottom: '8px',
-                      borderBottom: '1px solid #dbeafe',
-                      flexShrink: 0,
+                      display: 'block',
+                      fontSize: 'var(--erp-text-caption, 12px)',
+                      fontWeight: 600,
+                      color: '#475569',
+                      marginBottom: '7px',
                     }}
                   >
-                    <Shield size={16} color="#0284c7" />
-                    <span>Role Information</span>
+                    Role Code
+                  </label>
+                  <div
+                    className="role-code-display"
+                    aria-label="Role code"
+                    style={{
+                      width: '100%',
+                      height: '36px',
+                      padding: '0 10px',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '6px',
+                      backgroundColor: '#ffffff',
+                      color: '#64748b',
+                      fontFamily: 'monospace',
+                      boxSizing: 'border-box',
+                      fontSize: 'var(--erp-text-field, 13px)',
+                      display: 'flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    {isCreatingRole ? 'Auto-generated when saved' : roleEditForm.roleCode || '—'}
                   </div>
+                </div>
 
-                  {/* Automatically generated role code */}
+                {/* Role Name Input */}
+                <div>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: 'var(--erp-text-caption, 12px)',
+                      fontWeight: 600,
+                      color: '#475569',
+                      marginBottom: '7px',
+                    }}
+                  >
+                    Role Name <span style={{ color: '#e11d48' }}>*</span>
+                  </label>
+                  <input
+                    className="erp-field input-glass"
+                    type="text"
+                    aria-label="Role name"
+                    aria-required="true"
+                    placeholder="e.g. WAREHOUSE_SUPERVISOR"
+                    value={roleEditForm.name}
+                    onChange={(e) => setRoleEditForm({ ...roleEditForm, name: e.target.value })}
+                    disabled={selectedRole && selectedRole.name === 'ROLE_ADMIN'}
+                    style={{
+                      width: '100%',
+                      height: '36px',
+                      padding: '0 10px',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '6px',
+                      backgroundColor: selectedRole && selectedRole.name === 'ROLE_ADMIN' ? '#f1f5f9' : '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box',
+                      fontSize: 'var(--erp-text-field, 13px)',
+                      fontWeight: 500,
+                      transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+                    }}
+                  />
+                </div>
+
+                {!isCreatingRole && (
                   <div>
                     <label
                       style={{
                         display: 'block',
-                        fontSize: 'var(--erp-text-caption, 11px)',
+                        fontSize: 'var(--erp-text-caption, 12px)',
                         fontWeight: 600,
                         color: '#475569',
-                        marginBottom: '6px',
+                        marginBottom: '7px',
                       }}
                     >
-                      Role Code
+                      Status
                     </label>
-                    <div
-                      className="role-code-display"
-                      aria-label="Role code"
+                    <FilterSelect
+                      value={roleEditForm.status}
+                      onChange={(e) => setRoleEditForm({ ...roleEditForm, status: e.target.value })}
                       style={{
                         width: '100%',
                         height: '36px',
-                        padding: '0 10px',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '6px',
-                        backgroundColor: '#ffffff',
-                        color: '#64748b',
-                        fontFamily: 'monospace',
-                        boxSizing: 'border-box',
-                        fontSize: 'var(--erp-text-field)',
-                        display: 'flex',
-                        alignItems: 'center',
-                      }}
-                    >
-                      {isCreatingRole ? 'Auto-generated when saved' : roleEditForm.roleCode || '—'}
-                    </div>
-                  </div>
-
-                  {/* Role Name Input */}
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: 'var(--erp-text-caption, 11px)',
-                        fontWeight: 600,
-                        color: '#475569',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      Role Name <span style={{ color: '#e11d48' }}>*</span>
-                    </label>
-                    <input
-                      className="erp-field input-glass"
-                      type="text"
-                      aria-label="Role name"
-                      aria-required="true"
-                      placeholder="e.g. WAREHOUSE_SUPERVISOR"
-                      value={roleEditForm.name}
-                      onChange={(e) => setRoleEditForm({ ...roleEditForm, name: e.target.value })}
-                      disabled={selectedRole && selectedRole.name === 'ROLE_ADMIN'}
-                      style={{
-                        width: '100%',
-                        height: '36px',
-                        padding: '0 10px',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '6px',
-                        backgroundColor: selectedRole && selectedRole.name === 'ROLE_ADMIN' ? '#f1f5f9' : '#ffffff',
-                        color: '#0f172a',
-                        boxSizing: 'border-box',
-                        fontSize: 'var(--erp-text-field)',
-                      }}
-                    />
-                  </div>
-
-                  {!isCreatingRole && (
-                    <div>
-                      <label
-                        style={{
-                          display: 'block',
-                          fontSize: 'var(--erp-text-caption, 11px)',
-                          fontWeight: 600,
-                          color: '#475569',
-                          marginBottom: '6px',
-                        }}
-                      >
-                        Status
-                      </label>
-                      <FilterSelect
-                        value={roleEditForm.status}
-                        onChange={(e) => setRoleEditForm({ ...roleEditForm, status: e.target.value })}
-                        style={{
-                          width: '100%',
-                          height: '36px',
-                          border: '1px solid #cbd5e1',
-                          borderRadius: '6px',
-                          backgroundColor: '#ffffff',
-                          color: '#0f172a',
-                        }}
-                      >
-                        <option value="ACTIVE">Active</option>
-                        <option value="INACTIVE">Inactive</option>
-                        <option value="DRAFT">Draft</option>
-                      </FilterSelect>
-                    </div>
-                  )}
-
-                  {/* Description Textarea */}
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: 'var(--erp-text-caption, 11px)',
-                        fontWeight: 600,
-                        color: '#475569',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      Description / Notes
-                    </label>
-                    <textarea
-                      className="erp-field input-glass"
-                      rows="4"
-                      aria-label="Role remarks"
-                      placeholder="e.g. Responsible for dispatch verification, branch stock management, and gate pass approvals."
-                      value={roleEditForm.description}
-                      onChange={(e) => setRoleEditForm({ ...roleEditForm, description: e.target.value })}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
                         border: '1px solid #cbd5e1',
                         borderRadius: '6px',
                         backgroundColor: '#ffffff',
                         color: '#0f172a',
-                        boxSizing: 'border-box',
-                        fontSize: 'var(--erp-text-field)',
-                        resize: 'vertical',
-                        ...(isCreatingRole ? { height: 'calc(4lh + 18px + 3cm)', minHeight: 'calc(4lh + 18px + 3cm)' } : {}),
+                        fontSize: 'var(--erp-text-field, 13px)',
+                        fontWeight: 500,
                       }}
-                    />
+                    >
+                      <option value="ACTIVE">Active</option>
+                      <option value="INACTIVE">Inactive</option>
+                      <option value="DRAFT">Draft</option>
+                    </FilterSelect>
                   </div>
+                )}
+
+                {/* Description Textarea */}
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: 'var(--erp-text-caption, 12px)',
+                      fontWeight: 600,
+                      color: '#475569',
+                      marginBottom: '7px',
+                    }}
+                  >
+                    Description / Notes
+                  </label>
+                  <textarea
+                    className="erp-field input-glass"
+                    rows="4"
+                    aria-label="Role remarks"
+                    placeholder="e.g. Responsible for dispatch verification, branch stock management, and gate pass approvals."
+                    value={roleEditForm.description}
+                    onChange={(e) => setRoleEditForm({ ...roleEditForm, description: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '6px',
+                      backgroundColor: '#ffffff',
+                      color: '#0f172a',
+                      boxSizing: 'border-box',
+                      fontSize: 'var(--erp-text-field, 13px)',
+                      fontWeight: 500,
+                      resize: 'vertical',
+                      transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+                      ...(isCreatingRole ? { height: 'calc(4lh + 18px + 3cm)', minHeight: 'calc(4lh + 18px + 3cm)' } : {}),
+                    }}
+                  />
                 </div>
               </div>
 
@@ -1418,10 +1421,11 @@ export default function RolesView({ onRoleChange }) {
               </div>
             </div>
 
-            {/* Modal Footer */}
+            {/* Modal Footer (GRN Button Theme) */}
             <div
+              className="grn-form-actions"
               style={{
-                padding: '12px 22px',
+                padding: '12px 20px',
                 borderTop: '1px solid #e2e8f0',
                 display: 'flex',
                 justifyContent: 'flex-end',
@@ -1430,27 +1434,41 @@ export default function RolesView({ onRoleChange }) {
                 flexShrink: 0,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <button
-                className="erp-button"
-                type="button"
-                onClick={() => {
-                  if (selectedRole) {
-                    setRouteModalMode('view');
-                  } else {
-                    handleCloseRoleView();
-                  }
-                }}
-                style={{
-                  padding: '8px 18px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#ffffff',
-                  color: '#475569',
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
+                  className="erp-button"
+                  type="button"
+                  onClick={() => {
+                    if (selectedRole) {
+                      setRouteModalMode('view');
+                    } else {
+                      handleCloseRoleView();
+                    }
+                  }}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#475569',
+                    fontSize: 'var(--erp-text-button)',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = '#f8fafc';
+                    e.currentTarget.style.borderColor = '#94a3b8';
+                    e.currentTarget.style.color = '#334155';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = '#ffffff';
+                    e.currentTarget.style.borderColor = '#cbd5e1';
+                    e.currentTarget.style.color = '#475569';
+                  }}
+                >
+                  Cancel
+                </button>
 
                 {isCreatingRole && (
                   <button
@@ -1459,15 +1477,26 @@ export default function RolesView({ onRoleChange }) {
                     onClick={(e) => handleSubmit(e, true)}
                     disabled={saving}
                     style={{
-                      padding: '8px 18px',
+                      padding: '8px 16px',
+                      borderRadius: '6px',
                       border: '1px solid #cbd5e1',
-                      backgroundColor: '#ffffff',
-                      color: '#334155',
-                      cursor: 'pointer',
+                      backgroundColor: '#f8fafc',
+                      color: '#0f172a',
+                      fontSize: 'var(--erp-text-button)',
                       fontWeight: 600,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = '#f1f5f9';
+                      e.currentTarget.style.borderColor = '#94a3b8';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = '#f8fafc';
+                      e.currentTarget.style.borderColor = '#cbd5e1';
                     }}
                   >
-                    Save as Draft
+                    Save Draft
                   </button>
                 )}
 
@@ -1478,12 +1507,20 @@ export default function RolesView({ onRoleChange }) {
                   disabled={saving}
                   style={{
                     padding: '8px 20px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    fontSize: 'var(--erp-text-button)',
+                    fontWeight: 600,
+                    cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    cursor: 'pointer',
-                    fontWeight: 600,
+                    transition: 'background-color 0.15s ease',
                   }}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
                 >
                   {saving ? (
                     <>

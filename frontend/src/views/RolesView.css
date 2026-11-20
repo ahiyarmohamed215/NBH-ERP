@@ -306,14 +306,26 @@
 .role-permission-option > svg { color:#0284c7; flex-shrink:0; margin-top:2px; }
 .role-permission-empty { padding:24px; color:#64748b; text-align:center; }
 
-/* New Employee Role form fields: match the New Delivery / Delivery Routes page theme and colours */
+/* Sales Return page theme: light blue container (#f5f9ff), subtle border (#dbeafe), crisp textbox styling */
 .role-create-workspace input.erp-field:not(:disabled),
 .role-create-workspace textarea.erp-field:not(:disabled),
 .role-create-workspace .role-details-inputs input.erp-field,
 .role-create-workspace .role-details-inputs textarea.erp-field {
   background: #ffffff !important;
   border: 1px solid #cbd5e1 !important;
+  border-radius: 6px !important;
   color: #0f172a !important;
+  font-family: inherit !important;
+  font-size: var(--erp-text-field, 13px) !important;
+  font-weight: 500 !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.role-create-workspace input.erp-field:hover,
+.role-create-workspace textarea.erp-field:hover,
+.role-create-workspace .role-details-inputs input.erp-field:hover,
+.role-create-workspace .role-details-inputs textarea.erp-field:hover {
+  border-color: #94a3b8 !important;
 }
 
 .role-create-workspace input.erp-field:focus,
@@ -321,8 +333,8 @@
 .role-create-workspace .role-details-inputs input.erp-field:focus,
 .role-create-workspace .role-details-inputs textarea.erp-field:focus {
   border-color: #0284c7 !important;
-  outline: 2px solid #bae6fd !important;
-  outline-offset: 1px !important;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15) !important;
+  outline: none !important;
   background: #ffffff !important;
 }
 
@@ -361,17 +373,20 @@
 }
 .role-create-workspace .role-details-inputs::-webkit-scrollbar,
 .role-create-workspace .role-details-inputs textarea::-webkit-scrollbar { display: none; }
+.role-create-workspace .role-details-inputs,
+.role-create-workspace .role-details-inputs.grn-entry,
+.role-create-workspace .role-details-inputs.sales-return-entry,
 .role-create-workspace .role-details-inputs > div {
   background: #f5f9ff !important;
   border: 1px solid #dbeafe !important;
   border-radius: 10px !important;
-  padding: 12px !important;
+  padding: 10px 12px !important;
 }
 .role-create-workspace .role-details-inputs textarea {
   scrollbar-width: none;
 }
 
-/* Align fields and search controls with the invoice/delivery workspaces. */
+/* Align fields and search controls with the sales return/grn workspaces. */
 .role-create-workspace .role-details-inputs input.erp-field,
 .role-create-workspace .role-code-display {
   height: 36px !important;
