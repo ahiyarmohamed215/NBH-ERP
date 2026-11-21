@@ -47,6 +47,16 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     });
   };
 
+  const APPROVAL_TABLE_COLUMNS = [
+    { key: 'code', label: 'Employee Code', width: '130px', align: 'left' },
+    { key: 'name', label: 'Employee Name', minWidth: '180px', align: 'left' },
+    { key: 'phone', label: 'Phone Number', width: '140px', align: 'left' },
+    { key: 'email', label: 'Email', minWidth: '200px', align: 'left' },
+    { key: 'registered', label: 'Registered', width: '120px', align: 'left' },
+    { key: 'status', label: 'Status', width: '110px', align: 'left' },
+    { key: 'action', label: 'Action', width: '120px', align: 'right' },
+  ];
+
   // Old links to unfinished modules fall back to the employee list.
   const resolveTab = tab => {
     if (tab === 'password-resets') return 'password-resets';
@@ -1589,26 +1599,26 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className={`erp-table${!loading && !filteredEmployees.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loading && !filteredEmployees.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '1000px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
-                    <th className="erp-table-heading" style={{ width: '140px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '130px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       EMPLOYEE CODE
                     </th>
                     <th className="erp-table-heading" style={{ minWidth: '180px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       EMPLOYEE NAME
                     </th>
-                    <th className="erp-table-heading" style={{ width: '160px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '150px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       ROLE
                     </th>
-                    <th className="erp-table-heading" style={{ minWidth: '200px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ minWidth: '190px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       PHONE / EMAIL
                     </th>
-                    <th className="erp-table-heading" style={{ width: '130px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '120px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       JOINED
                     </th>
 
-                    <th className="erp-table-heading" style={{ width: '160px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading" style={{ width: '110px', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       STATUS
                     </th>
                     <th className="erp-table-heading erp-table-actions" style={{ width: '120px', textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
@@ -1693,7 +1703,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
 
 
-                          <td className="erp-table-cell">
+                          <td className="erp-table-cell" style={{ width: '110px', whiteSpace: 'nowrap' }}>
                             <StatusBadge
                               status={status}
                               title={`Status: ${status}${canEditUser && status !== 'DRAFT' && !isSuperAdminUser(emp) ? ' · Click to change status' : ''}`}
@@ -1704,7 +1714,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                             />
                           </td>
 
-                          <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
+                          <td className="erp-table-cell erp-table-actions" style={{ width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
                               {!isSuperAdminUser(emp) && canEditUser && (
                                 <button
@@ -1913,16 +1923,25 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       overflow: 'auto',
                     }}
                   >
-                    <table className={`glass-table erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                    <table className={`glass-table erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '960px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
                       <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: '#f8fafc' }}>
                         <tr>
-                          {['Employee Code', 'Employee Name', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'].map(label => (
+                          {APPROVAL_TABLE_COLUMNS.map(col => (
                             <th
-                              className={`erp-table-heading${label === 'Action' ? ' erp-table-actions' : ''}`}
-                              key={label}
-                              style={{ position: 'sticky', top: 0, zIndex: 1, background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}
+                              className={`erp-table-heading${col.key === 'action' ? ' erp-table-actions' : ''}`}
+                              key={col.label}
+                              style={{
+                                width: col.width,
+                                minWidth: col.minWidth,
+                                textAlign: col.align,
+                                position: 'sticky',
+                                top: 0,
+                                zIndex: 1,
+                                background: '#f8fafc',
+                                borderBottom: '1px solid #e2e8f0',
+                              }}
                             >
-                              {label}
+                              {col.label}
                             </th>
                           ))}
                         </tr>
@@ -1952,10 +1971,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                               title={resolveApprovalStatus(person) === 'PENDING' ? "Click row to assign roles and review registration" : "Click row to view registration details"}
                             >
-                              <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
+                              <td className="erp-table-cell erp-table-code" style={{ width: '130px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', whiteSpace: 'nowrap' }}>
                                 {staffCode(person)}
                               </td>
-                              <td className="erp-table-cell">
+                              <td className="erp-table-cell" style={{ minWidth: '180px' }}>
                                 <div>
                                   <div style={{ fontWeight: 600, color: '#0f172a' }}>
                                     {person.fullName || person.username}
@@ -1965,7 +1984,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                   </div>
                                 </div>
                               </td>
-                              <td className="erp-table-cell" style={{ color: '#475569' }}>
+                              <td className="erp-table-cell" style={{ width: '140px', color: '#475569', whiteSpace: 'nowrap' }}>
                                 {person.phone ? (
                                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                     <Phone size={12} style={{ color: '#94a3b8' }} />
@@ -1973,7 +1992,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                   </span>
                                 ) : '—'}
                               </td>
-                              <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                              <td className="erp-table-cell" style={{ minWidth: '200px', color: '#64748b' }}>
                                 {person.email ? (
                                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                     <Mail size={12} style={{ color: '#94a3b8' }} />
@@ -1981,13 +2000,13 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                   </span>
                                 ) : '—'}
                               </td>
-                              <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                              <td className="erp-table-cell" style={{ width: '120px', color: '#64748b', whiteSpace: 'nowrap' }}>
                                 {formatJoinedDate(person.createdAt)}
                               </td>
-                              <td className="erp-table-cell">
+                              <td className="erp-table-cell" style={{ width: '110px', whiteSpace: 'nowrap' }}>
                                 <StatusBadge status={resolveApprovalStatus(person)} />
                               </td>
-                              <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
+                              <td className="erp-table-cell erp-table-actions" style={{ width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 <div className="erp-row-actions" style={{ justifyContent: 'flex-end', gap: '6px' }}>
                                   {canEditUser && resolveApprovalStatus(person) === 'PENDING' && (
                                     <button
@@ -1998,12 +2017,14 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                         color: '#ffffff',
                                         borderRadius: '6px',
                                         fontWeight: 600,
-                                        padding: '5px 12px',
+                                        padding: '4px 10px',
                                         border: 'none',
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '5px',
+                                        gap: '4px',
                                         cursor: 'pointer',
+                                        fontSize: 'var(--erp-text-caption, 12px)',
+                                        whiteSpace: 'nowrap',
                                       }}
                                       title="Assign roles"
                                       aria-label="Assign roles"
@@ -2111,15 +2132,25 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   overflow: 'auto',
                 }}
               >
-                <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '960px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
                   <thead>
                     <tr>
-                      {['Employee Code', 'Employee Name', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'].map(label => (
+                      {APPROVAL_TABLE_COLUMNS.map(col => (
                         <th
-                          className={`erp-table-heading${label === 'Action' ? ' erp-table-actions' : ''}`}
-                          key={label}
+                          className={`erp-table-heading${col.key === 'action' ? ' erp-table-actions' : ''}`}
+                          key={col.label}
+                          style={{
+                            width: col.width,
+                            minWidth: col.minWidth,
+                            textAlign: col.align,
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 1,
+                            background: '#f8fafc',
+                            borderBottom: '1px solid #e2e8f0',
+                          }}
                         >
-                          {label}
+                          {col.label}
                         </th>
                       ))}
                     </tr>
@@ -2155,10 +2186,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                           title="Click row to view registration details"
                         >
-                          <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
+                          <td className="erp-table-cell erp-table-code" style={{ width: '130px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', whiteSpace: 'nowrap' }}>
                             {staffCode(person)}
                           </td>
-                          <td className="erp-table-cell">
+                          <td className="erp-table-cell" style={{ minWidth: '180px' }}>
                             <div>
                               <div style={{ fontWeight: 600, color: '#0f172a' }}>
                                 {person.fullName || person.username}
@@ -2168,7 +2199,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               </div>
                             </div>
                           </td>
-                          <td className="erp-table-cell" style={{ color: '#475569' }}>
+                          <td className="erp-table-cell" style={{ width: '140px', color: '#475569', whiteSpace: 'nowrap' }}>
                             {person.phone ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                 <Phone size={12} style={{ color: '#94a3b8' }} />
@@ -2176,7 +2207,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                          <td className="erp-table-cell" style={{ minWidth: '200px', color: '#64748b' }}>
                             {person.email ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                 <Mail size={12} style={{ color: '#94a3b8' }} />
@@ -2184,14 +2215,14 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                          <td className="erp-table-cell" style={{ width: '120px', color: '#64748b', whiteSpace: 'nowrap' }}>
                             {formatJoinedDate(person.createdAt)}
                           </td>
-                          <td className="erp-table-cell">
+                          <td className="erp-table-cell" style={{ width: '110px', whiteSpace: 'nowrap' }}>
                             <StatusBadge status={resolveApprovalStatus(person)} />
                           </td>
-                          <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
-                            <div className="erp-row-actions" style={{ justifyContent: 'flex-end' }}>
+                          <td className="erp-table-cell erp-table-actions" style={{ width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <div className="erp-row-actions" style={{ justifyContent: 'flex-end', gap: '6px' }}>
                               {canEditUser && resolveApprovalStatus(person) === 'PENDING' && (
                                 <button
                                   type="button"

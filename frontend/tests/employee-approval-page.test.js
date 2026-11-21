@@ -121,14 +121,20 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(pendingBtn, 'Button beside the search bar called "Pending Approvals" exists');
     assert.ok(pendingBtn.classList.contains('employee-approvals-review-button'), 'Pending Approvals button uses warehouse review styling');
 
-    // 2. Verify Table Columns
+    // 2. Verify Table Columns and proper alignments
     // Expected: Employee Code, Employee Name, Phone Number, Email, Registered, Status, Action
-    const ths = [...approvalSection.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    const thElements = [...approvalSection.querySelectorAll('thead th')];
+    const ths = thElements.map(th => th.textContent.trim());
     assert.deepEqual(
       ths,
       ['Employee Code', 'Employee Name', 'Phone Number', 'Email', 'Registered', 'Status', 'Action'],
       'Table headers match required columns'
     );
+    const tableEl = approvalSection.querySelector('table');
+    assert.equal(tableEl.style.tableLayout, 'fixed', 'Table uses fixed layout for balanced column spacing');
+    assert.equal(thElements[5].style.width, '110px', 'Status column has fixed compact width of 110px');
+    assert.equal(thElements[6].style.width, '120px', 'Action column has width of 120px');
+    assert.equal(thElements[6].style.textAlign, 'right', 'Action column is right aligned');
 
     // 3. Verify Status Filter Dropdown exists with required options
     const statusFilterTrigger = toolbar.querySelector('button[title="Filter approvals by status"]');
@@ -242,6 +248,12 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.equal(approvalSection.querySelector('.onhold-review-body select[aria-label="Filter approvals by status"]'), null, 'Status filter is removed from queue toolbar');
     assert.equal(approvalSection.textContent.includes('awaiting review'), false, 'Footer text showing pending registrations awaiting review is removed');
     assert.equal(approvalSection.querySelector('.grn-form-actions'), null, 'Pinned footer actions with Close button is removed');
+    const queueTable = approvalSection.querySelector('.onhold-review-body table');
+    assert.equal(queueTable.style.tableLayout, 'fixed', 'Queue table uses fixed layout');
+    const queueThs = [...queueTable.querySelectorAll('thead th')];
+    assert.equal(queueThs[5].style.width, '110px', 'Queue table Status column has width 110px');
+    assert.equal(queueThs[6].style.width, '120px', 'Queue table Action column has width 120px');
+    assert.equal(queueThs[6].style.textAlign, 'right', 'Queue table Action column is right aligned');
     const reviewBtn = switchedPendingRows[0].querySelector('.onhold-queue-review-action');
     assert.ok(reviewBtn, 'Action button renders as Review pill button');
     assert.equal(reviewBtn.textContent.trim(), 'Review');
