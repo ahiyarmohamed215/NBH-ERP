@@ -624,20 +624,19 @@ export default function AdjustmentWorkspace({
             <table className="glass-table erp-table" style={{ margin: 0, width: "100%" }}>
               <thead>
                 <tr>
-                  <th className="erp-table-heading">Product code</th>
-                  <th className="erp-table-heading">Product name</th>
+                  <th className="erp-table-heading">Product</th>
                   <th className="erp-table-heading">Warehouse</th>
                   <th className="erp-table-heading">Linked GRN</th>
                   <th className="grn-number erp-table-heading">Available</th>
                   <th className="grn-number erp-table-heading">Adjust Qty</th>
-                  <th className="grn-number erp-table-heading">After</th>
+                  <th className="erp-table-heading">Reason</th>
                   <th className="grn-number erp-table-heading erp-table-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="grn-empty erp-table-cell" style={{ textAlign: "center", padding: "32px 16px", color: "#64748b" }}>
+                    <td colSpan="7" className="grn-empty erp-table-cell" style={{ textAlign: "center", padding: "32px 16px", color: "#64748b" }}>
                       Search a product and add it to the adjustment.
                     </td>
                   </tr>
@@ -648,19 +647,24 @@ export default function AdjustmentWorkspace({
                       className={editingIndex === index ? "grn-editing-row" : ""}
                     >
                       <td className="erp-table-cell">
-                        <strong className="grn-product-code" style={{ fontFamily: "monospace", color: "#0284c7" }}>
-                          {item.productCode}
-                        </strong>
-                      </td>
-                      <td className="erp-table-cell">
-                        <div>
-                          <strong>{item.productName}</strong>
-                          {item.reason && (
-                            <div style={{ fontSize: "var(--erp-text-caption)", color: "#64748b" }}>
-                              {item.reason}
-                            </div>
-                          )}
+                        <div style={{ fontWeight: 600, color: "#0f172a", lineHeight: 1.25 }}>
+                          {item.productName}
                         </div>
+                        {item.productCode && (
+                          <div
+                            className="grn-product-code"
+                            style={{
+                              fontFamily: "monospace",
+                              fontWeight: 700,
+                              fontSize: "var(--erp-text-caption)",
+                              color: "#0284c7",
+                              marginTop: "2px",
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            {item.productCode}
+                          </div>
+                        )}
                       </td>
                       <td className="erp-table-cell">{item.warehouseName || "—"}</td>
                       <td className="erp-table-cell">{item.sourceGrnNumber || "—"}</td>
@@ -668,7 +672,7 @@ export default function AdjustmentWorkspace({
                       <td className="grn-number erp-table-cell" style={{ fontWeight: 700, color: form.type === "Reduction" ? "#e11d48" : "#16a34a" }}>
                         {form.type === "Reduction" ? `-${item.quantity}` : `+${item.quantity}`}
                       </td>
-                      <td className="grn-number erp-table-cell">{item.after}</td>
+                      <td className="erp-table-cell">{item.reason || "—"}</td>
                       <td className="grn-number erp-table-cell erp-table-actions">
                         <div className="grn-row-actions" style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
                           <button
