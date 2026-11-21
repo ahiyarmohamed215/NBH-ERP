@@ -5,6 +5,13 @@ import {dateRangePosition} from './DateRangePicker';
 import './PurchaseProductSearch.css';
 import './EmployeeRoleSelect.css';
 
+export const roleCode = role => {
+  if (!role || typeof role === 'string') return '';
+  if (role.roleCode && String(role.roleCode).trim()) return String(role.roleCode).trim();
+  if (role.id != null) return 'ROL-' + String(role.id).padStart(3, '0');
+  return '';
+};
+
 export default function EmployeeRoleSelect({roles, value, formatRoleName, onToggle, onClear, isSuperAdmin, invalid}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -13,7 +20,7 @@ export default function EmployeeRoleSelect({roles, value, formatRoleName, onTogg
   const root = useRef(null), input = useRef(null), popup = useRef(null);
   const id = useId();
   const nameOf = role => typeof role === 'string' ? role : role.name;
-  const matches = roles.filter(role => [nameOf(role), formatRoleName(nameOf(role)), role.description || ''].some(text => text.toLowerCase().includes(query.trim().toLowerCase())));
+  const matches = roles.filter(role => [nameOf(role), formatRoleName(nameOf(role)), roleCode(role), role.description || ''].some(text => text.toLowerCase().includes(query.trim().toLowerCase())));
   const locked = name => isSuperAdmin && ['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(name);
   const close = () => {setOpen(false); setQuery('');};
   const toggle = name => {if (!locked(name)) {onToggle(name); input.current?.focus();}};
@@ -71,9 +78,15 @@ export default function EmployeeRoleSelect({roles, value, formatRoleName, onTogg
       <div id={id} role="listbox" aria-label="Available roles" aria-multiselectable="true" className="purchase-product-results">
         {matches.map((role, index) => {
           const name = nameOf(role), selected = value.includes(name);
+          const rCode = roleCode(role);
           return <button key={name} id={`${id}-${index}`} type="button" role="option" tabIndex={-1} data-role={name} aria-selected={selected} data-active={index === active} disabled={locked(name)} onMouseEnter={() => setActive(index)} onMouseDown={event => event.preventDefault()} onClick={() => toggle(name)}>
-            <span className="purchase-result-product"><span className="purchase-result-name">{formatRoleName(name)}</span></span>
-            {selected && <Check size={14} />}
+            <span className="purchase-result-product employee-role-result-row">
+              <span className="purchase-result-name">{formatRoleName(name)}</span>
+              <span className="employee-role-meta">
+                {rCode && <span className="purchase-result-code employee-role-code">{rCode}</span>}
+                {selected && <Check size={14} />}
+              </span>
+            </span>
           </button>;
         })}
         {!matches.length && <p>{query ? 'No matching roles' : 'No active roles available'}</p>}

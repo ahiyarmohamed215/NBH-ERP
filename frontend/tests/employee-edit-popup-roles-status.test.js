@@ -141,7 +141,10 @@ test('Employee Edit popup shows correct active status and role search dropdown f
     const dropdownList = document.querySelector('[role="listbox"][aria-label="Available roles"]');
     assert.ok(dropdownList, 'Role dropdown list opens when focused/clicked');
     assert.ok(dropdownList.textContent.includes('Cashier'), 'Dropdown contains Cashier role');
-    assert.equal(dropdownList.querySelector('[data-role="ROLE_STAFF"]').textContent.trim(), 'Staff', 'Dropdown shows the role name without its description');
+    const staffItem = dropdownList.querySelector('[data-role="ROLE_STAFF"]');
+    assert.ok(staffItem.querySelector('.purchase-result-name').textContent.includes('Staff'), 'Dropdown shows the role name');
+    assert.ok(staffItem.querySelector('.employee-role-code').textContent.includes('ROL-003'), 'Dropdown shows the role code on the right side');
+    assert.ok(!staffItem.textContent.includes('General Staff'), 'Dropdown does not show description');
 
     // Filter roles by typing in the search input
     await act(async () => {
