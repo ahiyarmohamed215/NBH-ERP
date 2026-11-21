@@ -761,63 +761,88 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
               flexShrink: 0,
             }}
           >
-            {/* Left Control: Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-              <Search
-                size={17}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '11px',
-                  color: '#94a3b8',
-                  pointerEvents: 'none',
-                }}
-              />
-              <input className="erp-field"
-                type="text"
-                placeholder="Search GRNs by #, supplier, invoice..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
-                  boxShadow: 'none',
-                  transition: 'border-color 0.15s ease',
-                }}
-                onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#0284c7';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-                onBlur={(e) => {
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
+            {/* Left Control: Search Input and New Goods Received button beside it */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+                <Search
+                  size={17}
                   style={{
                     position: 'absolute',
-                    right: '10px',
-                    top: '10px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
+                    left: '12px',
+                    top: '11px',
                     color: '#94a3b8',
-                    padding: '2px',
+                    pointerEvents: 'none',
                   }}
-                  title="Clear search text"
-                >
-                  <X size={15} />
-                </button>
-              )}
+                />
+                <input className="erp-field"
+                  type="text"
+                  placeholder="Search GRNs by #, supplier, invoice..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  style={{
+                    width: '100%',
+                    height: '38px',
+                    padding: '0 32px 0 38px',
+                    border: '1px solid #cbd5e1',
+                    outline: 'none',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box',
+                    boxShadow: 'none',
+                    transition: 'border-color 0.15s ease',
+                  }}
+                  onFocus={(e) => {
+                    e.currentTarget.style.borderColor = '#0284c7';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
+                  onBlur={(e) => {
+                    e.currentTarget.style.borderColor = '#cbd5e1';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '10px',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: '#94a3b8',
+                      padding: '2px',
+                    }}
+                    title="Clear search text"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+
+              <button
+                disabled={!canEditGrn}
+                type="button"
+                onClick={() => {
+                  resetAll();
+                  resetStagingItem();
+                  setShowGrnForm(true);
+                }}
+                className="btn btn-primary erp-button erp-button-primary"
+                style={{
+                  height: '38px',
+                  padding: '0 16px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                <Plus size={17} /> New Goods Received
+              </button>
             </div>
 
             {/* Right Controls: Filters, Upload, Print, Refresh */}
@@ -1226,8 +1251,8 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
             style={{
               padding: '12px',
               borderRadius: '10px',
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
+              background: '#f5f9ff',
+              border: '1px solid #dbeafe',
               boxShadow: 'none',
               display: 'flex',
               flexDirection: 'column',

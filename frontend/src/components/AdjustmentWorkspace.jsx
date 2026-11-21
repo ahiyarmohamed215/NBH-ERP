@@ -349,7 +349,21 @@ export default function AdjustmentWorkspace({
       {/* Two-column GRN-style workspace body */}
       <div className="grn-workspace allocation-workspace-body" style={{ display: "grid", gridTemplateColumns: "minmax(320px, 0.9fr) minmax(0, 1.35fr)", gap: "16px", padding: "16px", flex: 1, minHeight: 0 }}>
         {/* Left Column: Intake & Staging Panel */}
-        <div className="grn-entry" style={{ display: "flex", flexDirection: "column", gap: "10px", minWidth: 0, overflowY: "auto" }}>
+        <div
+          className="grn-entry"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+            minWidth: 0,
+            overflowY: "auto",
+            padding: "12px",
+            background: "#f5f9ff",
+            border: "1px solid #dbeafe",
+            borderRadius: "10px",
+            boxSizing: "border-box",
+          }}
+        >
           <div
             className="adjustment-product-search"
             onBlur={(event) => {

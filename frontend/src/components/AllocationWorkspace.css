@@ -5,7 +5,7 @@
 .allocation-eyebrow{display:block;font-size:var(--erp-text-badge);color:#64748b;font-weight:500;margin-bottom:4px;letter-spacing:.02em}
 .allocation-workspace-title h2{margin:0;font-size:var(--erp-text-dialog);font-weight:600;letter-spacing:-.025em;color:#0f172a}.allocation-workspace-title p{margin:4px 0 0;font-size:var(--erp-text-small);color:#64748b;line-height:1.4}
 .allocation-workspace-body{display:grid;grid-template-columns:minmax(300px,.9fr) minmax(0,1.25fr);gap:30px;padding:22px;min-height:0;flex:1}
-.allocation-intake-panel{display:flex;flex-direction:column;gap:18px;min-height:0;min-width:0}
+.allocation-intake-panel{display:flex;flex-direction:column;gap:18px;min-height:0;min-width:0;background:#f5f9ff;border:1px solid #dbeafe;border-radius:10px;padding:12px;box-sizing:border-box}
 .allocation-selector{position:relative;flex-shrink:0}.allocation-search{position:relative}.allocation-search>svg{position:absolute;left:12px;top:13px;color:#94a3b8}
 .allocation-workspace label{display:flex;flex-direction:column;gap:7px;font-size:var(--erp-text-small);color:#475569;font-weight:500;flex-shrink:0}
 .allocation-workspace input,.allocation-workspace textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font-family:inherit;font-size:var(--erp-text-field);outline:none}

@@ -203,3 +203,11 @@
   background: #f0f9ff;
   color: var(--erp-accent, #0284c7);
 }
+
+.allocation-workspace .grn-workspace .grn-entry {
+  background: #f5f9ff;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  padding: 12px;
+  box-sizing: border-box;
+}

@@ -274,6 +274,11 @@ export default function AllocationWorkspace({
             gap: '12px',
             minWidth: 0,
             overflowY: 'auto',
+            padding: '12px',
+            background: '#f5f9ff',
+            border: '1px solid #dbeafe',
+            borderRadius: '10px',
+            boxSizing: 'border-box',
           }}
         >
           {/* Assign Staff Field */}
