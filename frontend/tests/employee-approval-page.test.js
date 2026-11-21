@@ -293,13 +293,18 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     const workspaceFromEdit = host.querySelector('.supplier-workspace-shell');
     assert.ok(workspaceFromEdit, 'Clicking edit icon opens assign role full page');
 
-    // Verify left column has read-only employee details summary
+    // Verify left column has read-only employee details summary formatted like New Employee / New Supplier card
     assert.ok(workspaceFromEdit.textContent.includes('Employee Details Summary'), 'Left column has Employee Details Summary');
+    const summaryCard = workspaceFromEdit.querySelector('.allocation-receipt.allocation-inline-review');
+    assert.ok(summaryCard, 'Summary card uses standard allocation-receipt allocation-inline-review classes matching New Employee/Supplier page');
+    assert.ok(summaryCard.querySelector('.allocation-receipt-symbol'), 'Summary card has allocation-receipt-symbol');
+    assert.ok(summaryCard.querySelector('.allocation-receipt-heading'), 'Summary card has allocation-receipt-heading');
     assert.ok(workspaceFromEdit.querySelector('.grn-entry [data-status="PENDING"]'), 'Summary card has PENDING status badge');
     assert.ok(workspaceFromEdit.textContent.includes('Status'), 'Shows Status label in summary fields');
     assert.ok(workspaceFromEdit.textContent.includes('@alice.johnson'), 'Shows registration username in summary');
     assert.ok(workspaceFromEdit.textContent.includes('alice@example.com'), 'Shows email in summary');
     assert.ok(workspaceFromEdit.textContent.includes('+94 77 111 2233'), 'Shows phone in summary');
+    assert.ok(workspaceFromEdit.textContent.includes('Assigned Roles'), 'Shows Assigned Roles section in summary');
 
     // Verify right column has Employment Type dropdown marked Mandatory
     const empTypeSelect = workspaceFromEdit.querySelector('select[aria-label="Employment Type"]');

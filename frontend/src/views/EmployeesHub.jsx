@@ -1011,121 +1011,103 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       overflow: 'hidden',
                     }}
                   >
-                    {/* Left Column: Employee Details Summary */}
-                    <div
-                      className="grn-entry sales-return-entry"
+                    {/* Left Column: Employee Details Summary matching New Employee / New Supplier card */}
+                    <aside
+                      className="grn-entry allocation-receipt allocation-inline-review"
+                      aria-label="Employee summary"
                       style={{
-                        backgroundColor: '#f5f9ff',
-                        border: '1px solid #dbeafe',
-                        borderRadius: '10px',
                         padding: '16px',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '14px',
+                        gap: '12px',
                         overflowY: 'auto',
                         minHeight: 0,
                         boxSizing: 'border-box',
+                        backgroundColor: '#f5f9ff',
+                        border: '1px solid #dbeafe',
+                        borderRadius: '10px',
                       }}
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          paddingBottom: '10px',
-                          borderBottom: '1px solid #dbeafe',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: 'var(--erp-text-body, 14px)', color: '#1e3a8a' }}>
-                          <UserCheck size={18} color="#0284c7" />
-                          <span>Employee Details Summary</span>
+                      <div className="allocation-receipt-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '12px', borderBottom: '1px solid #dbeafe', flexShrink: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span className="allocation-receipt-symbol" style={{ width: '36px', height: '36px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#e0f2fe', color: '#0284c7' }}>
+                            <UserCheck size={20} />
+                          </span>
+                          <div>
+                            <h3 style={{ margin: 0, fontSize: 'var(--erp-text-body, 14px)', fontWeight: 700, color: '#0f172a' }}>Employee Details Summary</h3>
+                            <p style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Check registration details before approval.</p>
+                          </div>
                         </div>
                         <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
                       </div>
 
-                      {/* Profile Card */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '12px 14px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', flexShrink: 0 }}>
-                        <div
-                          style={{
-                            width: '46px',
-                            height: '46px',
-                            borderRadius: '10px',
-                            backgroundColor: '#e0f2fe',
-                            color: '#0284c7',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 800,
-                            fontSize: 'var(--erp-text-dialog, 18px)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {(selectedEmployee.fullName || selectedEmployee.username || 'E').charAt(0).toUpperCase()}
-                        </div>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav, 15px)', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {selectedEmployee.fullName || selectedEmployee.username}
+                      <div className="allocation-receipt-section" style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+                        <h4 style={{ margin: '0 0 6px 0', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Employee Profile</h4>
+                        <strong style={{ display: 'block', fontSize: 'var(--erp-text-body, 14px)', fontWeight: 700, color: '#0f172a' }}>{selectedEmployee.fullName || selectedEmployee.username || '—'}</strong>
+                        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 14px', margin: '8px 0 0 0' }}>
+                          <div>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Status</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600 }}>
+                              <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
+                            </dd>
                           </div>
-                          <div style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', marginTop: '2px' }}>
-                            @{selectedEmployee.username}
+                          <div>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Staff code</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 13px)', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
+                              {staffCode(selectedEmployee)}
+                            </dd>
                           </div>
-                        </div>
+                          <div>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Username</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#475569', fontWeight: 500 }}>
+                              {selectedEmployee.username ? `@${selectedEmployee.username}` : '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Registered</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#64748b', fontWeight: 500 }}>
+                              {formatJoinedDate(selectedEmployee.createdAt)}
+                            </dd>
+                          </div>
+                        </dl>
                       </div>
 
-                      {/* Summary Fields (Read-Only) */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '14px', flexShrink: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Status</span>
-                          <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Staff Code</span>
-                          <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', fontSize: 'var(--erp-text-small, 13px)' }}>
-                            {staffCode(selectedEmployee)}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Full Name</span>
-                          <span style={{ fontWeight: 600, color: '#0f172a', fontSize: 'var(--erp-text-small, 13px)' }}>
-                            {selectedEmployee.fullName || '—'}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Username</span>
-                          <span style={{ color: '#475569', fontSize: 'var(--erp-text-small, 13px)', fontFamily: 'monospace' }}>
-                            @{selectedEmployee.username}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Email Address</span>
-                          <span style={{ color: '#0f172a', fontSize: 'var(--erp-text-small, 13px)', overflowWrap: 'anywhere' }}>
-                            {selectedEmployee.email || '—'}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Contact Number</span>
-                          <span style={{ color: '#0f172a', fontSize: 'var(--erp-text-small, 13px)' }}>
-                            {selectedEmployee.phone || '—'}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Registered On</span>
-                          <span style={{ color: '#64748b', fontSize: 'var(--erp-text-caption, 12px)' }}>
-                            {formatJoinedDate(selectedEmployee.createdAt)}
-                          </span>
-                        </div>
+                      <div className="allocation-receipt-section" style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+                        <h4 style={{ margin: '0 0 6px 0', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Contact Details</h4>
+                        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 14px', margin: '8px 0 0 0' }}>
+                          <div style={{ gridColumn: 'span 2' }}>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Email</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#0f172a', fontWeight: 500, overflowWrap: 'anywhere' }}>
+                              {selectedEmployee.email || '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Phone</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#0f172a', fontWeight: 500 }}>
+                              {selectedEmployee.phone || '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Employment Type</dt>
+                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#0369a1', fontWeight: 600 }}>
+                              {formData.employeeType || selectedEmployee.employeeType || 'Full-time'}
+                            </dd>
+                          </div>
+                        </dl>
                       </div>
 
-                      {/* Guidance Callout */}
+                      <div className="allocation-receipt-notes" style={{ padding: '10px 0 0 0', flexShrink: 0 }}>
+                        <h4 style={{ margin: '0 0 4px 0', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Assigned Roles</h4>
+                        <p style={{ margin: 0, fontSize: 'var(--erp-text-small, 12px)', color: (formData.roles || []).length > 0 ? '#0f172a' : '#94a3b8', fontStyle: (formData.roles || []).length > 0 ? 'normal' : 'italic', fontWeight: (formData.roles || []).length > 0 ? 500 : 400 }}>
+                          {(formData.roles || []).length > 0
+                            ? formData.roles.map(formatRoleName).join(', ')
+                            : 'No role assigned'}
+                        </p>
+                      </div>
+
                       <div
                         style={{
+                          marginTop: 'auto',
                           backgroundColor: '#eff6ff',
                           border: '1px solid #bfdbfe',
                           borderRadius: '8px',
@@ -1147,7 +1129,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                             : 'Registration details are verified from signup. Select the mandatory employment type and configure security roles on the right to complete approval.'}
                         </span>
                       </div>
-                    </div>
+                    </aside>
 
                     {/* Right Column: Employment Type (Mandatory) & Role Assignment Workstation */}
                     <div
