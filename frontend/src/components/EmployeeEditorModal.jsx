@@ -224,6 +224,21 @@ export default function EmployeeEditorModal({
 
   const displayCode = (editing || approving) ? staffCode(selectedEmployee) : form.employeeCode || 'Generated automatically';
 
+  const employeeStatus = approving
+    ? (selectedEmployee?.approvalStatus || selectedEmployee?.status || 'PENDING')
+    : isDraft
+    ? 'DRAFT'
+    : form.status || (form.isActive !== false ? 'ACTIVE' : 'INACTIVE');
+
+  const summary = [
+    ['Employee code', displayCode || '—'],
+    ['Status', <StatusBadge status={employeeStatus} />],
+    ['Username', form.username ? `@${form.username}` : '—'],
+    ['Email', form.email || '—'],
+    ['Contact number', form.phone ? (form.phone.startsWith('+') ? form.phone : `+94 ${signupPhoneInput(form.phone)}`) : '—'],
+    ['Employment type', form.employeeType || 'Full-time'],
+  ];
+
   return (
     <div className="supplier-workspace-shell purchasing-no-shadows employee-workspace-shell">
       <div
@@ -456,60 +471,25 @@ export default function EmployeeEditorModal({
 
             <aside className="allocation-receipt allocation-inline-review" aria-label="Employee summary">
               <div className="allocation-receipt-heading">
-                <span className="allocation-receipt-symbol">
-                  <UserCheck size={23} />
-                </span>
                 <h3>Employee summary</h3>
-                <p>Check the details before saving.</p>
+                <p>Details you have entered.</p>
               </div>
 
               <div className="allocation-receipt-section">
-                <h4>Employee Profile</h4>
-                <strong>{form.fullName || '—'}</strong>
+                <h4>Employee</h4>
+                <strong>{form.fullName || 'Employee name not entered'}</strong>
                 <dl>
-                  <div>
-                    <dt>Status</dt>
-                    <dd>
-                      <StatusBadge
-                        status={
-                          approving
-                            ? (selectedEmployee?.approvalStatus || selectedEmployee?.status || 'PENDING')
-                            : isDraft
-                            ? 'DRAFT'
-                            : form.status || (form.isActive !== false ? 'ACTIVE' : 'INACTIVE')
-                        }
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Staff code</dt>
-                    <dd>{displayCode}</dd>
-                  </div>
-                  <div>
-                    <dt>Username</dt>
-                    <dd>{form.username ? `@${form.username}` : '—'}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="allocation-receipt-section">
-                <h4>Contact Details</h4>
-                <dl>
-                  {[
-                    ['Email', form.email],
-                    ['Phone', form.phone],
-                    ['Type', form.employeeType || 'Full-time'],
-                  ].map(([label, value]) => (
+                  {summary.map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
-                      <dd>{value || '—'}</dd>
+                      <dd>{value == null || value === '' ? '—' : value}</dd>
                     </div>
                   ))}
                 </dl>
               </div>
 
               <div className="allocation-receipt-notes">
-                <h4>Assigned Roles</h4>
+                <h4>Assigned roles</h4>
                 <p>
                   {(form.roles || []).length > 0
                     ? form.roles.map(formatRoleName).join(', ')
