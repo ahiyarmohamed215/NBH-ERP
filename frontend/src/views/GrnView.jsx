@@ -650,11 +650,18 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
       if(!['xlsx','csv'].includes(extension))throw new Error('Choose an .xlsx or .csv file.');
       const rows=extension==='xlsx'?await readGrnWorkbook(await file.arrayBuffer()):parseCsvRows(await file.text());
       const imported=importGrnRows(rows,await spreadsheetProducts(),suppliers);
-      if(formData.items.length && String(formData.supplierId)!==String(imported.supplierId))throw new Error('The sheet supplier differs from the current GRN. Start a new GRN to import it.');
-      setFormData(previous=>({...previous,supplierId:String(imported.supplierId),remarks:imported.remarks || previous.remarks,items:mergeGrnItems([...previous.items,...imported.items])}));
+      if(formData.items.length && imported.supplierId && String(formData.supplierId)!==String(imported.supplierId)) {
+        throw new Error('The sheet supplier differs from the current GRN. Start a new GRN to import it.');
+      }
+      setFormData(previous=>({
+        ...previous,
+        supplierId: imported.supplierId ? String(imported.supplierId) : previous.supplierId,
+        remarks: imported.remarks || previous.remarks,
+        items: mergeGrnItems([...previous.items,...imported.items])
+      }));
       setEditingLineIndex(null);setStagingItem({...INITIAL_STAGING_ITEM});setProductQuery('');
       setShowGrnForm(true);
-      addToast(`Imported ${imported.items.length} products and GRN details. Review them before saving.`,'success');
+      addToast(`Imported ${imported.items.length} product${imported.items.length === 1 ? '' : 's'} into table. Review them before saving.`,'success');
       setShowUploadModal(false);
     } catch(error){addToast('Spreadsheet import: '+error.message,'error');}
     finally{setSpreadsheetBusy(false);}
@@ -662,8 +669,7 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
   const downloadGrnTemplate = async () => {
     setSpreadsheetBusy(true);
     try {
-      const supplier=suppliers.find(item=>String(item.id)===String(formData.supplierId));
-      const buffer=await createGrnTemplate(await spreadsheetProducts(),{supplier:supplier?.name || '',remarks:formData.remarks});
+      const buffer=await createGrnTemplate(await spreadsheetProducts());
       const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
       const link=document.createElement('a');link.href=url;link.download='grn_intake_template.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     } catch(error){addToast('Could not download GRN template: '+error.message,'error');}
@@ -1205,23 +1211,25 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => setShowUploadModal(true)}
-                  style={{
-                    height: '32px',
-                    padding: '0 10px',
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #cbd5e1',
-                    color: '#16a34a',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                  }}
-                >
-                  <FileSpreadsheet size={14} /> Upload Sheet
-                </button>
+                {!editingGrnId && (
+                  <button className="erp-button"
+                    type="button"
+                    onClick={() => setShowUploadModal(true)}
+                    style={{
+                      height: '32px',
+                      padding: '0 10px',
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      color: '#16a34a',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <FileSpreadsheet size={14} /> Upload Sheet
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowGrnForm(false)}
@@ -1314,9 +1322,8 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
               value={formData.grnDate}
               onChange={date => setFormData(prev => ({ ...prev, grnDate: date }))}
               required
-              ariaLabel="GRN date"
-              label="GRN date *"
-              className="input-glass"
+              ariaLabel="GRN Date"
+              label="GRN Date *"
             />
             <label className="grn-entry-remarks">Remarks / notes<textarea className="input-glass erp-field" name="remarks" maxLength={5000} rows={3} placeholder="Delivery note or remarks" value={formData.remarks} onChange={e => setFormData({...formData, remarks:e.target.value})} /></label>
           </div>
@@ -1469,7 +1476,7 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
             </div>
 
             <p style={{ fontSize: 'var(--erp-text-button)', color: '#475569', marginBottom: '18px', lineHeight: 1.5 }}>
-              Upload an Excel (.xlsx) or CSV sheet to fill product rows, supplier and remarks. Use one supplier per sheet. Enter quantities only for products being received; blank quantity rows are skipped. The GRN number is generated automatically when saving. Leave selling price blank to calculate cost + MP%. Prices are in LKR.
+              Upload an Excel (.xlsx) or CSV sheet to fill products in the table. Enter quantities only for products being received; blank quantity rows are skipped. Supplier, date, and remarks are set directly on the form. MP% and selling price are automatically calculated for each product. Prices are in LKR.
             </p>
 
             <div
