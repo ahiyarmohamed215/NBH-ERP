@@ -1,5 +1,5 @@
 import React from 'react';
-import { Edit2, RotateCcw, CheckCircle, Warehouse, Calendar, MessageSquare } from 'lucide-react';
+import { Edit2, RotateCcw, CheckCircle, Calendar, MessageSquare } from 'lucide-react';
 import PurchaseInspectionModal from './PurchaseInspectionModal';
 import { adjustmentStatus, adjustmentQuantity, printStockAdjustment } from '../utils/stockAdjustmentPresentation';
 import './PurchaseInspectionModal.css';
@@ -39,10 +39,8 @@ export default function AdjustmentDetailsModal({ record, onClose, onEdit, onCanc
       showHeaderClose
       closeLabel="Close"
       details={[
-        { label: 'Record number', value: record.recordNo || (record.id ? `ADJ-${record.id}` : '—') },
         { label: 'Quantity adjusted', value: signedQuantity },
         { label: 'Adjustment type', value: record.type || (Number(record.quantity || 0) >= 0 ? 'Addition' : 'Reduction') },
-        { label: 'Warehouse', value: record.warehouse || record.warehouseName || record.items?.[0]?.warehouseName || '—', icon: Warehouse },
         { label: 'Date', value: record.date || '—', icon: Calendar },
         { label: 'Source document', value: record.sourceHeldBillNumber ? `Onhold Bill ${record.sourceHeldBillNumber}` : record.sourceGrnNumber || '—' },
         ...(status === 'CANCELLED' ? [{
@@ -51,12 +49,39 @@ export default function AdjustmentDetailsModal({ record, onClose, onEdit, onCanc
           wide: true,
           icon: MessageSquare,
         }] : []),
-        { label: 'Reason', value: record.reason || '—', wide: true, icon: MessageSquare },
         ...(record.remarks ? [{ label: 'Remarks', value: record.remarks, wide: true, icon: MessageSquare }] : []),
       ]}
       columns={[
-        { label: 'Product code', value: (item) => item.productCode || item.sku || item.productSku || '—' },
-        { label: 'Product name', value: (item) => item.productName || '—' },
+        {
+          label: 'Product',
+          value: (item) => {
+            const name = item.productName || '—';
+            const code = item.productCode || item.sku || item.productSku || '';
+            return code ? `${name} (${code})` : name;
+          },
+          render: (item) => (
+            <div>
+              <div style={{ fontWeight: 600, color: '#0f172a', lineHeight: 1.25 }}>
+                {item.productName || '—'}
+              </div>
+              {(item.productCode || item.sku || item.productSku) && (
+                <div
+                  className="grn-product-code"
+                  style={{
+                    fontFamily: 'monospace',
+                    fontWeight: 700,
+                    fontSize: 'var(--erp-text-caption, 11px)',
+                    color: '#0284c7',
+                    marginTop: '2px',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {item.productCode || item.sku || item.productSku}
+                </div>
+              )}
+            </div>
+          ),
+        },
         { label: 'Warehouse', value: (item) => item.warehouseName || record.warehouse || record.warehouseName || '—' },
         { label: 'Linked GRN', value: (item) => item.sourceGrnNumber || record.sourceGrnNumber || '—' },
         {

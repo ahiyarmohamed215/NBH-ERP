@@ -15,6 +15,7 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
     const { default: AdjustmentTable } = await server.ssrLoadModule('/src/components/AdjustmentTable.jsx');
     const { default: AdjustmentDetailsModal } = await server.ssrLoadModule('/src/components/AdjustmentDetailsModal.jsx');
     const { default: PurchasingStatusDialog } = await server.ssrLoadModule('/src/components/PurchasingStatusDialog.jsx');
+    const { default: AdjustmentWorkspace } = await server.ssrLoadModule('/src/components/AdjustmentWorkspace.jsx');
 
     const activeRecord = {
       id: 1,
@@ -22,7 +23,7 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
       status: 'PROCESSED',
       type: 'Addition',
       quantity: 5,
-      items: [{ id: 101, productId: 1, productCode: 'PRD-01', productName: 'Cement', differenceQuantity: 5, quantity: 5 }],
+      items: [{ id: 101, productId: 1, productCode: 'PRD-01', productName: 'Cement', differenceQuantity: 5, quantity: 5, reason: 'Line discrepancy' }],
       date: '2026-11-21',
       reason: 'Inventory audit',
     };
@@ -33,7 +34,7 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
       status: 'CANCELLED',
       type: 'Reduction',
       quantity: -3,
-      items: [{ id: 102, productId: 2, productCode: 'PRD-02', productName: 'Sand', differenceQuantity: -3, quantity: 3 }],
+      items: [{ id: 102, productId: 2, productCode: 'PRD-02', productName: 'Sand', differenceQuantity: -3, quantity: 3, reason: 'Damaged item' }],
       date: '2026-11-21',
       reason: 'Damaged bags',
       cancelReason: 'Entered duplicate entry',
@@ -84,7 +85,19 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
 
     assert.match(htmlModalActive, /Edit Adjustment/);
     assert.match(htmlModalActive, /Cancel adjustment/);
-    assert.match(htmlModalActive, /Inventory audit/);
+
+    // Verify Record number, Warehouse, and Reason are removed from the details card
+    // (Notice: details card has <dt> labels)
+    assert.doesNotMatch(htmlModalActive, /<dt>[^<]*Record number/i);
+    assert.doesNotMatch(htmlModalActive, /<dt>[^<]*Warehouse<\/dt>/i);
+    assert.doesNotMatch(htmlModalActive, /<dt>[^<]*Reason<\/dt>/i);
+
+    // Product name and code must be in ONE column
+    assert.match(htmlModalActive, /<th[^>]*>Product<\/th>/);
+    assert.doesNotMatch(htmlModalActive, /<th[^>]*>Product code<\/th>/);
+    assert.doesNotMatch(htmlModalActive, /<th[^>]*>Product name<\/th>/);
+    assert.match(htmlModalActive, /Cement/);
+    assert.match(htmlModalActive, /PRD-01/);
 
     const htmlModalCancelled = renderToStaticMarkup(
       React.createElement(AdjustmentDetailsModal, {
@@ -134,6 +147,25 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
     assert.match(htmlBlocked, /Current available: 2/);
     assert.match(htmlBlocked, /-5 to deduct \(short by 3\)/);
     assert.match(htmlBlocked, /disabled=""/);
+
+    // 4. Test AdjustmentWorkspace: Available column is removed from the table
+    const htmlWorkspace = renderToStaticMarkup(
+      React.createElement(AdjustmentWorkspace, {
+        form: {
+          type: 'Addition',
+          items: [{ productId: '1', productName: 'Cement', productCode: 'PRD-01', warehouseName: 'Central', quantity: 5, reason: 'Found' }],
+        },
+        onChange: () => {},
+        onClose: () => {},
+        onSave: () => {},
+      })
+    );
+
+    // Table header must have Product, Warehouse, Linked GRN, Adjust Qty, Reason, Actions
+    // and must NOT have Available
+    assert.match(htmlWorkspace, /<th[^>]*>Product<\/th>/);
+    assert.match(htmlWorkspace, /<th[^>]*>Adjust Qty<\/th>/);
+    assert.doesNotMatch(htmlWorkspace, /<th[^>]*>Available<\/th>/);
   } finally {
     await server.close();
   }

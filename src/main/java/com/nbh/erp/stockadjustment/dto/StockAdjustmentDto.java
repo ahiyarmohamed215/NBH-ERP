@@ -73,6 +73,9 @@ public class StockAdjustmentDto {
         private String productSku;
         private String productName;
         private String unitOfMeasure;
+        private Long warehouseId;
+        private String warehouseCode;
+        private String warehouseName;
         private BigDecimal systemQuantity;
         private BigDecimal physicalQuantity;
         private BigDecimal differenceQuantity;
@@ -83,12 +86,16 @@ public class StockAdjustmentDto {
         private String sourceGrnNumber;
 
         public static StockAdjustmentItemDto from(StockAdjustmentItem item) {
+            var wh = item.getStockAdjustment() != null ? item.getStockAdjustment().getWarehouse() : null;
             return StockAdjustmentItemDto.builder()
                     .id(item.getId())
                     .productId(item.getProduct().getId())
                     .productSku(item.getProduct().getSku())
                     .productName(item.getProduct().getName())
                     .unitOfMeasure(item.getProduct().getUnitOfMeasure())
+                    .warehouseId(wh != null ? wh.getId() : null)
+                    .warehouseCode(wh != null ? wh.getCode() : null)
+                    .warehouseName(wh != null ? wh.getName() : null)
                     .systemQuantity(item.getSystemQuantity())
                     .physicalQuantity(item.getPhysicalQuantity())
                     .differenceQuantity(item.getDifferenceQuantity())

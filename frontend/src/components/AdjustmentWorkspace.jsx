@@ -627,7 +627,6 @@ export default function AdjustmentWorkspace({
                   <th className="erp-table-heading">Product</th>
                   <th className="erp-table-heading">Warehouse</th>
                   <th className="erp-table-heading">Linked GRN</th>
-                  <th className="grn-number erp-table-heading">Available</th>
                   <th className="grn-number erp-table-heading">Adjust Qty</th>
                   <th className="erp-table-heading">Reason</th>
                   <th className="grn-number erp-table-heading erp-table-actions">Actions</th>
@@ -636,7 +635,7 @@ export default function AdjustmentWorkspace({
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="grn-empty erp-table-cell" style={{ textAlign: "center", padding: "32px 16px", color: "#64748b" }}>
+                    <td colSpan="6" className="grn-empty erp-table-cell" style={{ textAlign: "center", padding: "32px 16px", color: "#64748b" }}>
                       Search a product and add it to the adjustment.
                     </td>
                   </tr>
@@ -668,7 +667,6 @@ export default function AdjustmentWorkspace({
                       </td>
                       <td className="erp-table-cell">{item.warehouseName || "—"}</td>
                       <td className="erp-table-cell">{item.sourceGrnNumber || "—"}</td>
-                      <td className="grn-number erp-table-cell">{item.availableStock}</td>
                       <td className="grn-number erp-table-cell" style={{ fontWeight: 700, color: form.type === "Reduction" ? "#e11d48" : "#16a34a" }}>
                         {form.type === "Reduction" ? `-${item.quantity}` : `+${item.quantity}`}
                       </td>
