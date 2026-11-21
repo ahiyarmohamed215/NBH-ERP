@@ -21,6 +21,7 @@ test('employee creation validates only on create; any entered field can be saved
     const button = label => [...host.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
     const input = host.querySelector('[name="email"]');
     assert.equal(host.querySelector('[aria-label="Employee summary"]').textContent.includes('Active'),false);
+    assert.equal(host.querySelector('[aria-label="Employee summary"]').textContent.includes('Status'),false, 'Status field is not shown in New Employee summary');
     assert.equal(button('Save draft').disabled,true);
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     await act(async()=>{setter.call(input,'unfinished@'); input.dispatchEvent(new window.Event('input',{bubbles:true}));});
@@ -38,6 +39,13 @@ test('employee creation validates only on create; any entered field can be saved
     assert.equal(host.querySelectorAll('.supplier-field-error').length,0);
     await act(async()=>button('Cancel').click());
     assert.deepEqual(calls,['DRAFT','DRAFT','cancel']);
+
+    function EditHarness() {
+      const [form, setForm] = useState({fullName:'John Doe',username:'john',email:'john@example.com',phone:'771234567',status:'ACTIVE',employeeType:'Full-time'});
+      return React.createElement(Editor,{form,setForm,editing:true,saving:false,selectedEmployee:{id:1,employeeCode:'EMP-001',status:'ACTIVE'},roles:[],onClose:()=>calls.push('cancel'),onSubmit:(_,state)=>calls.push(state || 'update')});
+    }
+    await act(async()=>root.render(React.createElement(EditHarness)));
+    assert.equal(host.querySelector('[aria-label="Employee summary"]').textContent.includes('Status'), true, 'Status field is shown in Edit Employee summary');
   } finally {
     await act(async()=>root.unmount()); await server.close(); await window.happyDOM.close();
     for (const key of ['window','document','IS_REACT_ACT_ENVIRONMENT']) delete globalThis[key];

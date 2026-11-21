@@ -232,7 +232,7 @@ export default function EmployeeEditorModal({
 
   const summary = [
     ['Employee code', displayCode || '—'],
-    ['Status', <StatusBadge status={employeeStatus} />],
+    ...(editing || approving ? [['Status', <StatusBadge status={employeeStatus} />]] : []),
     ['Username', form.username ? `@${form.username}` : '—'],
     ['Email', form.email || '—'],
     ['Contact number', form.phone ? (form.phone.startsWith('+') ? form.phone : `+94 ${signupPhoneInput(form.phone)}`) : '—'],
