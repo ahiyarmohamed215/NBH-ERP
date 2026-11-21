@@ -2037,40 +2037,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   </div>
                 </div>
               </div>
-
-              {/* Pinned actions footer matching New GRN page */}
-              <div
-                className="grn-form-actions"
-                style={{
-                  padding: '12px 20px',
-                  borderTop: '1px solid #e2e8f0',
-                  backgroundColor: '#ffffff',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b' }}>
-                  Showing <strong>{filteredPendingList.length}</strong> pending registration{filteredPendingList.length === 1 ? '' : 's'} awaiting review
-                </span>
-                <button
-                  type="button"
-                  className="erp-button"
-                  onClick={toggleReviewQueue}
-                  style={{
-                    padding: '8px 18px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: '#ffffff',
-                    color: '#475569',
-                    borderRadius: '6px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Close
-                </button>
-              </div>
             </div>
           ) : (
             <div

@@ -240,6 +240,8 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(approvalSection.querySelector('#warehouse-queue-title')?.textContent.includes('Pending Employee Approvals'), 'Pending Employee Approvals title matches');
     assert.equal(approvalSection.querySelector('.onhold-review-body .employee-approvals-review-button'), null, 'Pending Approvals button is removed from queue toolbar');
     assert.equal(approvalSection.querySelector('.onhold-review-body select[aria-label="Filter approvals by status"]'), null, 'Status filter is removed from queue toolbar');
+    assert.equal(approvalSection.textContent.includes('awaiting review'), false, 'Footer text showing pending registrations awaiting review is removed');
+    assert.equal(approvalSection.querySelector('.grn-form-actions'), null, 'Pinned footer actions with Close button is removed');
     const reviewBtn = switchedPendingRows[0].querySelector('.onhold-queue-review-action');
     assert.ok(reviewBtn, 'Action button renders as Review pill button');
     assert.equal(reviewBtn.textContent.trim(), 'Review');
