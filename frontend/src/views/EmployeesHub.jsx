@@ -49,10 +49,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
   const APPROVAL_TABLE_COLUMNS = [
     { key: 'code', label: 'Employee Code', width: '130px', align: 'left' },
-    { key: 'name', label: 'Employee Name', minWidth: '180px', align: 'left' },
-    { key: 'phone', label: 'Phone Number', width: '140px', align: 'left' },
-    { key: 'email', label: 'Email', minWidth: '200px', align: 'left' },
-    { key: 'registered', label: 'Registered', width: '120px', align: 'left' },
+    { key: 'name', label: 'Employee Name', width: 'auto', align: 'left' },
+    { key: 'phone', label: 'Phone Number', width: '135px', align: 'left' },
+    { key: 'email', label: 'Email', width: 'auto', align: 'left' },
+    { key: 'registered', label: 'Registered', width: '115px', align: 'left' },
     { key: 'status', label: 'Status', width: '110px', align: 'left' },
     { key: 'action', label: 'Action', width: '120px', align: 'right' },
   ];
@@ -1902,10 +1902,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       backgroundColor: '#ffffff',
                       border: '1px solid #e2e8f0',
                       borderRadius: '8px',
-                      overflow: 'auto',
+                      overflowX: 'hidden',
+                      overflowY: 'auto',
                     }}
                   >
-                    <table className={`glass-table erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '960px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
+                    <table className={`glass-table erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
                       <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: '#f8fafc' }}>
                         <tr>
                           {APPROVAL_TABLE_COLUMNS.map(col => (
@@ -1914,7 +1915,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               key={col.label}
                               style={{
                                 width: col.width,
-                                minWidth: col.minWidth,
                                 textAlign: col.align,
                                 position: 'sticky',
                                 top: 0,
@@ -1956,17 +1956,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               <td className="erp-table-cell erp-table-code" style={{ width: '130px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', whiteSpace: 'nowrap' }}>
                                 {staffCode(person)}
                               </td>
-                              <td className="erp-table-cell" style={{ minWidth: '180px' }}>
+                              <td className="erp-table-cell" style={{ overflow: 'hidden' }}>
                                 <div>
-                                  <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                                  <div style={{ fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {person.fullName || person.username}
                                   </div>
-                                  <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
+                                  <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {person.username ? `@${person.username}` : '—'}
                                   </div>
                                 </div>
                               </td>
-                              <td className="erp-table-cell" style={{ width: '140px', color: '#475569', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell" style={{ width: '135px', color: '#475569', whiteSpace: 'nowrap' }}>
                                 {person.phone ? (
                                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                     <Phone size={12} style={{ color: '#94a3b8' }} />
@@ -1974,15 +1974,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                   </span>
                                 ) : '—'}
                               </td>
-                              <td className="erp-table-cell" style={{ minWidth: '200px', color: '#64748b' }}>
+                              <td className="erp-table-cell" style={{ color: '#64748b', overflow: 'hidden' }}>
                                 {person.email ? (
-                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                    <Mail size={12} style={{ color: '#94a3b8' }} />
-                                    <span style={{ overflowWrap: 'anywhere' }}>{person.email}</span>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '100%' }}>
+                                    <Mail size={12} style={{ color: '#94a3b8', flexShrink: 0 }} />
+                                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{person.email}</span>
                                   </span>
                                 ) : '—'}
                               </td>
-                              <td className="erp-table-cell" style={{ width: '120px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell" style={{ width: '115px', color: '#64748b', whiteSpace: 'nowrap' }}>
                                 {formatJoinedDate(person.createdAt)}
                               </td>
                               <td className="erp-table-cell" style={{ width: '110px', whiteSpace: 'nowrap' }}>
@@ -2111,10 +2111,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   backgroundColor: '#ffffff',
                   border: '1px solid #e2e8f0',
                   borderRadius: '8px',
-                  overflow: 'auto',
+                  overflowX: 'hidden',
+                  overflowY: 'auto',
                 }}
               >
-                <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '960px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <table className={`erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
                   <thead>
                     <tr>
                       {APPROVAL_TABLE_COLUMNS.map(col => (
@@ -2123,7 +2124,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           key={col.label}
                           style={{
                             width: col.width,
-                            minWidth: col.minWidth,
                             textAlign: col.align,
                             position: 'sticky',
                             top: 0,
@@ -2171,17 +2171,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           <td className="erp-table-cell erp-table-code" style={{ width: '130px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', whiteSpace: 'nowrap' }}>
                             {staffCode(person)}
                           </td>
-                          <td className="erp-table-cell" style={{ minWidth: '180px' }}>
+                          <td className="erp-table-cell" style={{ overflow: 'hidden' }}>
                             <div>
-                              <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                              <div style={{ fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 {person.fullName || person.username}
                               </div>
-                              <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
+                              <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 {person.username ? `@${person.username}` : '—'}
                               </div>
                             </div>
                           </td>
-                          <td className="erp-table-cell" style={{ width: '140px', color: '#475569', whiteSpace: 'nowrap' }}>
+                          <td className="erp-table-cell" style={{ width: '135px', color: '#475569', whiteSpace: 'nowrap' }}>
                             {person.phone ? (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                 <Phone size={12} style={{ color: '#94a3b8' }} />
@@ -2189,15 +2189,15 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="erp-table-cell" style={{ minWidth: '200px', color: '#64748b' }}>
+                          <td className="erp-table-cell" style={{ color: '#64748b', overflow: 'hidden' }}>
                             {person.email ? (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                <Mail size={12} style={{ color: '#94a3b8' }} />
-                                <span style={{ overflowWrap: 'anywhere' }}>{person.email}</span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '100%' }}>
+                                <Mail size={12} style={{ color: '#94a3b8', flexShrink: 0 }} />
+                                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{person.email}</span>
                               </span>
                             ) : '—'}
                           </td>
-                          <td className="erp-table-cell" style={{ width: '120px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                          <td className="erp-table-cell" style={{ width: '115px', color: '#64748b', whiteSpace: 'nowrap' }}>
                             {formatJoinedDate(person.createdAt)}
                           </td>
                           <td className="erp-table-cell" style={{ width: '110px', whiteSpace: 'nowrap' }}>
