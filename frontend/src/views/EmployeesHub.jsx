@@ -1,3 +1,4 @@
+import DateRangePicker, { matchesDateRange } from '../components/DateRangePicker';
 import {hasPermission} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
@@ -27,6 +28,7 @@ import InternationalPhoneInput from '../components/InternationalPhoneInput';
 import { phoneCountry, normalizePhone } from '../utils/purchasingValidation';
 import './EmployeeDialogs.css';
 import './EmployeeWorkflow.css';
+import './GrnView.css';
 import { Plus, Search, Edit2, CheckCircle, X, Phone, Mail, Shield, ShieldCheck, Clock, ListFilter, Check, UserCheck, UserX, Info, Eye, Trash2, Printer, RefreshCw, KeyRound } from 'lucide-react';
 
 export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
@@ -75,6 +77,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [roleFilter, setRoleFilter] = useState('ALL');
+  const [employeeFromDate, setEmployeeFromDate] = useState('');
+  const [employeeToDate, setEmployeeToDate] = useState('');
+  const [approvalFromDate, setApprovalFromDate] = useState('');
+  const [approvalToDate, setApprovalToDate] = useState('');
 
   // Unified Modal state: 'add' | 'edit' | 'approve' | null
   const [modalMode, setModalMode] = useState(null);
@@ -220,6 +226,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       if (emp.approvalStatus === 'PENDING') return false;
       const status = employeeStatus(emp);
       if (statusFilter !== 'ALL' && status !== statusFilter) return false;
+      if (!matchesDateRange(emp.createdAt, employeeFromDate, employeeToDate)) return false;
 
       // Search query filter
       if (!searchQuery.trim()) return true;
@@ -234,7 +241,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       });
       return nameMatch || userMatch || emailMatch || phoneMatch || roleMatch || staffCode(emp).toLowerCase().includes(q);
     });
-  }, [employees, searchQuery, statusFilter]);
+  }, [employees, searchQuery, statusFilter, employeeFromDate, employeeToDate]);
 
   // Resolve user approval status ('PENDING' | 'APPROVED' | 'REJECTED' | 'DRAFT')
   const resolveApprovalStatus = (user) => {
@@ -276,6 +283,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       if (approvalStatusFilter !== 'ALL' && status !== approvalStatusFilter) {
         return false;
       }
+      if (!matchesDateRange(u.createdAt, approvalFromDate, approvalToDate)) return false;
       if (!pendingSearchQuery.trim()) return true;
       const q = pendingSearchQuery.toLowerCase().trim();
       return (
@@ -286,7 +294,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         (staffCode(u) && staffCode(u).toLowerCase().includes(q))
       );
     });
-  }, [allApprovalUsers, approvalStatusFilter, pendingSearchQuery]);
+  }, [allApprovalUsers, approvalStatusFilter, pendingSearchQuery, approvalFromDate, approvalToDate]);
 
   // Export CSV
   const handleExportCSV = () => {
@@ -834,12 +842,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         overflow: 'hidden',
       }}
     >
-      {(modalMode === 'add' || modalMode === 'edit' || (modalMode === 'approve' && selectedEmployee)) ? (
+      {(modalMode === 'add' || modalMode === 'edit') ? (
         <EmployeeEditorModal
           form={formData}
           setForm={setFormData}
           editing={modalMode === 'edit'}
-          approving={modalMode === 'approve'}
           selectedEmployee={selectedEmployee}
           saving={submitting}
           roles={roles}
@@ -847,9 +854,422 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             setModalMode(null);
             setSelectedEmployee(null);
           }}
-          onSubmit={modalMode === 'approve' ? handleSaveModal : handleSaveEmployee}
-          onReject={modalMode === 'approve' && canEditUser && resolveApprovalStatus(selectedEmployee) !== 'REJECTED' ? () => handleRequestReject(selectedEmployee) : undefined}
+          onSubmit={handleSaveEmployee}
         />
+      ) : (modalMode === 'approve' && selectedEmployee) ? (
+        <div className="supplier-workspace-shell grn-page purchasing-no-shadows employee-workspace-shell" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', height: '100%', overflow: 'hidden' }}>
+          <div className="grn-page-content" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+            {/* GRN New Page Header */}
+            <div
+              className="sales-return-editor-header"
+              style={{
+                padding: '12px 20px',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                backgroundColor: '#ffffff',
+                flexShrink: 0,
+                flexWrap: 'wrap',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div
+                  style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '8px',
+                    backgroundColor: '#e0f2fe',
+                    color: '#0284c7',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <UserCheck size={20} />
+                </div>
+                <div>
+                  <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: 0 }}>
+                    Assign Roles & Complete Approval: {selectedEmployee.fullName || selectedEmployee.username}
+                  </h2>
+                  <p style={{ fontSize: 'var(--erp-text-small)', color: '#64748b', margin: '2px 0 0 0' }}>
+                    @{selectedEmployee.username} • {staffCode(selectedEmployee)} • Assign system roles to grant module permissions upon approval
+                  </p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="purchase-inspection-close allocation-header-close"
+                  aria-label="Close assign role page"
+                  disabled={submitting}
+                  onClick={() => {
+                    setModalMode(null);
+                    setSelectedEmployee(null);
+                  }}
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#64748b',
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveModal}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !event.defaultPrevented && !submitting) {
+                  event.stopPropagation();
+                  setModalMode(null);
+                  setSelectedEmployee(null);
+                }
+              }}
+            >
+              <div
+                className="grn-form-body"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  className="grn-form-content"
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div
+                    className="grn-workspace"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(320px, 0.85fr) minmax(440px, 1.35fr)',
+                      gap: '14px',
+                      flex: 1,
+                      minHeight: 0,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {/* Left Column: GRN Entry panel */}
+                    <div
+                      className="grn-entry sales-return-entry"
+                      style={{
+                        backgroundColor: '#f5f9ff',
+                        border: '1px solid #dbeafe',
+                        borderRadius: '10px',
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                        overflowY: 'auto',
+                        minHeight: 0,
+                        boxSizing: 'border-box',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          paddingBottom: '8px',
+                          borderBottom: '1px solid #dbeafe',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: 'var(--erp-text-body, 14px)', color: '#1e3a8a' }}>
+                          <UserCheck size={16} color="#0284c7" />
+                          <span>Registration Information</span>
+                        </div>
+                        <span style={{ fontSize: 'var(--erp-text-caption, 11px)', backgroundColor: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                          Awaiting Approval
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Staff Code</label>
+                          <input
+                            type="text"
+                            className="input-glass erp-field"
+                            aria-label="Staff code"
+                            readOnly
+                            value={staffCode(selectedEmployee)}
+                            style={{
+                              width: '100%',
+                              height: '36px',
+                              padding: '0 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              backgroundColor: '#f1f5f9',
+                              cursor: 'not-allowed',
+                              color: '#0284c7',
+                              fontWeight: 700,
+                              fontFamily: 'monospace',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>
+                            Full Name <span style={{ color: '#e11d48' }}>*</span>
+                          </label>
+                          <input
+                            type="text"
+                            className="input-glass erp-field"
+                            value={formData.fullName}
+                            onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                            required
+                            placeholder="Employee full name"
+                            style={{
+                              width: '100%',
+                              height: '36px',
+                              padding: '0 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              backgroundColor: '#ffffff',
+                              color: '#0f172a',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Username</label>
+                          <input
+                            type="text"
+                            className="input-glass erp-field"
+                            disabled
+                            value={formData.username}
+                            style={{
+                              width: '100%',
+                              height: '36px',
+                              padding: '0 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              backgroundColor: '#f1f5f9',
+                              cursor: 'not-allowed',
+                              color: '#64748b',
+                              boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Email Address</label>
+                            <input
+                              type="email"
+                              className="input-glass erp-field"
+                              value={formData.email}
+                              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                              placeholder="Email"
+                              style={{
+                                width: '100%',
+                                height: '36px',
+                                padding: '0 10px',
+                                borderRadius: '6px',
+                                border: '1px solid #cbd5e1',
+                                backgroundColor: '#ffffff',
+                                color: '#0f172a',
+                                boxSizing: 'border-box',
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Contact Number</label>
+                            <InternationalPhoneInput
+                              value={formData.phone}
+                              country={formData.phoneCountry || phoneCountry(formData.phone)}
+                              onChange={(val) => setFormData((prev) => ({ ...prev, phone: val }))}
+                              onCountryChange={(val) => setFormData((prev) => ({ ...prev, phoneCountry: val }))}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Employment Type</label>
+                          <select
+                            className="input-glass erp-field"
+                            value={formData.employeeType}
+                            onChange={(e) => setFormData({ ...formData, employeeType: e.target.value })}
+                            style={{
+                              width: '100%',
+                              height: '36px',
+                              padding: '0 10px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              backgroundColor: '#ffffff',
+                              color: '#0f172a',
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <option value="Full-time">Full-time</option>
+                            <option value="Part-time">Part-time</option>
+                            <option value="Contract">Contract</option>
+                            <option value="Intern">Intern</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Column: GRN Items (Role Assignment Workstation) */}
+                    <div
+                      className="grn-items"
+                      style={{
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                        minHeight: 0,
+                        minWidth: 0,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', flexShrink: 0 }}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav, 14px)', color: '#0f172a' }}>
+                            Assign Roles & Permissions
+                          </div>
+                          <div style={{ fontSize: 'var(--erp-text-small, 12px)', color: '#64748b', marginTop: '2px' }}>
+                            Select roles below to grant module permissions upon approval
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            fontSize: 'var(--erp-text-caption, 11px)',
+                            fontWeight: 700,
+                            backgroundColor: '#eff6ff',
+                            color: '#0284c7',
+                            padding: '3px 10px',
+                            borderRadius: '9999px',
+                            border: '1px solid #bae6fd',
+                          }}
+                        >
+                          {(formData.roles || []).length} Assigned
+                        </span>
+                      </div>
+
+                      <RoleSearchSelector
+                        assignedRoles={formData.roles || []}
+                        allRoles={roles}
+                        onChange={(newRoles) => setFormData({ ...formData, roles: newRoles })}
+                        label=""
+                        formatRoleName={formatRoleName}
+                        placeholder="Search roles to assign..."
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Pinned Footer Actions (GRN Button Theme) */}
+              <div
+                className="grn-form-actions"
+                style={{
+                  padding: '12px 20px',
+                  borderTop: '1px solid #e2e8f0',
+                  backgroundColor: '#ffffff',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {canEditUser && resolveApprovalStatus(selectedEmployee) !== 'REJECTED' && (
+                    <button
+                      type="button"
+                      className="erp-button"
+                      style={{
+                        color: '#dc2626',
+                        border: '1px solid #fca5a5',
+                        backgroundColor: '#ffffff',
+                        padding: '8px 16px',
+                        borderRadius: '6px',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        cursor: 'pointer',
+                      }}
+                      disabled={submitting}
+                      onClick={() => handleRequestReject(selectedEmployee)}
+                    >
+                      <UserX size={15} /> Reject Registration
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    className="erp-button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setModalMode(null);
+                      setSelectedEmployee(null);
+                    }}
+                    style={{
+                      padding: '8px 16px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#ffffff',
+                      color: '#475569',
+                      borderRadius: '6px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="erp-button"
+                    disabled={submitting}
+                    style={{
+                      padding: '8px 20px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: '#0284c7',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <Check size={16} /> {submitting ? 'Approving...' : 'Complete & Approve'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
       ) : (
         <>
           {/* Page Header (Fixed / Sticky at Top) */}
@@ -972,6 +1392,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               >
                 <Plus size={17} /> New Employee
               </button>
+              <DateRangePicker documentType="Employees" placeholder="Date Range" from={employeeFromDate} to={employeeToDate} onChange={(from,to) => {setEmployeeFromDate(from);setEmployeeToDate(to);}} />
             </div>
 
             {/* Right Controls: Status Filter (with Draft), Reset, Print & Refresh */}
@@ -1219,7 +1640,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       {/* ------------------------------------------------------------- */}
       {activeTab === 'pending-approvals' && (
         <section
-          className={`employee-request-page grn-page onhold-editor${showReviewQueue ? ' onhold-warehouse-queue' : ''}`}
+          className={`employee-request-page grn-page onhold-editor${showReviewQueue ? ' onhold-warehouse-queue' : ' employee-approvals-directory'}`}
           aria-label="Employee approvals"
           aria-labelledby={showReviewQueue ? 'warehouse-queue-title' : undefined}
           style={{
@@ -1272,6 +1693,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               placeholder="Search registrations awaiting approval..."
               ariaLabel="Search approvals"
               searchSibling={
+                <>
                 <button
                   type="button"
                   className="erp-button employee-approvals-review-button"
@@ -1283,6 +1705,8 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   <UserCheck size={16} />
                   <span>Pending Approvals</span>
                 </button>
+                <DateRangePicker documentType="Approvals" placeholder="Date Range" from={approvalFromDate} to={approvalToDate} onChange={(from,to) => {setApprovalFromDate(from);setApprovalToDate(to);}} />
+                </>
               }
               controls={
                 <>
