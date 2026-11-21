@@ -681,17 +681,23 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       }
     } else if (modalMode === 'approve') {
       if (!selectedEmployee) return;
+      if (!formData.employeeType || !formData.employeeType.trim()) {
+        addToast('Please select an employment type before approving.', 'error');
+        return;
+      }
       try {
         setSubmitting(true);
         await userApi.approve(selectedEmployee.id, {
           roles: formData.roles || [],
-          fullName: formData.fullName,
-          email: formData.email,
-          phone: formData.phone?.trim() ? normalizePhone(formData.phone, formData.phoneCountry || phoneCountry(formData.phone)) : (formData.phone || ''),
-          employeeCode: formData.employeeCode,
+          fullName: selectedEmployee.fullName || formData.fullName,
+          email: selectedEmployee.email || formData.email,
+          phone: (selectedEmployee.phone || formData.phone)?.trim()
+            ? normalizePhone(selectedEmployee.phone || formData.phone, phoneCountry(selectedEmployee.phone || formData.phone))
+            : '',
+          employeeCode: selectedEmployee.employeeCode || formData.employeeCode,
           employeeType: formData.employeeType,
         });
-        addToast(`Employee "${formData.fullName || selectedEmployee.username}" approved and activated successfully`, 'success');
+        addToast(`Employee "${selectedEmployee.fullName || selectedEmployee.username}" approved and activated successfully`, 'success');
         setModalMode(null);
         setSelectedEmployee(null);
         loadData();
@@ -970,17 +976,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       overflow: 'hidden',
                     }}
                   >
-                    {/* Left Column: GRN Entry panel */}
+                    {/* Left Column: Employee Details Summary */}
                     <div
                       className="grn-entry sales-return-entry"
                       style={{
                         backgroundColor: '#f5f9ff',
                         border: '1px solid #dbeafe',
                         borderRadius: '10px',
-                        padding: '14px',
+                        padding: '16px',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '12px',
+                        gap: '14px',
                         overflowY: 'auto',
                         minHeight: 0,
                         boxSizing: 'border-box',
@@ -991,196 +997,227 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          paddingBottom: '8px',
+                          paddingBottom: '10px',
                           borderBottom: '1px solid #dbeafe',
                           flexShrink: 0,
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: 'var(--erp-text-body, 14px)', color: '#1e3a8a' }}>
-                          <UserCheck size={16} color="#0284c7" />
-                          <span>Registration Information</span>
+                          <UserCheck size={18} color="#0284c7" />
+                          <span>Employee Details Summary</span>
                         </div>
-                        <span style={{ fontSize: 'var(--erp-text-caption, 11px)', backgroundColor: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                        <span style={{ fontSize: 'var(--erp-text-caption, 11px)', backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '4px', fontWeight: 600 }}>
                           Awaiting Approval
                         </span>
                       </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        <div>
-                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Staff Code</label>
-                          <input
-                            type="text"
-                            className="input-glass erp-field"
-                            aria-label="Staff code"
-                            readOnly
-                            value={staffCode(selectedEmployee)}
-                            style={{
-                              width: '100%',
-                              height: '36px',
-                              padding: '0 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              backgroundColor: '#f1f5f9',
-                              cursor: 'not-allowed',
-                              color: '#0284c7',
-                              fontWeight: 700,
-                              fontFamily: 'monospace',
-                              boxSizing: 'border-box',
-                            }}
-                          />
+                      {/* Profile Card */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '12px 14px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', flexShrink: 0 }}>
+                        <div
+                          style={{
+                            width: '46px',
+                            height: '46px',
+                            borderRadius: '10px',
+                            backgroundColor: '#e0f2fe',
+                            color: '#0284c7',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 800,
+                            fontSize: 'var(--erp-text-dialog, 18px)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {(selectedEmployee.fullName || selectedEmployee.username || 'E').charAt(0).toUpperCase()}
                         </div>
-
-                        <div>
-                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>
-                            Full Name <span style={{ color: '#e11d48' }}>*</span>
-                          </label>
-                          <input
-                            type="text"
-                            className="input-glass erp-field"
-                            value={formData.fullName}
-                            onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                            required
-                            placeholder="Employee full name"
-                            style={{
-                              width: '100%',
-                              height: '36px',
-                              padding: '0 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              backgroundColor: '#ffffff',
-                              color: '#0f172a',
-                              boxSizing: 'border-box',
-                            }}
-                          />
-                        </div>
-
-                        <div>
-                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Username</label>
-                          <input
-                            type="text"
-                            className="input-glass erp-field"
-                            disabled
-                            value={formData.username}
-                            style={{
-                              width: '100%',
-                              height: '36px',
-                              padding: '0 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              backgroundColor: '#f1f5f9',
-                              cursor: 'not-allowed',
-                              color: '#64748b',
-                              boxSizing: 'border-box',
-                            }}
-                          />
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                          <div>
-                            <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Email Address</label>
-                            <input
-                              type="email"
-                              className="input-glass erp-field"
-                              value={formData.email}
-                              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                              placeholder="Email"
-                              style={{
-                                width: '100%',
-                                height: '36px',
-                                padding: '0 10px',
-                                borderRadius: '6px',
-                                border: '1px solid #cbd5e1',
-                                backgroundColor: '#ffffff',
-                                color: '#0f172a',
-                                boxSizing: 'border-box',
-                              }}
-                            />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav, 15px)', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {selectedEmployee.fullName || selectedEmployee.username}
                           </div>
-                          <div>
-                            <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Contact Number</label>
-                            <InternationalPhoneInput
-                              value={formData.phone}
-                              country={formData.phoneCountry || phoneCountry(formData.phone)}
-                              onChange={(val) => setFormData((prev) => ({ ...prev, phone: val }))}
-                              onCountryChange={(val) => setFormData((prev) => ({ ...prev, phoneCountry: val }))}
-                            />
+                          <div style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', marginTop: '2px' }}>
+                            @{selectedEmployee.username}
                           </div>
                         </div>
+                      </div>
 
-                        <div>
-                          <label style={{ display: 'block', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Employment Type</label>
-                          <select
-                            className="input-glass erp-field"
-                            value={formData.employeeType}
-                            onChange={(e) => setFormData({ ...formData, employeeType: e.target.value })}
-                            style={{
-                              width: '100%',
-                              height: '36px',
-                              padding: '0 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              backgroundColor: '#ffffff',
-                              color: '#0f172a',
-                              boxSizing: 'border-box',
-                            }}
-                          >
-                            <option value="Full-time">Full-time</option>
-                            <option value="Part-time">Part-time</option>
-                            <option value="Contract">Contract</option>
-                            <option value="Intern">Intern</option>
-                          </select>
+                      {/* Summary Fields (Read-Only) */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '14px', flexShrink: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Staff Code</span>
+                          <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', fontSize: 'var(--erp-text-small, 13px)' }}>
+                            {staffCode(selectedEmployee)}
+                          </span>
                         </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Full Name</span>
+                          <span style={{ fontWeight: 600, color: '#0f172a', fontSize: 'var(--erp-text-small, 13px)' }}>
+                            {selectedEmployee.fullName || '—'}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Username</span>
+                          <span style={{ color: '#475569', fontSize: 'var(--erp-text-small, 13px)', fontFamily: 'monospace' }}>
+                            @{selectedEmployee.username}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Email Address</span>
+                          <span style={{ color: '#0f172a', fontSize: 'var(--erp-text-small, 13px)', overflowWrap: 'anywhere' }}>
+                            {selectedEmployee.email || '—'}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Contact Number</span>
+                          <span style={{ color: '#0f172a', fontSize: 'var(--erp-text-small, 13px)' }}>
+                            {selectedEmployee.phone || '—'}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Registered On</span>
+                          <span style={{ color: '#64748b', fontSize: 'var(--erp-text-caption, 12px)' }}>
+                            {formatJoinedDate(selectedEmployee.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Guidance Callout */}
+                      <div
+                        style={{
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          borderRadius: '8px',
+                          padding: '10px 12px',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '8px',
+                          fontSize: 'var(--erp-text-caption, 12px)',
+                          color: '#1e40af',
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        <Info size={16} color="#0284c7" style={{ flexShrink: 0, marginTop: '2px' }} />
+                        <span>
+                          Registration details are verified from signup. Select the mandatory employment type and configure security roles on the right to complete approval.
+                        </span>
                       </div>
                     </div>
 
-                    {/* Right Column: GRN Items (Role Assignment Workstation) */}
+                    {/* Right Column: Employment Type (Mandatory) & Role Assignment Workstation */}
                     <div
                       className="grn-items"
                       style={{
                         backgroundColor: '#ffffff',
                         border: '1px solid #e2e8f0',
                         borderRadius: '10px',
-                        padding: '14px',
+                        padding: '16px',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '12px',
+                        gap: '14px',
                         minHeight: 0,
                         minWidth: 0,
                         overflow: 'hidden',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', flexShrink: 0 }}>
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav, 14px)', color: '#0f172a' }}>
-                            Assign Roles & Permissions
-                          </div>
-                          <div style={{ fontSize: 'var(--erp-text-small, 12px)', color: '#64748b', marginTop: '2px' }}>
-                            Select roles below to grant module permissions upon approval
-                          </div>
+                      {/* Top: Mandatory Employment Type Dropdown */}
+                      <div
+                        style={{
+                          backgroundColor: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          padding: '12px 14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <label
+                            htmlFor="approve-employee-type"
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontSize: 'var(--erp-text-small, 13px)',
+                              fontWeight: 700,
+                              color: '#0f172a',
+                            }}
+                          >
+                            Employment Type <span style={{ color: '#dc2626' }}>*</span>
+                            <span style={{ fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 500, color: '#64748b' }}>(Mandatory)</span>
+                          </label>
+                          {!formData.employeeType && (
+                            <span style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#dc2626', fontWeight: 600 }}>Required</span>
+                          )}
                         </div>
-                        <span
+                        <select
+                          id="approve-employee-type"
+                          className="input-glass erp-field"
+                          aria-label="Employment Type"
+                          required
+                          value={formData.employeeType || ''}
+                          onChange={(e) => setFormData({ ...formData, employeeType: e.target.value })}
                           style={{
-                            fontSize: 'var(--erp-text-caption, 11px)',
-                            fontWeight: 700,
-                            backgroundColor: '#eff6ff',
-                            color: '#0284c7',
-                            padding: '3px 10px',
-                            borderRadius: '9999px',
-                            border: '1px solid #bae6fd',
+                            width: '100%',
+                            height: '38px',
+                            padding: '0 10px',
+                            borderRadius: '6px',
+                            border: !formData.employeeType ? '1px solid #fca5a5' : '1px solid #cbd5e1',
+                            backgroundColor: '#ffffff',
+                            color: '#0f172a',
+                            fontSize: 'var(--erp-text-field, 13px)',
+                            fontWeight: 500,
+                            boxSizing: 'border-box',
                           }}
                         >
-                          {(formData.roles || []).length} Assigned
-                        </span>
+                          <option value="">-- Select Employment Type (Required) --</option>
+                          <option value="Full-time">Full-time</option>
+                          <option value="Part-time">Part-time</option>
+                          <option value="Contract">Contract</option>
+                          <option value="Intern">Intern</option>
+                        </select>
                       </div>
 
-                      <RoleSearchSelector
-                        assignedRoles={formData.roles || []}
-                        allRoles={roles}
-                        onChange={(newRoles) => setFormData({ ...formData, roles: newRoles })}
-                        label=""
-                        formatRoleName={formatRoleName}
-                        placeholder="Search roles to assign..."
-                      />
+                      {/* Middle/Bottom: Assign Roles & Permissions */}
+                      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '10px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', flexShrink: 0 }}>
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav, 14px)', color: '#0f172a' }}>
+                              Assign Roles & Permissions
+                            </div>
+                            <div style={{ fontSize: 'var(--erp-text-small, 12px)', color: '#64748b', marginTop: '2px' }}>
+                              Select roles below to grant module permissions upon approval <span style={{ color: '#94a3b8' }}>(Optional — can approve without roles)</span>
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: 'var(--erp-text-caption, 11px)',
+                              fontWeight: 700,
+                              backgroundColor: (formData.roles || []).length > 0 ? '#eff6ff' : '#f1f5f9',
+                              color: (formData.roles || []).length > 0 ? '#0284c7' : '#64748b',
+                              padding: '3px 10px',
+                              borderRadius: '9999px',
+                              border: `1px solid ${(formData.roles || []).length > 0 ? '#bae6fd' : '#e2e8f0'}`,
+                            }}
+                          >
+                            {(formData.roles || []).length > 0 ? `${formData.roles.length} Assigned` : 'No Role Assigned'}
+                          </span>
+                        </div>
+
+                        <RoleSearchSelector
+                          assignedRoles={formData.roles || []}
+                          allRoles={roles}
+                          onChange={(newRoles) => setFormData({ ...formData, roles: newRoles })}
+                          label=""
+                          formatRoleName={formatRoleName}
+                          placeholder="Search roles to assign..."
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>

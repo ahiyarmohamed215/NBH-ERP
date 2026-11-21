@@ -270,6 +270,17 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     const workspaceFromEdit = host.querySelector('.supplier-workspace-shell');
     assert.ok(workspaceFromEdit, 'Clicking edit icon opens assign role full page');
 
+    // Verify left column has read-only employee details summary
+    assert.ok(workspaceFromEdit.textContent.includes('Employee Details Summary'), 'Left column has Employee Details Summary');
+    assert.ok(workspaceFromEdit.textContent.includes('@alice.johnson'), 'Shows registration username in summary');
+    assert.ok(workspaceFromEdit.textContent.includes('alice@example.com'), 'Shows email in summary');
+    assert.ok(workspaceFromEdit.textContent.includes('+94 77 111 2233'), 'Shows phone in summary');
+
+    // Verify right column has Employment Type dropdown marked Mandatory
+    const empTypeSelect = workspaceFromEdit.querySelector('select[aria-label="Employment Type"]');
+    assert.ok(empTypeSelect, 'Employment Type dropdown exists in right column');
+    assert.ok(workspaceFromEdit.textContent.includes('(Mandatory)'), 'Employment Type is marked Mandatory');
+
     // Close via Cancel button
     const cancelBtn = [...workspaceFromEdit.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel');
     await act(async () => {
