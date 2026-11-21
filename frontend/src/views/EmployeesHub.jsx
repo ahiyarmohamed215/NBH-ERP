@@ -2608,6 +2608,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         <EmployeeDetailsModal
           employee={viewingEmployee}
           status={activeTab === 'pending-approvals' ? resolveApprovalStatus(viewingEmployee) : undefined}
+          isApproval={activeTab === 'pending-approvals'}
           currentUser={currentUser}
           canManage={
             activeTab === 'pending-approvals'

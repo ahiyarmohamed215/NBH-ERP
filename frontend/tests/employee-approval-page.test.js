@@ -320,7 +320,10 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(rejectedModal, 'Clicking rejected row opens registration details popup modal');
     assert.ok(rejectedModal.textContent.includes('Bob Smith'), 'Header shows Bob Smith');
     assert.ok(rejectedModal.textContent.includes('Rejected'), 'Shows Rejected status in popup');
-    assert.equal(rejectedModal.querySelector('button[aria-label="Edit Employee"]'), null, 'Edit button is not rendered for rejected records');
+    assert.equal(rejectedModal.textContent.includes('Status reason'), false, 'Status reason is removed from rejected popup');
+    assert.equal(rejectedModal.textContent.includes('Assigned roles'), false, 'Assigned roles is removed from rejected popup');
+    assert.equal(rejectedModal.querySelector('button[aria-label="Pending Approvals"]'), null, 'Pending Approvals button is not rendered for rejected records');
+    assert.equal(rejectedModal.querySelector('button[aria-label="Edit Registration"]'), null, 'Edit button is not rendered for rejected records');
     assert.equal(rejectedModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered for rejected records');
     const rejectedCloseBtn = rejectedModal.querySelector('button[data-close]');
     assert.ok(rejectedCloseBtn, 'Close button is rendered');
@@ -337,14 +340,17 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(approvedModal, 'Clicking approved row opens registration details popup modal');
     assert.ok(approvedModal.textContent.includes('Carol White'), 'Shows Carol White in popup');
     assert.ok(approvedModal.textContent.includes('APPROVED'), 'Shows Approved status in popup');
-    assert.equal(approvedModal.querySelector('button[aria-label="Edit Employee"]'), null, 'Edit button is not rendered for approved records in approvals view');
+    assert.equal(approvedModal.textContent.includes('Status reason'), false, 'Status reason is removed from approved popup');
+    assert.equal(approvedModal.textContent.includes('Assigned roles'), false, 'Assigned roles is removed from approved popup');
+    assert.equal(approvedModal.querySelector('button[aria-label="Pending Approvals"]'), null, 'Pending Approvals button is not rendered for approved records');
+    assert.equal(approvedModal.querySelector('button[aria-label="Edit Registration"]'), null, 'Edit button is not rendered for approved records in approvals view');
     assert.equal(approvedModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered in approval popup view for approved records');
     await act(async () => {
       approvedModal.querySelector('button[data-close]').click();
     });
     assert.equal(host.querySelector('.glass-modal.supplier-floating-card'), null, 'Approved popup closed');
 
-    // Verify clicking pending row opens details popup modal with Pending status, Edit button, and NO Delete button
+    // Verify clicking pending row opens details popup modal with Pending status, Pending Approvals button, and NO Delete or Status reason
     await act(async () => {
       tableRows[0].click();
     });
@@ -352,11 +358,14 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(pendingModal, 'Clicking pending row opens registration details popup modal');
     assert.ok(pendingModal.textContent.includes('Alice Johnson'), 'Shows Alice Johnson in popup');
     assert.ok(pendingModal.textContent.includes('PENDING'), 'Shows Pending status in popup');
+    assert.equal(pendingModal.textContent.includes('Status reason'), false, 'Status reason is removed from pending popup');
+    assert.equal(pendingModal.textContent.includes('Assigned roles'), false, 'Assigned roles is removed from pending popup');
     assert.equal(pendingModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered in approval popup view for pending records');
-    const pendingEditBtn = pendingModal.querySelector('button[aria-label="Edit Employee"]');
-    assert.ok(pendingEditBtn, 'Edit button exists in pending popup');
+    const pendingApprovalBtn = pendingModal.querySelector('button[aria-label="Pending Approvals"]');
+    assert.ok(pendingApprovalBtn, 'Pending Approvals button exists in pending popup');
+    assert.ok(pendingApprovalBtn.textContent.includes('Pending Approvals'), 'Button text is Pending Approvals');
     await act(async () => {
-      pendingEditBtn.click();
+      pendingApprovalBtn.click();
     });
     const workspaceFromPendingPopup = host.querySelector('.supplier-workspace-shell');
     assert.ok(workspaceFromPendingPopup, 'Clicking Edit in pending popup opens assign role edit page');

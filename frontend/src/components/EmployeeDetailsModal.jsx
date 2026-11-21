@@ -1,4 +1,5 @@
 import React from 'react';
+import { UserCheck } from 'lucide-react';
 import RecordDetailsModal from './RecordDetailsModal';
 import RecordActions from './RecordActions';
 import { staffCode } from '../utils/staffCode';
@@ -7,6 +8,7 @@ import './SupplierDetailsModal.css';
 export default function EmployeeDetailsModal({
   employee = {},
   status: statusProp,
+  isApproval = false,
   onClose,
   onPrint,
   onEdit,
@@ -62,12 +64,16 @@ export default function EmployeeDetailsModal({
     ['Staff code', staffCode(employee)],
     ['Full name', employee.fullName || '—'],
     ['Username', employee.username ? `@${employee.username}` : '—'],
-    [
-      'Assigned roles',
-      (employee.roles || [])
-        .map((r) => formatRoleName(typeof r === 'string' ? r : r?.name))
-        .join(', ') || 'No role assigned',
-    ],
+    ...(!isApproval
+      ? [
+          [
+            'Assigned roles',
+            (employee.roles || [])
+              .map((r) => formatRoleName(typeof r === 'string' ? r : r?.name))
+              .join(', ') || 'No role assigned',
+          ],
+        ]
+      : []),
     [
       'Phone',
       employee.phone ? (
@@ -86,7 +92,7 @@ export default function EmployeeDetailsModal({
     ],
     ['Employment type', employee.employeeType || 'Full-time'],
     ['Joined date', formatJoinedDate(employee.createdAt)],
-    ['Status reason', employee.statusReason || '—'],
+    ...(!isApproval ? [['Status reason', employee.statusReason || '—']] : []),
   ];
 
   return (
@@ -102,15 +108,18 @@ export default function EmployeeDetailsModal({
       className="supplier-inspection supplier-floating-card"
       actions={
         <RecordActions
-          name="Employee"
+          name={isApproval ? 'Registration' : 'Employee'}
           status={status}
-          showStatusChange={status === 'ACTIVE' || status === 'INACTIVE'}
-          canManage={canManage && !isSuperAdmin && status !== 'REJECTED'}
+          showStatusChange={!isApproval && (status === 'ACTIVE' || status === 'INACTIVE')}
+          canManage={canManage && !isSuperAdmin && status !== 'REJECTED' && (!isApproval || status === 'PENDING')}
           compact={true}
-          onEdit={onEdit}
+          editLabel={isApproval ? 'Pending Approvals' : undefined}
+          editIcon={isApproval ? <UserCheck size={14} /> : undefined}
+          editAriaLabel={isApproval ? 'Pending Approvals' : undefined}
+          onEdit={!isSuperAdmin ? onEdit : undefined}
           onStatusChange={onStatusChange}
           onDelete={
-            canManage && !isSuperAdmin && status !== 'PENDING' && status !== 'REJECTED' && status !== 'APPROVED' && String(employee.id) !== String(currentUser?.id)
+            !isApproval && canManage && !isSuperAdmin && status !== 'PENDING' && status !== 'REJECTED' && status !== 'APPROVED' && String(employee.id) !== String(currentUser?.id)
               ? onDelete
               : undefined
           }
