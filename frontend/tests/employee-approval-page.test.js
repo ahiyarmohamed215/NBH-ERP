@@ -238,6 +238,8 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(approvalSection.classList.contains('onhold-warehouse-queue'), 'Section has onhold-warehouse-queue class');
     assert.ok(approvalSection.querySelector('.onhold-review-header'), 'Warehouse review header is rendered');
     assert.ok(approvalSection.querySelector('#warehouse-queue-title')?.textContent.includes('Pending Employee Approvals'), 'Pending Employee Approvals title matches');
+    assert.equal(approvalSection.querySelector('.onhold-review-body .employee-approvals-review-button'), null, 'Pending Approvals button is removed from queue toolbar');
+    assert.equal(approvalSection.querySelector('.onhold-review-body select[aria-label="Filter approvals by status"]'), null, 'Status filter is removed from queue toolbar');
     const reviewBtn = switchedPendingRows[0].querySelector('.onhold-queue-review-action');
     assert.ok(reviewBtn, 'Action button renders as Review pill button');
     assert.equal(reviewBtn.textContent.trim(), 'Review');
@@ -308,23 +310,56 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.equal(freshApprovalSection.querySelector('.onhold-review-header'), null, 'Queue header closed');
     assert.equal(freshApprovalSection.classList.contains('onhold-warehouse-queue'), false, 'Warehouse queue class removed');
 
-    // Verify clicking rejected row opens read-only details workspace (cannot edit)
+    // Verify clicking rejected row opens read-only details popup modal (like employee list popup view)
     const tableRows = host.querySelectorAll('.employee-request-page tbody tr');
     assert.equal(tableRows.length, 3, 'All 3 rows visible');
     await act(async () => {
       tableRows[1].click();
     });
-    const rejectedWorkspace = host.querySelector('.supplier-workspace-shell');
-    assert.ok(rejectedWorkspace, 'Clicking rejected row opens registration details');
-    assert.ok(rejectedWorkspace.textContent.includes('Registration Details: Bob Smith'), 'Header shows Registration Details');
-    assert.ok(rejectedWorkspace.querySelector('select[aria-label="Employment Type"]').disabled, 'Employment type is disabled/read-only for rejected records');
-    assert.equal(rejectedWorkspace.querySelector('button[type="submit"]'), null, 'Complete & Approve button is not rendered');
-    const rejectedCloseBtn = [...rejectedWorkspace.querySelectorAll('button')].find(b => b.textContent.trim() === 'Close');
+    const rejectedModal = host.querySelector('.glass-modal.supplier-floating-card');
+    assert.ok(rejectedModal, 'Clicking rejected row opens registration details popup modal');
+    assert.ok(rejectedModal.textContent.includes('Bob Smith'), 'Header shows Bob Smith');
+    assert.ok(rejectedModal.textContent.includes('Rejected'), 'Shows Rejected status in popup');
+    assert.equal(rejectedModal.querySelector('button[aria-label="Edit Employee"]'), null, 'Edit button is not rendered for rejected records');
+    const rejectedCloseBtn = rejectedModal.querySelector('button[data-close]');
     assert.ok(rejectedCloseBtn, 'Close button is rendered');
     await act(async () => {
       rejectedCloseBtn.click();
     });
-    assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Rejected workspace closed');
+    assert.equal(host.querySelector('.glass-modal.supplier-floating-card'), null, 'Rejected popup closed');
+
+    // Verify clicking approved row opens details popup modal with Approved status
+    await act(async () => {
+      tableRows[2].click();
+    });
+    const approvedModal = host.querySelector('.glass-modal.supplier-floating-card');
+    assert.ok(approvedModal, 'Clicking approved row opens registration details popup modal');
+    assert.ok(approvedModal.textContent.includes('Carol White'), 'Shows Carol White in popup');
+    assert.ok(approvedModal.textContent.includes('APPROVED'), 'Shows Approved status in popup');
+    await act(async () => {
+      approvedModal.querySelector('button[data-close]').click();
+    });
+    assert.equal(host.querySelector('.glass-modal.supplier-floating-card'), null, 'Approved popup closed');
+
+    // Verify clicking pending row opens details popup modal with Pending status and Edit button
+    await act(async () => {
+      tableRows[0].click();
+    });
+    const pendingModal = host.querySelector('.glass-modal.supplier-floating-card');
+    assert.ok(pendingModal, 'Clicking pending row opens registration details popup modal');
+    assert.ok(pendingModal.textContent.includes('Alice Johnson'), 'Shows Alice Johnson in popup');
+    assert.ok(pendingModal.textContent.includes('PENDING'), 'Shows Pending status in popup');
+    const pendingEditBtn = pendingModal.querySelector('button[aria-label="Edit Employee"]');
+    assert.ok(pendingEditBtn, 'Edit button exists in pending popup');
+    await act(async () => {
+      pendingEditBtn.click();
+    });
+    const workspaceFromPendingPopup = host.querySelector('.supplier-workspace-shell');
+    assert.ok(workspaceFromPendingPopup, 'Clicking Edit in pending popup opens assign role edit page');
+    await act(async () => {
+      workspaceFromPendingPopup.querySelector('[aria-label="Close assign role page"]').click();
+    });
+    assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Assign role edit page closed');
 
     // 12. Verify that on the Employee List tab, the approval button is removed from beside the search bar
     await act(async () => {

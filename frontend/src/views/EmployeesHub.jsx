@@ -1889,38 +1889,9 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                     placeholder="Search registrations awaiting approval..."
                     ariaLabel="Search approvals"
                     searchSibling={
-                      <>
-                        <button
-                          type="button"
-                          className="erp-button employee-approvals-review-button"
-                          onClick={toggleReviewQueue}
-                          data-active={true}
-                          title="Pending Approvals"
-                          aria-label="Pending Approvals"
-                        >
-                          <UserCheck size={16} />
-                          <span>Pending Approvals</span>
-                        </button>
-                        <DateRangePicker documentType="Approvals" placeholder="Date Range" from={approvalFromDate} to={approvalToDate} onChange={(from,to) => {setApprovalFromDate(from);setApprovalToDate(to);}} />
-                      </>
+                      <DateRangePicker documentType="Approvals" placeholder="Date Range" from={approvalFromDate} to={approvalToDate} onChange={(from,to) => {setApprovalFromDate(from);setApprovalToDate(to);}} />
                     }
-                    controls={
-                      <FilterSelect
-                        value={approvalStatusFilter}
-                        onChange={(e) => {
-                          setApprovalStatusFilter(e.target.value);
-                          if (e.target.value !== 'PENDING') setShowReviewQueue(false);
-                        }}
-                        style={{ width: '140px' }}
-                        title="Filter approvals by status"
-                        ariaLabel="Filter approvals by status"
-                      >
-                        <option value="ALL">All Statuses</option>
-                        <option value="PENDING">Pending</option>
-                        <option value="REJECTED">Rejected</option>
-                        <option value="APPROVED">Approved</option>
-                      </FilterSelect>
-                    }
+                    controls={null}
                     onPrint={handlePrintPendingList}
                     onRefresh={() => loadData(true)}
                     loading={loading || refreshing}
@@ -2208,7 +2179,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       filteredPendingList.map(person => (
                         <tr
                           key={person.id}
-                          onClick={() => handleOpenApprove(person)}
+                          onClick={() => setViewingEmployee(person)}
                           style={{
                             borderBottom: '1px solid #f1f5f9',
                             cursor: 'pointer',
@@ -2216,7 +2187,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           }}
                           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
                           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                          title={resolveApprovalStatus(person) === 'PENDING' ? "Click row to assign roles and review registration" : "Click row to view registration details"}
+                          title="Click row to view registration details"
                         >
                           <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
                             {staffCode(person)}
@@ -2636,15 +2607,20 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       {viewingEmployee && (
         <EmployeeDetailsModal
           employee={viewingEmployee}
+          status={activeTab === 'pending-approvals' ? resolveApprovalStatus(viewingEmployee) : undefined}
           currentUser={currentUser}
-          canManage={canEditUser}
+          canManage={canEditUser && resolveApprovalStatus(viewingEmployee) !== 'REJECTED'}
           isSuperAdmin={isSuperAdminUser(viewingEmployee)}
           onClose={() => setViewingEmployee(null)}
           onPrint={() => handlePrintEmployee(viewingEmployee)}
           onEdit={() => {
             const emp = viewingEmployee;
             setViewingEmployee(null);
-            handleOpenEdit(emp);
+            if (resolveApprovalStatus(emp) === 'PENDING') {
+              handleOpenApprove(emp);
+            } else {
+              handleOpenEdit(emp);
+            }
           }}
           onStatusChange={(target) => handleEmployeeStatus(viewingEmployee, target)}
           onDelete={() => {

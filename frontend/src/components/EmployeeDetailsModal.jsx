@@ -6,6 +6,7 @@ import './SupplierDetailsModal.css';
 
 export default function EmployeeDetailsModal({
   employee = {},
+  status: statusProp,
   onClose,
   onPrint,
   onEdit,
@@ -55,7 +56,7 @@ export default function EmployeeDetailsModal({
     return employee.isActive ? 'ACTIVE' : 'INACTIVE';
   };
 
-  const status = resolveStatus();
+  const status = statusProp || resolveStatus();
 
   const details = [
     ['Staff code', staffCode(employee)],
@@ -103,13 +104,13 @@ export default function EmployeeDetailsModal({
         <RecordActions
           name="Employee"
           status={status}
-          showStatusChange={status !== 'DRAFT'}
-          canManage={canManage && !isSuperAdmin}
+          showStatusChange={status === 'ACTIVE' || status === 'INACTIVE'}
+          canManage={canManage && !isSuperAdmin && status !== 'REJECTED'}
           compact={true}
           onEdit={onEdit}
           onStatusChange={onStatusChange}
           onDelete={
-            canManage && !isSuperAdmin && String(employee.id) !== String(currentUser?.id)
+            canManage && !isSuperAdmin && status !== 'PENDING' && status !== 'REJECTED' && String(employee.id) !== String(currentUser?.id)
               ? onDelete
               : undefined
           }
