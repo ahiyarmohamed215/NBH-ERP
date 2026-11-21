@@ -184,6 +184,13 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     const actionLabels = actionButtons.map(b => b.getAttribute('aria-label') || b.getAttribute('title'));
     assert.deepEqual(actionLabels, ['Assign roles', 'Print registration'], 'Action column keeps only edit (Assign roles) and print icons');
 
+    // Verify Action column icons for APPROVED and REJECTED rows: ONLY Printer (no Assign roles edit icon)
+    const bobActions = [...allRows[1].querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.getAttribute('title'));
+    assert.deepEqual(bobActions, ['Print registration'], 'Rejected row action keeps only print icon (cannot edit rejected)');
+
+    const carolActions = [...allRows[2].querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.getAttribute('title'));
+    assert.deepEqual(carolActions, ['Print registration'], 'Approved row action keeps only print icon (cannot edit approved)');
+
     // 6. Test Filtering by PENDING using status filter
     await act(async () => {
       statusFilterTrigger.click();
@@ -300,6 +307,24 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     });
     assert.equal(freshApprovalSection.querySelector('.onhold-review-header'), null, 'Queue header closed');
     assert.equal(freshApprovalSection.classList.contains('onhold-warehouse-queue'), false, 'Warehouse queue class removed');
+
+    // Verify clicking rejected row opens read-only details workspace (cannot edit)
+    const tableRows = host.querySelectorAll('.employee-request-page tbody tr');
+    assert.equal(tableRows.length, 3, 'All 3 rows visible');
+    await act(async () => {
+      tableRows[1].click();
+    });
+    const rejectedWorkspace = host.querySelector('.supplier-workspace-shell');
+    assert.ok(rejectedWorkspace, 'Clicking rejected row opens registration details');
+    assert.ok(rejectedWorkspace.textContent.includes('Registration Details: Bob Smith'), 'Header shows Registration Details');
+    assert.ok(rejectedWorkspace.querySelector('select[aria-label="Employment Type"]').disabled, 'Employment type is disabled/read-only for rejected records');
+    assert.equal(rejectedWorkspace.querySelector('button[type="submit"]'), null, 'Complete & Approve button is not rendered');
+    const rejectedCloseBtn = [...rejectedWorkspace.querySelectorAll('button')].find(b => b.textContent.trim() === 'Close');
+    assert.ok(rejectedCloseBtn, 'Close button is rendered');
+    await act(async () => {
+      rejectedCloseBtn.click();
+    });
+    assert.equal(host.querySelector('.supplier-workspace-shell'), null, 'Rejected workspace closed');
 
     // 12. Verify that on the Employee List tab, the approval button is removed from beside the search bar
     await act(async () => {
