@@ -7,6 +7,7 @@ import {
   Phone,
   Check,
   UserX,
+  KeyRound,
 } from 'lucide-react';
 import { staffCode } from '../utils/staffCode';
 import StatusBadge from './StatusBadge';
@@ -230,6 +231,10 @@ export default function EmployeeEditorModal({
     ? 'DRAFT'
     : form.status || (form.isActive !== false ? 'ACTIVE' : 'INACTIVE');
 
+  const hasPasswordReset = Boolean(
+    selectedEmployee?.passwordResetRequested || form?.passwordResetRequested
+  );
+
   const summary = [
     ['Employee code', displayCode || '—'],
     ...(editing || approving ? [['Status', <StatusBadge status={employeeStatus} />]] : []),
@@ -282,26 +287,6 @@ export default function EmployeeEditorModal({
 
         <form ref={formRef} noValidate onSubmit={(e) => submit(e, false)} aria-busy={saving}>
           <div className="allocation-workspace-body">
-            {selectedEmployee?.passwordResetRequested && (
-              <div
-                role="status"
-                style={{
-                  backgroundColor: '#fffbeb',
-                  border: '1px solid #fef08a',
-                  color: '#854d0e',
-                  padding: '10px 14px',
-                  borderRadius: '6px',
-                  fontSize: 'var(--erp-text-caption, 12px)',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  marginBottom: '12px',
-                }}
-              >
-                Password Reset Requested by Employee
-              </div>
-            )}
             <fieldset disabled={saving} className="supplier-editor-fields">
 
               <label className="supplier-editor-field" htmlFor="employee-code">
@@ -478,6 +463,30 @@ export default function EmployeeEditorModal({
               <div className="allocation-receipt-section">
                 <h4>Employee</h4>
                 <strong>{form.fullName || 'Employee name not entered'}</strong>
+                {hasPasswordReset && (
+                  <div
+                    role="status"
+                    className="employee-reset-card-label"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '3px 8px',
+                      marginTop: '6px',
+                      borderRadius: '5px',
+                      backgroundColor: '#fef3c7',
+                      border: '1px solid #fde68a',
+                      color: '#92400e',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      lineHeight: 1.3,
+                      width: 'fit-content',
+                    }}
+                  >
+                    <KeyRound size={12} style={{ color: '#d97706', flexShrink: 0 }} />
+                    <span>Password Reset Requested by Employee</span>
+                  </div>
+                )}
                 <dl>
                   {summary.map(([label, value]) => (
                     <div key={label}>
