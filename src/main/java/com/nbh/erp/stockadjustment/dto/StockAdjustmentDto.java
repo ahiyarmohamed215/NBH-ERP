@@ -27,6 +27,9 @@ public class StockAdjustmentDto {
     private String adjustmentType;
     private LocalDate adjustmentDate;
     private String reason;
+    private String cancelReason;
+    private String cancelledBy;
+    private LocalDateTime cancelledAt;
     private Long sourceHeldBillId;
     private String sourceHeldBillNumber;
     private String approvedBy;
@@ -45,7 +48,11 @@ public class StockAdjustmentDto {
                 .status(sa.getStatus())
                 .adjustmentType(sa.getAdjustmentType())
                 .adjustmentDate(sa.getAdjustmentDate())
-                .reason(sa.getReason()).sourceHeldBillId(sa.getSourceHeldBillId()).sourceHeldBillNumber(sa.getSourceHeldBillNumber())
+                .reason(sa.getReason())
+                .cancelReason(sa.getCancelReason())
+                .cancelledBy(sa.getCancelledBy())
+                .cancelledAt(sa.getCancelledAt())
+                .sourceHeldBillId(sa.getSourceHeldBillId()).sourceHeldBillNumber(sa.getSourceHeldBillNumber())
                 .approvedBy(sa.getApprovedBy())
                 .approvedAt(sa.getApprovedAt())
                 .createdBy(sa.getCreatedBy())

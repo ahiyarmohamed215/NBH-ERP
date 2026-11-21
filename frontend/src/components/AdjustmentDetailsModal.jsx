@@ -10,9 +10,9 @@ export default function AdjustmentDetailsModal({ record, onClose, onEdit, onCanc
   const items = record.items && record.items.length > 0 ? record.items : [record];
 
   const actions = [];
-  if (canManage && status === 'DRAFT' && !record.sourceHeldBillId) {
+  if (canManage && status !== 'CANCELLED' && !record.sourceHeldBillId) {
     if (onEdit) actions.push({ label: 'Edit Adjustment', icon: Edit2, onClick: onEdit, disabled: busy });
-    if (onAdjust) {
+    if (status === 'DRAFT' && onAdjust) {
       actions.push({ label: 'Adjust stock', icon: CheckCircle, onClick: onAdjust, disabled: busy, tone: 'success' });
     }
     if (onCancel) {
@@ -45,6 +45,12 @@ export default function AdjustmentDetailsModal({ record, onClose, onEdit, onCanc
         { label: 'Warehouse', value: record.warehouse || record.warehouseName || record.items?.[0]?.warehouseName || '—', icon: Warehouse },
         { label: 'Date', value: record.date || '—', icon: Calendar },
         { label: 'Source document', value: record.sourceHeldBillNumber ? `Onhold Bill ${record.sourceHeldBillNumber}` : record.sourceGrnNumber || '—' },
+        ...(status === 'CANCELLED' ? [{
+          label: 'Cancellation reason',
+          value: record.cancelReason || record.cancellationReason || (record.reason?.startsWith('Cancellation: ') ? record.reason.slice(14) : null) || '—',
+          wide: true,
+          icon: MessageSquare,
+        }] : []),
         { label: 'Reason', value: record.reason || '—', wide: true, icon: MessageSquare },
         ...(record.remarks ? [{ label: 'Remarks', value: record.remarks, wide: true, icon: MessageSquare }] : []),
       ]}

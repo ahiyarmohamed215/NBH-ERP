@@ -205,6 +205,10 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
           reason: first.reason || adj.reason,
           remarks: first.reason && adj.reason?.startsWith(first.reason + ': ') ? adj.reason.slice(first.reason.length + 2) : (adj.reason || ''),
           status: adj.status || 'DRAFT',
+          cancelReason: adj.cancelReason,
+          cancellationReason: adj.cancelReason,
+          cancelledAt: adj.cancelledAt,
+          cancelledBy: adj.cancelledBy,
           totalProducts: items.length,
           items: items,
         };
@@ -944,7 +948,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
         items: itemsPayload,
       };
 
-      if (editingRecord && adjustmentStatus(editingRecord) === 'DRAFT') await adjustmentApi.update(editingRecord.adjustmentId, payload, !saveDraft);
+      if (editingRecord) await adjustmentApi.update(editingRecord.adjustmentId, payload, !saveDraft);
       else await adjustmentApi.create(payload, !saveDraft);
       invalidateInventoryQueries();
       addToast(saveDraft ? 'Adjustment saved as draft.' : 'Stock adjustment applied.', 'success');
@@ -964,16 +968,72 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
     setAdjustmentTransitionBusy(true);
     try{
       const record=adjustmentTransition.record;
-      if(adjustmentTransition.target==='CANCELLED')await adjustmentApi.cancel(record.adjustmentId,adjustmentTransitionReason.trim());
-      else await adjustmentApi.process(record.adjustmentId,adjustmentTransitionReason.trim());
+      const target=adjustmentTransition.target;
+      const reasonText=adjustmentTransitionReason.trim();
+      let res;
+      if(target==='CANCELLED')res=await adjustmentApi.cancel(record.adjustmentId,reasonText);
+      else res=await adjustmentApi.process(record.adjustmentId,reasonText);
       invalidateInventoryQueries();
-      setAdjustmentTransition(null);setViewingRecord(null);
+      setAdjustmentTransition(null);
       await Promise.all([loadAdjustments(),loadInventoryBalances()]);
-      addToast('Adjustment status updated.','success');
+      if(viewingRecord && (viewingRecord.id === record.id || viewingRecord.adjustmentId === record.adjustmentId)) {
+        setViewingRecord(curr => curr ? {
+          ...curr,
+          status: target === 'CANCELLED' ? 'CANCELLED' : 'PROCESSED',
+          cancelReason: target === 'CANCELLED' ? reasonText : curr.cancelReason,
+          cancellationReason: target === 'CANCELLED' ? reasonText : curr.cancellationReason,
+        } : null);
+      }
+      addToast(target==='CANCELLED' ? `Stock adjustment ${record.recordNo} has been cancelled.` : 'Adjustment status updated.','success');
     }catch(error){addToast(error.response?.data?.message || error.message || 'Unable to update adjustment.','error');}
     finally{setAdjustmentTransitionBusy(false);}
   };
   const requestAdjustmentTransition=(record,target)=>{setAdjustmentTransition({record,target});setAdjustmentTransitionReason('');};
+
+  const transitionRecord = adjustmentTransition?.record;
+  const isTransitionCancellation = adjustmentTransition?.target === 'CANCELLED';
+  const isTransitionAdjustmentProcessed = transitionRecord && (
+    adjustmentStatus(transitionRecord) === 'PROCESSED' ||
+    adjustmentStatus(transitionRecord) === 'ADJUSTED'
+  );
+
+  const transitionStockChecks = useMemo(() => {
+    if (!isTransitionCancellation || !transitionRecord) return [];
+    const items = transitionRecord.items && transitionRecord.items.length > 0 ? transitionRecord.items : [transitionRecord];
+    const whId = String(transitionRecord.warehouseId || items[0]?.warehouseId || '');
+
+    return items.map((item) => {
+      const prodId = String(item.productId || '');
+      const balance = inventoryBalances.find(
+        (b) => String(b.productId) === prodId && (!whId || String(b.warehouseId) === whId)
+      );
+      const availableStock = balance != null ? Number(balance.availableStock ?? balance.quantity ?? 0) : 0;
+      const isAddition = transitionRecord.type === 'Addition' || Number(item.differenceQuantity ?? item.quantity ?? 0) > 0;
+      const qty = Math.abs(Number(item.differenceQuantity ?? item.quantity ?? 0));
+      const hasSufficientStock = !isTransitionAdjustmentProcessed || !isAddition || availableStock >= qty;
+      const shortfall = qty > availableStock ? (qty - availableStock) : 0;
+      const stockAfterCancel = !isTransitionAdjustmentProcessed
+        ? availableStock
+        : isAddition
+          ? (availableStock - qty)
+          : (availableStock + qty);
+
+      return {
+        productId: prodId,
+        productCode: item.productCode || item.productSku || item.sku || '—',
+        productName: item.productName || '—',
+        isAddition,
+        isProcessed: isTransitionAdjustmentProcessed,
+        qty,
+        availableStock,
+        stockAfterCancel,
+        hasSufficientStock,
+        shortfall,
+      };
+    });
+  }, [isTransitionCancellation, transitionRecord, inventoryBalances, isTransitionAdjustmentProcessed]);
+
+  const hasInsufficientCancellationStock = transitionStockChecks.some((c) => !c.hasSufficientStock);
 
   return (
     <div ref={directoryRef} className={(`inventory-theme purchasing-no-shadows${showQuotaModal || showCreateModal || masterFormOpen ? ' inventory-allocation-focus' : ''}`) + ' erp-page'}
@@ -1009,35 +1069,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
         </div>
 
         {/* Action Button matching current active tab */}
-        {activeTab === 'pos-quotas' ? (
-          <button disabled={!canWriteTab(user,'inventory',activeTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={() => handleOpenQuotaModal()}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> New Allocation
-          </button>
-        ) : activeTab === 'adjustments' ? (
-          <button disabled={!canWriteTab(user,'inventory',activeTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={handleOpenCreateRecord}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> New Adjustment
-          </button>
-        ) : activeTab === 'inventory-list' ? (
+        {activeTab === 'inventory-list' && (
           <button disabled={!canWriteTab(user,'inventory',activeTab)} className="erp-button erp-button-primary"
             type="button"
             onClick={handleNavigateGTN}
@@ -1050,20 +1082,6 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             }}
           >
             <ArrowRightLeft size={16} /> New Stock Transfer
-          </button>
-        ) : (
-          <button disabled={!canWriteTab(user,'inventory',activeTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={handleHeaderAdd}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> New {activeTab === 'products' ? 'Product' : activeTab === 'brands' ? 'Brand' : activeTab === 'warehouses' ? 'Warehouse' : 'Category'}
           </button>
         )}
       </div>
@@ -1404,13 +1422,36 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
               flexShrink: 0,
             }}
           >
-            {/* Left Control: Search Input matching table width */}
-            <SearchBar
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onClear={() => setSearchQuery('')}
-              placeholder="Search adjustment code, product code or name, warehouse, reason..."
-            />
+            {/* Left Control: Search Input and New Adjustment button beside it */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <SearchBar
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onClear={() => setSearchQuery('')}
+                  placeholder="Search adjustment code, product code or name, warehouse, reason..."
+                  ariaLabel="Search stock adjustments"
+                />
+              </div>
+              <button
+                disabled={!canWriteTab(user, 'inventory', activeTab)}
+                className="btn btn-primary erp-button erp-button-primary"
+                type="button"
+                onClick={handleOpenCreateRecord}
+                style={{
+                  height: '38px',
+                  padding: '0 16px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                <Plus size={17} /> New Adjustment
+              </button>
+            </div>
 
             {/* Right Controls: Filters, Reset, Print, & Refresh */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
@@ -1562,13 +1603,36 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
               boxShadow: 'none',
             }}
           >
-            {/* Search */}
-            <SearchBar
-              value={quotaSearch}
-              onChange={(e) => setQuotaSearch(e.target.value)}
-              onClear={() => setQuotaSearch('')}
-              placeholder="Search allocation by product SKU, name, or staff member..."
-            />
+            {/* Search and New Allocation button beside it */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <SearchBar
+                  value={quotaSearch}
+                  onChange={(e) => setQuotaSearch(e.target.value)}
+                  onClear={() => setQuotaSearch('')}
+                  placeholder="Search allocation by product SKU, name, or staff member..."
+                  ariaLabel="Search inventory allocations"
+                />
+              </div>
+              <button
+                disabled={!canWriteTab(user, 'inventory', activeTab)}
+                className="btn btn-primary erp-button erp-button-primary"
+                type="button"
+                onClick={() => handleOpenQuotaModal()}
+                style={{
+                  height: '38px',
+                  padding: '0 16px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                <Plus size={17} /> New Allocation
+              </button>
+            </div>
 
             {/* Right Controls: Status Filter, Reset, Print (Icon only), Refresh (Icon only) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
@@ -1720,7 +1784,147 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* MODAL: View Adjustment Record Details */}
       {/* ------------------------------------------------------------- */}
-      {adjustmentTransition && <PurchasingStatusDialog title={adjustmentTransition.target==='CANCELLED'?'Cancel adjustment':'Apply adjustment'} confirmLabel={adjustmentTransition.target==='CANCELLED'?'Cancel adjustment':'Adjust stock'} pending={{type:'Adjustment',number:adjustmentTransition.record.recordNo,current:adjustmentStatus(adjustmentTransition.record),target:adjustmentTransition.target,description:adjustmentTransition.target==='CANCELLED'?'Cancelling an adjusted record reverses its stock movement. Reserved stock is protected.':'Apply this draft adjustment to current warehouse stock.'}} reason={adjustmentTransitionReason} onReasonChange={setAdjustmentTransitionReason} busy={adjustmentTransitionBusy} onClose={()=>!adjustmentTransitionBusy && setAdjustmentTransition(null)} onConfirm={confirmAdjustmentTransition}/>}
+      {adjustmentTransition && (
+        <PurchasingStatusDialog
+          title={isTransitionCancellation ? 'Cancel Stock Adjustment' : 'Apply Adjustment'}
+          confirmLabel={isTransitionCancellation ? 'Confirm Cancellation' : 'Adjust Stock'}
+          closeLabel="Close"
+          pending={{
+            type: 'Adjustment',
+            number: adjustmentTransition.record.recordNo,
+            current: adjustmentStatus(adjustmentTransition.record),
+            target: adjustmentTransition.target,
+            description: isTransitionCancellation
+              ? (isTransitionAdjustmentProcessed
+                  ? 'Cancelling an adjusted record reverses its stock movement. Available stock will be verified.'
+                  : 'This draft adjustment will be cancelled without altering warehouse inventory.')
+              : 'Apply this draft adjustment to current warehouse stock.',
+          }}
+          reasonPlaceholder={isTransitionCancellation ? 'Enter reason for cancelling this adjustment...' : 'Explain why this adjustment is being applied...'}
+          reason={adjustmentTransitionReason}
+          onReasonChange={setAdjustmentTransitionReason}
+          busy={adjustmentTransitionBusy}
+          disableConfirm={isTransitionCancellation && hasInsufficientCancellationStock}
+          onClose={() => !adjustmentTransitionBusy && setAdjustmentTransition(null)}
+          onConfirm={confirmAdjustmentTransition}
+        >
+          {isTransitionCancellation && transitionStockChecks.length > 0 && (
+            <div
+              className="adjustment-cancel-stock-card"
+              style={{
+                marginTop: '12px',
+                marginBottom: '12px',
+                borderRadius: '8px',
+                border: hasInsufficientCancellationStock ? '1px solid #fecdd3' : '1px solid #e2e8f0',
+                backgroundColor: hasInsufficientCancellationStock ? '#fff1f2' : '#f8fafc',
+                padding: '12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Warehouse Stock Impact · {transitionRecord?.warehouse || transitionRecord?.warehouseName || 'Warehouse'}
+                </span>
+                {isTransitionAdjustmentProcessed && (
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: hasInsufficientCancellationStock ? '#e11d48' : '#059669',
+                      background: hasInsufficientCancellationStock ? '#ffe4e6' : '#ecfdf5',
+                      padding: '2px 8px',
+                      borderRadius: '4px',
+                      border: `1px solid ${hasInsufficientCancellationStock ? '#fecdd3' : '#a7f3d0'}`,
+                    }}
+                  >
+                    {hasInsufficientCancellationStock ? 'Insufficient Stock' : 'Stock Sufficient'}
+                  </span>
+                )}
+              </div>
+
+              {hasInsufficientCancellationStock && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '8px',
+                    color: '#be123c',
+                    fontSize: '12px',
+                    lineHeight: 1.4,
+                    background: '#ffffff',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #fecdd3',
+                  }}
+                >
+                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div>
+                    <strong>Cannot cancel addition:</strong> One or more products do not have enough available stock to deduct.
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
+                {transitionStockChecks.map((sc, idx) => (
+                  <div
+                    key={sc.productId || idx}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                      background: '#ffffff',
+                      padding: '8px 10px',
+                      borderRadius: '6px',
+                      border: sc.hasSufficientStock ? '1px solid #e2e8f0' : '1px solid #fda4af',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ fontWeight: 600, color: '#1e293b', fontSize: '13px' }}>
+                        <span style={{ fontFamily: 'monospace', color: '#0284c7', marginRight: '6px' }}>{sc.productCode}</span>
+                        {sc.productName}
+                      </div>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          background: sc.isAddition ? '#eff6ff' : '#f0fdf4',
+                          color: sc.isAddition ? '#1d4ed8' : '#15803d',
+                          border: `1px solid ${sc.isAddition ? '#bfdbfe' : '#bbf7d0'}`,
+                        }}
+                      >
+                        {sc.isAddition ? `Addition (+${sc.qty})` : `Reduction (-${sc.qty})`}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#64748b' }}>
+                      <div>Current available: <strong style={{ color: '#0f172a' }}>{sc.availableStock}</strong></div>
+                      <div>
+                        {sc.isProcessed ? (
+                          sc.isAddition ? (
+                            <span style={{ color: sc.hasSufficientStock ? '#475569' : '#e11d48', fontWeight: 600 }}>
+                              -{sc.qty} to deduct {sc.hasSufficientStock ? `→ ${sc.stockAfterCancel}` : `(short by ${sc.shortfall})`}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#059669', fontWeight: 600 }}>
+                              +{sc.qty} to restore → {sc.stockAfterCancel}
+                            </span>
+                          )
+                        ) : (
+                          <span style={{ color: '#64748b' }}>No stock change (Draft)</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </PurchasingStatusDialog>
+      )}
       {viewingRecord && <AdjustmentDetailsModal record={viewingRecord} canManage={canEditInventory} busy={adjustmentTransitionBusy} onCancel={()=>requestAdjustmentTransition(viewingRecord,'CANCELLED')} onAdjust={()=>requestAdjustmentTransition(viewingRecord,'ADJUSTED')} onClose={()=>setViewingRecord(null)} onEdit={()=>{const record=viewingRecord;setViewingRecord(null);handleOpenEditRecord(record);}}/>}
 
       {/* ------------------------------------------------------------- */}

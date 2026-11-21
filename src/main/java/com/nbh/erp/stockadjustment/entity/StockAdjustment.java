@@ -47,6 +47,15 @@ public class StockAdjustment extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String reason;
 
+    @Column(name = "cancel_reason", length = 1000)
+    private String cancelReason;
+
+    @Column(name = "cancelled_by", length = 100)
+    private String cancelledBy;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     @Column(name = "approved_by", length = 50)
     private String approvedBy;
 

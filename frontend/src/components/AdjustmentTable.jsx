@@ -38,7 +38,7 @@ export default function AdjustmentTable({rows, loading = false, canEdit, onView,
               <td className="erp-table-cell" style={{whiteSpace:'nowrap'}}>{record.sourceHeldBillNumber?<><strong>Onhold Bill</strong><div className="erp-table-code">{record.sourceHeldBillNumber}</div></>:'Manual adjustment'}</td>
               <td className="erp-table-cell" style={{maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={record.reason || ''}>{record.reason || '—'}</td>
               <td className="erp-table-cell erp-table-actions" style={{textAlign:'right',whiteSpace:'nowrap'}}><div style={{display:'inline-flex',gap:6,alignItems:'center',justifyContent:'flex-end'}}>
-                {canEdit && !record.sourceHeldBillId && adjustmentStatus(record) === 'DRAFT' && (
+                {canEdit && !record.sourceHeldBillId && adjustmentStatus(record) !== 'CANCELLED' && (
                   <>
                     <button className="erp-table-icon-action" type="button" title="Edit Adjustment" aria-label="Edit Adjustment" onClick={event=>{event.stopPropagation();onEdit(record);}}><Edit2 size={13}/></button>
                     {onCancel && <button className="erp-table-icon-action" type="button" title="Cancel Adjustment" aria-label="Cancel Adjustment" style={{color:'#e11d48'}} onClick={event=>{event.stopPropagation();onCancel(record);}}><RotateCcw size={13}/></button>}

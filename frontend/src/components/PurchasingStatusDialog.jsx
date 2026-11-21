@@ -6,7 +6,7 @@ import './SupplierStatusDialog.css';
 import './PurchasingAppearance.css';
 
 const statusLabel=value=>String(value || '').toLowerCase().replaceAll('_',' ').replace(/\b\w/g,letter=>letter.toUpperCase());
-export default function PurchasingStatusDialog({pending,reason,onReasonChange,busy,onClose,onConfirm,confirmation,title:customTitle,confirmLabel,closeLabel,reasonPlaceholder,targetOptions,onTargetChange,zIndex = 2000}) {
+export default function PurchasingStatusDialog({pending,reason,onReasonChange,busy,onClose,onConfirm,confirmation,title:customTitle,confirmLabel,closeLabel,reasonPlaceholder,targetOptions,onTargetChange,zIndex = 2000,maxReasonLength = 1000,serverError,children,disableConfirm = false}) {
   const [touched,setTouched]=useState(false);
   const supplier=pending.type==='Supplier';
   const toneStatus = String((pending.type === 'Vehicle' ? pending.current : pending.target) || pending.current || pending.target || '').toUpperCase();
@@ -30,14 +30,14 @@ export default function PurchasingStatusDialog({pending,reason,onReasonChange,bu
     Icon = AlertTriangle;
   }
 
-  const error=!reason.trim()?'Enter a reason for this status change.':reason.trim().length>1000?'Reason must be 1000 characters or fewer.':'';
+  const error=!reason.trim()?'Enter a reason for this status change.':reason.trim().length>maxReasonLength?`Reason must be ${maxReasonLength} characters or fewer.`:'';
   const title=customTitle || (supplier?`${pending.target==='INACTIVE'?'Deactivate':'Activate'} supplier`:`Change ${pending.type} status`);
   return <div className="modal-backdrop purchasing-no-shadows purchasing-status-backdrop" style={{padding:12,zIndex:zIndex || 2000}} onClick={(e)=>{if(e.target===e.currentTarget && !busy){setTouched(false);onClose();}}}>
     <div className={`glass-modal supplier-status-dialog ${toneClass}`} role="dialog" aria-modal="true" aria-label={`Change ${pending.type} status`} onClick={(e)=>e.stopPropagation()}>
       <header><div className="purchasing-status-symbol"><Icon size={19}/></div><h3>{title}</h3><button type="button" aria-label="Close status change" disabled={busy} onClick={()=>{setTouched(false);onClose();}}><X size={18}/></button></header>
       <div className="purchasing-status-body">
         <div className="supplier-status-summary">
-          <div className="purchasing-status-record"><small>{pending.type==='Vehicle'?'Plate number':supplier?'Supplier':`${pending.type} number`}</small><strong>{pending.number}</strong></div>
+          <div className="purchasing-status-record"><small>{pending.type==='Vehicle'?'Plate number':supplier?'Supplier':pending.type==='Role'?'Role name':pending.type==='Employee'?'Employee name':`${pending.type} number`}</small><strong>{pending.number}</strong></div>
           <div className="purchasing-status-transition" aria-label="Status transition">
             <div><small>Current status</small><StatusBadge status={pending.current}/></div>
             <ArrowRight size={16} aria-hidden="true"/>
@@ -65,10 +65,12 @@ export default function PurchasingStatusDialog({pending,reason,onReasonChange,bu
           </div>
         </div>
         <p className="purchasing-status-description">{pending.description || 'Enter the reason for this change. It will be recorded in the audit log.'}</p>
-        <label className="purchasing-status-reason"><span>Reason / remarks <span className="purchasing-status-required">*</span></span><textarea className="erp-field" autoFocus aria-label="Status change reason" aria-invalid={Boolean(touched && error)} maxLength={1000} rows={3} value={reason} disabled={busy} onChange={event=>{setTouched(true);onReasonChange(event.target.value);}} placeholder={reasonPlaceholder || 'Explain why this status needs to change...'}/>{touched && error && <small className="purchasing-status-error">{error}</small>}</label>
+        {children}
+        <label className="purchasing-status-reason"><span>Reason / remarks <span className="purchasing-status-required">*</span></span><textarea className="erp-field" autoFocus aria-label="Status change reason" aria-invalid={Boolean(touched && error)} maxLength={maxReasonLength} rows={3} value={reason} disabled={busy} onChange={event=>{setTouched(true);onReasonChange(event.target.value);}} placeholder={reasonPlaceholder || 'Explain why this status needs to change...'}/>{touched && error && <small className="purchasing-status-error">{error}</small>}</label>
+        {serverError && <p role="alert" className="purchasing-status-error">{serverError}</p>}
         {confirmation && <label className="purchasing-status-confirmation"><input type="checkbox" checked={confirmation.checked} disabled={busy} onChange={event=>confirmation.onChange(event.target.checked)}/><span>{confirmation.label}</span></label>}
       </div>
-      <footer><button type="button" className="btn btn-glass erp-button" disabled={busy} onClick={()=>{setTouched(false);onClose();}}>{closeLabel || (supplier?'Close':'Back')}</button><button type="button" className="supplier-status-confirm" aria-label={confirmLabel || 'Confirm status change'} disabled={busy || Boolean(error) || (confirmation && !confirmation.checked)} onClick={onConfirm}>{busy?'Updating...':confirmLabel || (supplier?`Confirm ${pending.target==='INACTIVE'?'Deactivation':'Activation'}`:'Confirm status change')}</button></footer>
+      <footer><button type="button" className="btn btn-glass erp-button" disabled={busy} onClick={()=>{setTouched(false);onClose();}}>{closeLabel || (supplier?'Close':'Back')}</button><button type="button" className="supplier-status-confirm" aria-label={confirmLabel || 'Confirm status change'} disabled={busy || Boolean(error) || (confirmation && !confirmation.checked) || disableConfirm} onClick={onConfirm}>{busy?'Updating...':confirmLabel || (supplier?`Confirm ${pending.target==='INACTIVE'?'Deactivation':'Activation'}`:'Confirm status change')}</button></footer>
     </div>
   </div>;
 }

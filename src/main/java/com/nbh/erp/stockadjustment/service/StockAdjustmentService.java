@@ -158,10 +158,38 @@ public class StockAdjustmentService {
     public StockAdjustmentDto updateDraft(Long id, CreateStockAdjustmentRequest request, boolean process) {
         var adjustment=adjustmentRepository.findByIdForUpdate(id)
                 .orElseThrow(()->new ResourceNotFoundException("Stock Adjustment","id",id));
-        if(!"DRAFT".equals(adjustment.getStatus()))throw new BusinessException("Only draft adjustments can be edited");
-        populateDraft(adjustment,request);
+        if(adjustment.getSourceHeldBillId()!=null)throw new BusinessException("This count belongs to a reviewed held bill. Record a new stock correction to preserve its review history.");
+        if("CANCELLED".equals(adjustment.getStatus()))throw new BusinessException("Cannot edit a cancelled adjustment");
+
+        boolean wasProcessed = "PROCESSED".equals(adjustment.getStatus());
+        if (wasProcessed) {
+            Long warehouseId = adjustment.getWarehouse().getId();
+            for (var item : adjustment.getItems().stream().sorted(java.util.Comparator.comparing(i -> i.getProduct().getId())).toList()) {
+                var delta = item.getDifferenceQuantity();
+                if (delta.signum() > 0) {
+                    BigDecimal available = stockService.getAvailableStockForUpdate(warehouseId, item.getProduct().getId());
+                    if (available.compareTo(delta) < 0) {
+                        throw new BusinessException(String.format(
+                            "Cannot edit adjustment %s: insufficient inventory for '%s' (%s). Need to deduct %s; available stock is %s.",
+                            adjustment.getAdjustmentNumber(), item.getProduct().getName(), item.getProduct().getSku(), delta, available));
+                    }
+                }
+            }
+            for (var item : adjustment.getItems().stream().sorted(java.util.Comparator.comparing(i -> i.getProduct().getId())).toList()) {
+                var delta = item.getDifferenceQuantity();
+                String notes = "Edit adjustment reversal: " + adjustment.getAdjustmentNumber();
+                if (delta.signum() > 0) {
+                    stockService.decreaseStock(warehouseId, item.getProduct().getId(), delta, item.getUnitCost(), "ADJUSTMENT_EDIT", adjustment.getAdjustmentNumber(), notes);
+                } else if (delta.signum() < 0) {
+                    stockService.increaseStock(warehouseId, item.getProduct().getId(), delta.negate(), item.getUnitCost(), "ADJUSTMENT_EDIT", adjustment.getAdjustmentNumber(), notes);
+                }
+            }
+            adjustment.setStatus("DRAFT");
+        }
+
+        populateDraft(adjustment, request);
         adjustmentRepository.saveAndFlush(adjustment);
-        return process?processAdjustmentInternal(adjustment):StockAdjustmentDto.from(adjustment);
+        return (process || wasProcessed) ? processAdjustmentInternal(adjustment) : StockAdjustmentDto.from(adjustment);
     }
 
     @Transactional
@@ -171,18 +199,43 @@ public class StockAdjustmentService {
                 .orElseThrow(()->new ResourceNotFoundException("Stock Adjustment","id",id));
         if(adjustment.getSourceHeldBillId()!=null)throw new BusinessException("This count belongs to a reviewed held bill. Record a new stock correction to preserve its review history.");
         if(!java.util.Set.of("DRAFT","PROCESSED").contains(adjustment.getStatus()))throw new BusinessException("This adjustment is already cancelled");
+        
+        String trimmedReason = reason.trim();
+        String previousStatus = adjustment.getStatus();
+
         if("PROCESSED".equals(adjustment.getStatus())){
             Long warehouseId=adjustment.getWarehouse().getId();
             for(var item:adjustment.getItems().stream().sorted(java.util.Comparator.comparing(i->i.getProduct().getId())).toList()){
                 var delta=item.getDifferenceQuantity();
-                String notes="Cancellation: "+reason.trim();
+                if(delta.signum()>0){
+                    BigDecimal available = stockService.getAvailableStockForUpdate(warehouseId, item.getProduct().getId());
+                    if(available.compareTo(delta) < 0) {
+                        throw new BusinessException(String.format(
+                            "Cannot cancel stock adjustment %s: insufficient inventory for '%s' (%s). Need to deduct %s; available stock is %s.",
+                            adjustment.getAdjustmentNumber(),
+                            item.getProduct().getName(),
+                            item.getProduct().getSku(),
+                            delta,
+                            available
+                        ));
+                    }
+                }
+            }
+
+            for(var item:adjustment.getItems().stream().sorted(java.util.Comparator.comparing(i->i.getProduct().getId())).toList()){
+                var delta=item.getDifferenceQuantity();
+                String notes="Cancellation: "+trimmedReason;
                 if(delta.signum()>0)stockService.decreaseStock(warehouseId,item.getProduct().getId(),delta,item.getUnitCost(),"ADJUSTMENT_CANCEL",adjustment.getAdjustmentNumber(),notes);
                 else if(delta.signum()<0)stockService.increaseStock(warehouseId,item.getProduct().getId(),delta.negate(),item.getUnitCost(),"ADJUSTMENT_CANCEL",adjustment.getAdjustmentNumber(),notes);
             }
         }
         adjustment.setStatus("CANCELLED");
+        String currentUsername = SecurityUtils.getCurrentUsername().orElse("SYSTEM");
+        adjustment.setCancelReason(trimmedReason);
+        adjustment.setCancelledAt(LocalDateTime.now());
+        adjustment.setCancelledBy(currentUsername);
         adjustmentRepository.save(adjustment);
-        auditLogService.log("STOCK_ADJUSTMENT_CANCEL","StockAdjustment",adjustment.getAdjustmentNumber(),reason.trim());
+        auditLogService.log("STOCK_ADJUSTMENT_CANCEL","StockAdjustment",adjustment.getAdjustmentNumber(),previousStatus + " -> CANCELLED: " + trimmedReason);
         return StockAdjustmentDto.from(adjustment);
     }
 

@@ -12,6 +12,12 @@ export default function GrnDetailsModal({ grn, onClose, onPrint, onCancel, onEdi
     details={[
       { label: 'Supplier name', value: grn.supplierName, icon: UserRound },
       { label: 'GRN date', value: grn.receivedDate, icon: Calendar },
+      ...(grn.status === 'CANCELLED' ? [{
+        label: 'Cancellation reason',
+        value: grn.cancelReason || grn.cancellationReason || '—',
+        wide: true,
+        icon: MessageSquare,
+      }] : []),
       { label: 'Remarks', value: grn.notes || grn.remarks, wide: true, icon: MessageSquare },
     ]}
     columns={[
