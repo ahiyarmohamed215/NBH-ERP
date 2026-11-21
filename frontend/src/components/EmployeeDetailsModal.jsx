@@ -39,15 +39,23 @@ export default function EmployeeDetailsModal({
     }
   };
 
-  const status =
-    employee.status ||
-    (employee.approvalStatus && employee.approvalStatus.toUpperCase() === 'PENDING'
-      ? 'DRAFT'
-      : employee.approvalStatus && employee.approvalStatus.toUpperCase() === 'DRAFT'
-      ? 'DRAFT'
-      : employee.isActive
-      ? 'ACTIVE'
-      : 'INACTIVE');
+  const resolveStatus = () => {
+    const rawApproval = (employee.approvalStatus || '').toUpperCase();
+    if (rawApproval === 'PENDING') return 'PENDING';
+    if (rawApproval === 'REJECTED') return 'REJECTED';
+    if (rawApproval === 'DRAFT') return 'DRAFT';
+    if (rawApproval === 'APPROVED') return employee.isActive !== false ? 'ACTIVE' : 'INACTIVE';
+
+    if (employee.status) {
+      const s = String(employee.status).toUpperCase();
+      if (s === 'PENDING' || s === 'REJECTED' || s === 'DRAFT') return s;
+      return employee.status;
+    }
+
+    return employee.isActive ? 'ACTIVE' : 'INACTIVE';
+  };
+
+  const status = resolveStatus();
 
   const details = [
     ['Staff code', staffCode(employee)],

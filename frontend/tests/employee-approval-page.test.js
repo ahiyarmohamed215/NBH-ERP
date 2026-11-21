@@ -272,6 +272,8 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
 
     // Verify left column has read-only employee details summary
     assert.ok(workspaceFromEdit.textContent.includes('Employee Details Summary'), 'Left column has Employee Details Summary');
+    assert.ok(workspaceFromEdit.querySelector('.grn-entry [data-status="PENDING"]'), 'Summary card has PENDING status badge');
+    assert.ok(workspaceFromEdit.textContent.includes('Status'), 'Shows Status label in summary fields');
     assert.ok(workspaceFromEdit.textContent.includes('@alice.johnson'), 'Shows registration username in summary');
     assert.ok(workspaceFromEdit.textContent.includes('alice@example.com'), 'Shows email in summary');
     assert.ok(workspaceFromEdit.textContent.includes('+94 77 111 2233'), 'Shows phone in summary');

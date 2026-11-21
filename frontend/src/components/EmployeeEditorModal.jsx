@@ -467,11 +467,20 @@ export default function EmployeeEditorModal({
                 <h4>Employee Profile</h4>
                 <strong>{form.fullName || '—'}</strong>
                 <dl>
-                  {approving ? (
-                    <div><dt>Status</dt><dd><StatusBadge status="PENDING" label="Awaiting Approval" /></dd></div>
-                  ) : editing ? (
-                    <div><dt>Status</dt><dd><StatusBadge status={isDraft ? 'DRAFT' : form.status || (form.isActive ? 'ACTIVE' : 'INACTIVE')} /></dd></div>
-                  ) : null}
+                  <div>
+                    <dt>Status</dt>
+                    <dd>
+                      <StatusBadge
+                        status={
+                          approving
+                            ? (selectedEmployee?.approvalStatus || selectedEmployee?.status || 'PENDING')
+                            : isDraft
+                            ? 'DRAFT'
+                            : form.status || (form.isActive !== false ? 'ACTIVE' : 'INACTIVE')
+                        }
+                      />
+                    </dd>
+                  </div>
                   <div>
                     <dt>Staff code</dt>
                     <dd>{displayCode}</dd>

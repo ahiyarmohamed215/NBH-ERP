@@ -1006,9 +1006,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                           <UserCheck size={18} color="#0284c7" />
                           <span>Employee Details Summary</span>
                         </div>
-                        <span style={{ fontSize: 'var(--erp-text-caption, 11px)', backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '4px', fontWeight: 600 }}>
-                          Awaiting Approval
-                        </span>
+                        <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
                       </div>
 
                       {/* Profile Card */}
@@ -1042,6 +1040,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
                       {/* Summary Fields (Read-Only) */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '14px', flexShrink: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                          <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Status</span>
+                          <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
+                        </div>
+
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
                           <span style={{ fontSize: 'var(--erp-text-caption, 12px)', color: '#64748b', fontWeight: 600 }}>Staff Code</span>
                           <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', fontSize: 'var(--erp-text-small, 13px)' }}>
