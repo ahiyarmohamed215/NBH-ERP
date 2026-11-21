@@ -237,7 +237,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
 
     assert.ok(approvalSection.classList.contains('onhold-warehouse-queue'), 'Section has onhold-warehouse-queue class');
     assert.ok(approvalSection.querySelector('.onhold-review-header'), 'Warehouse review header is rendered');
-    assert.equal(approvalSection.querySelector('#warehouse-queue-title')?.textContent, 'Warehouse Review', 'Warehouse Review title matches');
+    assert.ok(approvalSection.querySelector('#warehouse-queue-title')?.textContent.includes('Pending Employee Approvals'), 'Pending Employee Approvals title matches');
     const reviewBtn = switchedPendingRows[0].querySelector('.onhold-queue-review-action');
     assert.ok(reviewBtn, 'Action button renders as Review pill button');
     assert.equal(reviewBtn.textContent.trim(), 'Review');

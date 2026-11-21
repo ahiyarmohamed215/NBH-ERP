@@ -267,7 +267,8 @@
   gap: 12px;
 }
 
-.employee-request-page .onhold-review-heading h1 {
+.employee-request-page .onhold-review-heading h1,
+.employee-request-page .onhold-review-heading h2 {
   margin: 0;
   font-size: var(--erp-text-dialog, 18px);
   color: var(--erp-heading, #0f172a);
@@ -286,7 +287,7 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: #f0f9ff;
+  background: #e0f2fe;
   color: var(--erp-accent, #0284c7);
   flex-shrink: 0;
 }
@@ -320,21 +321,32 @@
 .employee-request-page .onhold-queue-review-action {
   height: 32px;
   min-height: 32px;
-  padding: 4px 12px !important;
+  padding: 5px 14px !important;
   border-radius: 6px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  color: var(--erp-accent, #0284c7);
-  font-weight: 500;
+  background: #0284c7;
+  border: 1px solid #0284c7;
+  color: #ffffff;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   white-space: nowrap;
+  gap: 5px;
 }
 .employee-request-page .onhold-queue-review-action:hover:not(:disabled) {
-  background: #e0f2fe;
-  border-color: #7dd3fc;
+  background: #0369a1;
+  border-color: #0369a1;
+}
+
+.employee-approvals-grn-queue .grn-form-actions {
+  padding: 12px 20px;
+  border-top: 1px solid #e2e8f0;
+  background: #ffffff;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .employee-registration-phone { position:relative; }
@@ -346,3 +358,19 @@
   pointer-events:none;
 }
 .employee-editor .employee-registration-phone > input { padding-left:88px !important; }
+
+.employee-request-page.employee-approvals-directory {
+  border: 0;
+  background: transparent;
+}
+.employee-approvals-directory > .onhold-review-body {
+  padding: 0 !important;
+  gap: 14px !important;
+}
+.employee-approvals-directory .employee-directory-toolbar {
+  border: 1px solid var(--erp-border,#e2e8f0);
+  border-radius: 8px;
+  background: #fff;
+  margin: 0;
+  flex-shrink: 0;
+}
