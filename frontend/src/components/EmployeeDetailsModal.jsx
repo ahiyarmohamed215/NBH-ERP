@@ -110,7 +110,7 @@ export default function EmployeeDetailsModal({
           onEdit={onEdit}
           onStatusChange={onStatusChange}
           onDelete={
-            canManage && !isSuperAdmin && status !== 'PENDING' && status !== 'REJECTED' && String(employee.id) !== String(currentUser?.id)
+            canManage && !isSuperAdmin && status !== 'PENDING' && status !== 'REJECTED' && status !== 'APPROVED' && String(employee.id) !== String(currentUser?.id)
               ? onDelete
               : undefined
           }

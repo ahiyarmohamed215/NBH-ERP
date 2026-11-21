@@ -31,11 +31,15 @@ import java.util.Set;
 public class UserService {
     @org.springframework.beans.factory.annotation.Autowired private com.nbh.erp.recyclebin.RecycleBinService recycleBin;
 
+    @org.springframework.beans.factory.annotation.Autowired private PasswordResetHistoryService passwordResetHistoryService;
+
+    @org.springframework.beans.factory.annotation.Autowired private TemporaryPasswordCipher temporaryPasswordCipher;
+    @org.springframework.beans.factory.annotation.Autowired private com.nbh.erp.user.repository.PasswordResetHistoryRepository passwordResetHistoryRepository;
+
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
-    @org.springframework.beans.factory.annotation.Autowired private PasswordResetMailService passwordResetMailService;
 
     @Transactional(readOnly = true)
     public PagedResponse<UserDto> getAllUsers(Pageable pageable) {
@@ -91,7 +95,15 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public java.util.List<UserDto> getPasswordResetRequests() {
-        return userRepository.findPasswordResetRequestsAndHistory().stream().map(UserDto::from).toList();
+        java.util.List<UserDto> requests = new java.util.ArrayList<UserDto>();
+        for (User user : userRepository.findPasswordResetRequestsAndHistory()) requests.add(UserDto.from(user));
+        requests.addAll(passwordResetHistoryService.listHistory());
+        requests.sort((left, right) -> {
+            if (left.getUpdatedAt() == null) return right.getUpdatedAt() == null ? 0 : 1;
+            if (right.getUpdatedAt() == null) return -1;
+            return right.getUpdatedAt().compareTo(left.getUpdatedAt());
+        });
+        return requests;
     }
 
     @Transactional
@@ -101,26 +113,50 @@ public class UserService {
         SecurityUtils.protectUser(user);
         if (!Boolean.TRUE.equals(user.getPasswordResetRequested())) throw new BusinessException("There is no pending password reset request for this employee.");
         if (!Boolean.TRUE.equals(user.getIsActive()) || !"APPROVED".equals(user.getApprovalStatus())) throw new BusinessException("Only active approved accounts can receive temporary passwords.");
-        if (!com.nbh.erp.common.validation.SignupFieldValidator.validEmail(user.getEmail())) throw new BusinessException("A valid registered email is required.");
         com.nbh.erp.common.validation.PasswordValidator.validate(password, user.getUsername(), user.getEmail());
         if (passwordEncoder.matches(password, user.getPassword())) throw new BusinessException("Choose a different temporary password.");
         user.setPassword(passwordEncoder.encode(password)); user.setMustChangePassword(true);
+        user.setResetTemporaryPasswordCiphertext(temporaryPasswordCipher.encrypt(user.getId(), password));
+        user.setPasswordResetRequestedAt(user.getPasswordResetRequestedAt());
         user.setPasswordResetRequested(false);
         user.setPasswordResetNotes("Password changed by administrator on " + java.time.LocalDateTime.now());
         user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.saveAndFlush(user);
-        passwordResetMailService.send(user, password);
-        auditLogService.log("PASSWORD_RESET", "EMPLOYEES", "User", user.getUsername(), "Temporary password sent to registered email; password change required.");
+        auditLogService.log("PASSWORD_RESET", "EMPLOYEES", "User", user.getUsername(), "Temporary password updated for manual sharing; password change required at next sign-in.");
     }
 
     @Transactional
-    public void cancelPasswordReset(Long id) {
+    public String revealTemporaryPassword(Long id, Long historyId) {
+        SecurityUtils.enforceCanEdit("USER", "Reveal employee temporary password");
+        User user=userRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("User","id",id));
+        SecurityUtils.protectUser(user);
+        String encrypted;
+        if (historyId != null) {
+            var history=passwordResetHistoryRepository.findById(historyId).orElseThrow(() -> new ResourceNotFoundException("Password reset request","id",historyId));
+            if (!history.getUser().getId().equals(id) || !"CHANGED".equals(history.getResetStatus())) throw new BusinessException("Temporary password is not available for this request.");
+            encrypted=history.getTemporaryPasswordCiphertext();
+        } else {
+            if (Boolean.TRUE.equals(user.getPasswordResetRequested()) || !"CHANGED".equals(UserDto.from(user).getResetStatus())) throw new BusinessException("Temporary password is not available for this request.");
+            encrypted=user.getResetTemporaryPasswordCiphertext();
+        }
+        if (!StringUtils.hasText(encrypted)) throw new BusinessException("This older request has no saved temporary password. Existing password hashes cannot be reversed.");
+        String password=temporaryPasswordCipher.decrypt(id,encrypted);
+        auditLogService.log("TEMPORARY_PASSWORD_REVEALED","EMPLOYEES","User",user.getUsername(),"Administrator viewed an issued temporary password.");
+        return password;
+    }
+
+    @Transactional
+    public void cancelPasswordReset(Long id, String reason) {
+        if (!StringUtils.hasText(reason) || reason.trim().length() > 180) throw new BusinessException("Enter a cancellation reason of up to 180 characters.");
         User user = userRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
         SecurityUtils.enforceCanEdit("USER", "Cancel employee password reset");
+        SecurityUtils.protectUser(user);
+        if (!Boolean.TRUE.equals(user.getPasswordResetRequested())) throw new BusinessException("There is no pending password reset request for this employee.");
+        user.setPasswordResetRequestedAt(user.getPasswordResetRequestedAt());
         user.setPasswordResetRequested(false);
-        user.setPasswordResetNotes("Reset request cancelled on " + java.time.LocalDateTime.now());
+        user.setPasswordResetNotes("Reset request cancelled on " + java.time.LocalDateTime.now() + "\nReason: " + reason.trim());
         userRepository.saveAndFlush(user);
-        auditLogService.log("PASSWORD_RESET_CANCELLED", "EMPLOYEES", "User", user.getUsername(), "Password reset request cancelled.");
+        auditLogService.log("PASSWORD_RESET_CANCELLED", "EMPLOYEES", "User", user.getUsername(), "Password reset request cancelled. Reason: " + reason.trim());
     }
 
     @Transactional
@@ -459,6 +495,13 @@ public class UserService {
 
     @Transactional
     public void deleteUser(Long id) {
+        User user = userRepository.findById(id).orElse(null);
+        if (user != null) {
+            String approval = user.getApprovalStatus();
+            if ("PENDING".equalsIgnoreCase(approval) || "REJECTED".equalsIgnoreCase(approval)) {
+                throw new BusinessException("Employee registration requests cannot be deleted. Approvals must be approved or rejected.");
+            }
+        }
         recycleBin.delete("USER", id);
     }
 

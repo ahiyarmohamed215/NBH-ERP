@@ -2609,7 +2609,11 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           employee={viewingEmployee}
           status={activeTab === 'pending-approvals' ? resolveApprovalStatus(viewingEmployee) : undefined}
           currentUser={currentUser}
-          canManage={canEditUser && resolveApprovalStatus(viewingEmployee) !== 'REJECTED'}
+          canManage={
+            activeTab === 'pending-approvals'
+              ? (canEditUser && resolveApprovalStatus(viewingEmployee) === 'PENDING')
+              : canEditUser
+          }
           isSuperAdmin={isSuperAdminUser(viewingEmployee)}
           onClose={() => setViewingEmployee(null)}
           onPrint={() => handlePrintEmployee(viewingEmployee)}
@@ -2622,8 +2626,8 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               handleOpenEdit(emp);
             }
           }}
-          onStatusChange={(target) => handleEmployeeStatus(viewingEmployee, target)}
-          onDelete={() => {
+          onStatusChange={activeTab === 'pending-approvals' ? undefined : (target) => handleEmployeeStatus(viewingEmployee, target)}
+          onDelete={activeTab === 'pending-approvals' ? undefined : () => {
             const emp = viewingEmployee;
             setViewingEmployee(null);
             employeeDeletion.requestDeletion(emp);

@@ -321,6 +321,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(rejectedModal.textContent.includes('Bob Smith'), 'Header shows Bob Smith');
     assert.ok(rejectedModal.textContent.includes('Rejected'), 'Shows Rejected status in popup');
     assert.equal(rejectedModal.querySelector('button[aria-label="Edit Employee"]'), null, 'Edit button is not rendered for rejected records');
+    assert.equal(rejectedModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered for rejected records');
     const rejectedCloseBtn = rejectedModal.querySelector('button[data-close]');
     assert.ok(rejectedCloseBtn, 'Close button is rendered');
     await act(async () => {
@@ -328,7 +329,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     });
     assert.equal(host.querySelector('.glass-modal.supplier-floating-card'), null, 'Rejected popup closed');
 
-    // Verify clicking approved row opens details popup modal with Approved status
+    // Verify clicking approved row opens details popup modal with Approved status (read-only in approvals view)
     await act(async () => {
       tableRows[2].click();
     });
@@ -336,12 +337,14 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(approvedModal, 'Clicking approved row opens registration details popup modal');
     assert.ok(approvedModal.textContent.includes('Carol White'), 'Shows Carol White in popup');
     assert.ok(approvedModal.textContent.includes('APPROVED'), 'Shows Approved status in popup');
+    assert.equal(approvedModal.querySelector('button[aria-label="Edit Employee"]'), null, 'Edit button is not rendered for approved records in approvals view');
+    assert.equal(approvedModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered in approval popup view for approved records');
     await act(async () => {
       approvedModal.querySelector('button[data-close]').click();
     });
     assert.equal(host.querySelector('.glass-modal.supplier-floating-card'), null, 'Approved popup closed');
 
-    // Verify clicking pending row opens details popup modal with Pending status and Edit button
+    // Verify clicking pending row opens details popup modal with Pending status, Edit button, and NO Delete button
     await act(async () => {
       tableRows[0].click();
     });
@@ -349,6 +352,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(pendingModal, 'Clicking pending row opens registration details popup modal');
     assert.ok(pendingModal.textContent.includes('Alice Johnson'), 'Shows Alice Johnson in popup');
     assert.ok(pendingModal.textContent.includes('PENDING'), 'Shows Pending status in popup');
+    assert.equal(pendingModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered in approval popup view for pending records');
     const pendingEditBtn = pendingModal.querySelector('button[aria-label="Edit Employee"]');
     assert.ok(pendingEditBtn, 'Edit button exists in pending popup');
     await act(async () => {
