@@ -245,6 +245,7 @@ export default function AuditHub({ activeSubTab = 'day-summary', onSubTabChange 
           padding: '16px 24px',
           backgroundColor: '#ffffff',
           borderBottom: '1px solid #e2e8f0',
+          marginBottom: 0,
           display: 'flex',
           justifyContent: 'space-between',
           flexShrink: 0,

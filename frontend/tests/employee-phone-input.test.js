@@ -162,14 +162,14 @@ test('EmployeeEditorModal integrates InternationalPhoneInput, restricts to 10 di
 
     const phoneInput = host.querySelector('input[name="phone"]');
     assert.ok(phoneInput, 'Contact number input exists in EmployeeEditorModal');
-    assert.equal(phoneInput.maxLength, 10, 'Contact number input has maxLength=10 for LK');
+    assert.equal(phoneInput.maxLength, 9, 'Contact number input has maxLength=9 for LK');
     assert.equal(phoneInput.inputMode, 'numeric', 'Contact number input has numeric input mode');
 
-    const countryTrigger = host.querySelector('.supplier-phone-input .modern-select-field');
+    const countryTrigger = host.querySelector('.employee-phone-prefix') || host.querySelector('.supplier-phone-input .modern-select-field');
     assert.ok(countryTrigger.textContent.includes('+94'), 'Shows Sri Lanka calling code +94 by default');
 
-    // Type valid 10-digit Sri Lankan phone number
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(phoneInput, '0771234567');
+    // Type valid Sri Lankan phone number
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(phoneInput, '771234567');
     await act(async () => {
       phoneInput.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
@@ -179,8 +179,8 @@ test('EmployeeEditorModal integrates InternationalPhoneInput, restricts to 10 di
     await act(async () => {
       formEl.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
     });
-    assert.ok(submittedData, 'Form successfully submitted with valid 10-digit phone number');
-    assert.equal(submittedData.phone, '0771234567');
+    assert.ok(submittedData, 'Form successfully submitted with valid phone number');
+    assert.equal(submittedData.phone, '771234567');
   } finally {
     await server.close();
   }

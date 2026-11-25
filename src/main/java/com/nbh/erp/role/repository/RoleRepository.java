@@ -12,7 +12,7 @@ public interface RoleRepository extends JpaRepository<Role, Long> {
     @org.springframework.data.jpa.repository.Query(value = "select count(*) from user_roles where role_id = :id", nativeQuery = true)
     long countAssignments(@org.springframework.data.repository.query.Param("id") Long id);
 
-    @org.springframework.data.jpa.repository.Query(value = "select user_id from user_roles where role_id = :id", nativeQuery = true)
+    @org.springframework.data.jpa.repository.Query(value = "select ur.user_id from user_roles ur join users u on u.id = ur.user_id where ur.role_id = :id and u.deleted_at is null", nativeQuery = true)
     List<Long> findAssignedUserIds(@org.springframework.data.repository.query.Param("id") Long id);
 
     Optional<Role> findByName(String name);

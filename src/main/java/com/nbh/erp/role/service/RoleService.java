@@ -122,21 +122,25 @@ public class RoleService {
 
         com.nbh.erp.security.SecurityUtils.checkRoleGrant(role);
         Role saved = roleRepository.save(role);
-
-        if (request.getEmployeeIds() != null && !request.getEmployeeIds().isEmpty()) {
-            for (Long uid : request.getEmployeeIds()) {
-                userRepository.findById(uid).ifPresent(u -> {
-                    u.getRoles().add(saved);
-                    userRepository.save(u);
-                });
+        List<Long> assignedEmployeeIds = new java.util.ArrayList<>();
+        if (request.getEmployeeIds() != null) {
+            for (Long employeeId : new HashSet<>(request.getEmployeeIds())) {
+                var employee = userRepository.findById(employeeId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
+                if (!Boolean.TRUE.equals(employee.getIsActive()) || !"APPROVED".equalsIgnoreCase(employee.getApprovalStatus())) {
+                    throw new BusinessException("Only active, approved employees can be assigned to a role.");
+                }
+                employee.getRoles().add(saved);
+                userRepository.save(employee);
+                assignedEmployeeIds.add(employeeId);
             }
         }
 
         realtimeChanges.changed("roles", null);
-        realtimeChanges.changed("users", null);
+        if (!assignedEmployeeIds.isEmpty()) realtimeChanges.changed("users", null);
         auditLogService.log("CREATE", "ROLES", "Role", saved.getName(), "Created custom role " + saved.getName());
         log.info("Created new custom role: {}", saved.getName());
-        return RoleDto.from(saved, roleRepository.findAssignedUserIds(saved.getId()));
+        return RoleDto.from(saved, assignedEmployeeIds);
     }
 
     @Transactional
@@ -153,7 +157,7 @@ public class RoleService {
         com.nbh.erp.security.SecurityUtils.checkRoleGrant(role);
         com.nbh.erp.security.SecurityUtils.checkPermissionGrant(request.getPermissions());
 
-        if (StringUtils.hasText(request.getName()) && !"ROLE_ADMIN".equalsIgnoreCase(role.getName())) {
+        if (StringUtils.hasText(request.getName())) {
             String newName = request.getName().trim().toUpperCase().replace(" ", "_");
             if (!newName.startsWith("ROLE_")) {
                 newName = "ROLE_" + newName;
@@ -211,6 +215,7 @@ public class RoleService {
 
         realtimeChanges.changed("roles", null);
         realtimeChanges.changed("users", null);
+        auditLogService.log("UPDATE", "ROLES", "Role", updated.getName(), "Updated role " + updated.getName());
         log.info("Updated role: {}", updated.getName());
         return RoleDto.from(updated, roleRepository.findAssignedUserIds(updated.getId()));
     }

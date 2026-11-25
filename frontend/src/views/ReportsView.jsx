@@ -328,7 +328,7 @@ export default function ReportsView({ activeSubTab = 'customer-reports', onSubTa
       {/* 1. CUSTOMER REPORTS TAB CONTENT (Matching user screenshot) */}
       {/* ------------------------------------------------------------- */}
       {currentPrimaryTab === 'customer-reports' && (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '14px', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 0, overflow: 'hidden' }}>
           {/* Sub-Navigation Tabs (Row 2 matching user screenshot) */}
           <ErpTabs  style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
             {CUSTOMER_SUB_TABS.map((sub) => {

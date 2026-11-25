@@ -50,7 +50,7 @@ export default function DashboardView({ onNavigate }) {
   }
 
   return (
-    <div className="erp-page" style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '28px' }}>
+    <div className="erp-page" style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: 0 }}>
       {/* Top Banner */}
       <div className="erp-page-header" style={{ display: 'flex', justifyContent: 'space-between' }}>
         <div>
@@ -72,6 +72,7 @@ export default function DashboardView({ onNavigate }) {
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
         gap: '20px',
+        marginBottom: '28px',
       }}>
         <div className="glass-card glass-card-hover" style={{ padding: '22px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>

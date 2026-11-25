@@ -13,7 +13,7 @@ import { canEditModule } from '../utils/permissionUtils';
 import { printA4Report } from '../utils/printReport';
 import { printEmployeeProfile, printEmployeeDirectory } from '../utils/employeePrint';
 import { ToolbarActions, TableRowActions } from '../components/ToolbarActions';
-import RoleSearchSelector from '../components/RoleSearchSelector';
+import EmployeeRoleCards from '../components/EmployeeRoleCards';
 import RolesView from './RolesView';
 import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
 import PasswordResetRequestsView from './PasswordResetRequestsView';
@@ -26,6 +26,7 @@ import EmployeeDetailsModal from '../components/EmployeeDetailsModal';
 import EmployeeEditorModal from '../components/EmployeeEditorModal';
 import InternationalPhoneInput from '../components/InternationalPhoneInput';
 import { phoneCountry, normalizePhone } from '../utils/purchasingValidation';
+import { signupPhoneInput } from '../utils/authValidation';
 import './EmployeeDialogs.css';
 import './EmployeeWorkflow.css';
 import './GrnView.css';
@@ -97,6 +98,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [viewingEmployee, setViewingEmployee] = useState(null);
   const [viewingPendingEmployee, setViewingPendingEmployee] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState('');
   const [confirmAction, setConfirmAction] = useState(null); // { type: 'approve' | 'reject', user: Object }
 
   // Form data for Add / Edit / Approve
@@ -526,6 +528,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       addToast('Super Administrator cannot be rejected.', 'warning');
       return;
     }
+    setRejectionReason('');
     setConfirmAction({ type: 'reject', user: pendingUser });
   };
 
@@ -561,15 +564,21 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
   // Execute confirmed rejection
   const executeReject = async () => {
-    if (!confirmAction?.user) return;
+    if (!confirmAction?.user || !rejectionReason.trim() || rejectionReason.trim().length>1000 || submitting) return;
     const pendingUser = confirmAction.user;
     try {
       setSubmitting(true);
-      await userApi.reject(pendingUser.id);
+      const response=await userApi.reject(pendingUser.id,rejectionReason.trim());
+      const rejected={...pendingUser,...(response.data?.data || response.data),approvalStatus:'REJECTED',isActive:false,rejectionReason:rejectionReason.trim()};
+      setEmployees(previous=>previous.some(employee=>employee.id===pendingUser.id) ? previous.map(employee=>employee.id===pendingUser.id?rejected:employee) : [...previous,rejected]);
+      setPendingApprovals(previous=>previous.filter(employee=>employee.id!==pendingUser.id));
+      setViewingEmployee(previous=>previous?.id===pendingUser.id ? rejected : previous);
       addToast(`Registration for ${pendingUser.username} was rejected`, 'info');
       setConfirmAction(null);
+      setModalMode(null);
+      setSelectedEmployee(null);
       setViewingPendingEmployee(null);
-      loadData();
+      await loadData();
     } catch (err) {
       addToast(err.message || 'Rejection failed', 'error');
     } finally {
@@ -708,13 +717,13 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
         addToast('Only pending registrations can be approved or edited.', 'info');
         return;
       }
-      if (!formData.employeeType || !formData.employeeType.trim()) {
+      if (!['Full-time','Part-time','Contract'].includes(formData.employeeType)) {
         addToast('Please select an employment type before approving.', 'error');
         return;
       }
       try {
         setSubmitting(true);
-        await userApi.approve(selectedEmployee.id, {
+        const response=await userApi.approve(selectedEmployee.id, {
           roles: formData.roles || [],
           fullName: selectedEmployee.fullName || formData.fullName,
           email: selectedEmployee.email || formData.email,
@@ -724,10 +733,13 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           employeeCode: selectedEmployee.employeeCode || formData.employeeCode,
           employeeType: formData.employeeType,
         });
+        const approved={...selectedEmployee,roles:formData.roles || [],employeeType:formData.employeeType,...(response.data?.data || response.data),approvalStatus:'APPROVED',isActive:true};
+        setEmployees(previous=>previous.some(employee=>employee.id===approved.id)?previous.map(employee=>employee.id===approved.id?approved:employee):[...previous,approved]);
+        setPendingApprovals(previous=>previous.filter(employee=>employee.id!==approved.id));
         addToast(`Employee "${selectedEmployee.fullName || selectedEmployee.username}" approved and activated successfully`, 'success');
         setModalMode(null);
         setSelectedEmployee(null);
-        loadData();
+        await loadData();
       } catch (err) {
         addToast(err.message || 'Approval failed: ' + err.message, 'error');
       } finally {
@@ -864,8 +876,8 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   return (
     <div className={`erp-page${isDocumentFocused ? ' inventory-allocation-focus onhold-invoice-focus' : ''}`}
       style={{
-        padding: (isDocumentFocused || activeTab === 'pending-approvals') ? '12px' : '24px 32px',
-        gap: isDocumentFocused ? 0 : '14px',
+        padding: isDocumentFocused ? '12px' : '24px 32px',
+        gap: 0,
         flex: 1,
         height: '100%',
         maxHeight: '100%',
@@ -1001,139 +1013,19 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   }}
                 >
                   <div
-                    className="grn-workspace"
+                    className="grn-workspace employee-approval-workspace"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'minmax(320px, 0.85fr) minmax(440px, 1.35fr)',
+                      gridTemplateColumns: 'minmax(0, 1.35fr) minmax(260px, 0.85fr)',
                       gap: '14px',
                       flex: 1,
                       minHeight: 0,
                       overflow: 'hidden',
                     }}
                   >
-                    {/* Left Column: Employee Details Summary matching New Employee / New Supplier card */}
-                    <aside
-                      className="grn-entry allocation-receipt allocation-inline-review"
-                      aria-label="Employee summary"
-                      style={{
-                        padding: '16px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '12px',
-                        overflowY: 'auto',
-                        minHeight: 0,
-                        boxSizing: 'border-box',
-                        backgroundColor: '#f5f9ff',
-                        border: '1px solid #dbeafe',
-                        borderRadius: '10px',
-                      }}
-                    >
-                      <div className="allocation-receipt-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '12px', borderBottom: '1px solid #dbeafe', flexShrink: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span className="allocation-receipt-symbol" style={{ width: '36px', height: '36px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#e0f2fe', color: '#0284c7' }}>
-                            <UserCheck size={20} />
-                          </span>
-                          <div>
-                            <h3 style={{ margin: 0, fontSize: 'var(--erp-text-body, 14px)', fontWeight: 700, color: '#0f172a' }}>Employee Details Summary</h3>
-                            <p style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Check registration details before approval.</p>
-                          </div>
-                        </div>
-                        <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
-                      </div>
-
-                      <div className="allocation-receipt-section" style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
-                        <h4 style={{ margin: '0 0 6px 0', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Employee Profile</h4>
-                        <strong style={{ display: 'block', fontSize: 'var(--erp-text-body, 14px)', fontWeight: 700, color: '#0f172a' }}>{selectedEmployee.fullName || selectedEmployee.username || '—'}</strong>
-                        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 14px', margin: '8px 0 0 0' }}>
-                          <div>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Status</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-caption, 12px)', fontWeight: 600 }}>
-                              <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />
-                            </dd>
-                          </div>
-                          <div>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Staff code</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 13px)', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>
-                              {staffCode(selectedEmployee)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Username</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#475569', fontWeight: 500 }}>
-                              {selectedEmployee.username ? `@${selectedEmployee.username}` : '—'}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Registered</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#64748b', fontWeight: 500 }}>
-                              {formatJoinedDate(selectedEmployee.createdAt)}
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
-
-                      <div className="allocation-receipt-section" style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
-                        <h4 style={{ margin: '0 0 6px 0', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Contact Details</h4>
-                        <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 14px', margin: '8px 0 0 0' }}>
-                          <div style={{ gridColumn: 'span 2' }}>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Email</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#0f172a', fontWeight: 500, overflowWrap: 'anywhere' }}>
-                              {selectedEmployee.email || '—'}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Phone</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#0f172a', fontWeight: 500 }}>
-                              {selectedEmployee.phone || '—'}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#64748b' }}>Employment Type</dt>
-                            <dd style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-small, 12px)', color: '#0369a1', fontWeight: 600 }}>
-                              {formData.employeeType || selectedEmployee.employeeType || 'Full-time'}
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
-
-                      <div className="allocation-receipt-notes" style={{ padding: '10px 0 0 0', flexShrink: 0 }}>
-                        <h4 style={{ margin: '0 0 4px 0', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Assigned Roles</h4>
-                        <p style={{ margin: 0, fontSize: 'var(--erp-text-small, 12px)', color: (formData.roles || []).length > 0 ? '#0f172a' : '#94a3b8', fontStyle: (formData.roles || []).length > 0 ? 'normal' : 'italic', fontWeight: (formData.roles || []).length > 0 ? 500 : 400 }}>
-                          {(formData.roles || []).length > 0
-                            ? formData.roles.map(formatRoleName).join(', ')
-                            : 'No role assigned'}
-                        </p>
-                      </div>
-
-                      <div
-                        style={{
-                          marginTop: 'auto',
-                          backgroundColor: '#eff6ff',
-                          border: '1px solid #bfdbfe',
-                          borderRadius: '8px',
-                          padding: '10px 12px',
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: '8px',
-                          fontSize: 'var(--erp-text-caption, 12px)',
-                          color: '#1e40af',
-                          lineHeight: 1.45,
-                        }}
-                      >
-                        <Info size={16} color="#0284c7" style={{ flexShrink: 0, marginTop: '2px' }} />
-                        <span>
-                          {isApprovalReadOnly
-                            ? (resolveApprovalStatus(selectedEmployee) === 'APPROVED'
-                              ? 'This employee registration has been approved. Active account profile and role details can be viewed and edited in the Employee List.'
-                              : 'This employee registration was rejected and cannot be modified or approved.')
-                            : 'Registration details are verified from signup. Select the mandatory employment type and configure security roles on the right to complete approval.'}
-                        </span>
-                      </div>
-                    </aside>
-
-                    {/* Right Column: Employment Type (Mandatory) & Role Assignment Workstation */}
+                    {/* Employee inputs on the left. */}
                     <div
-                      className="grn-items"
+                      className="grn-items employee-approval-inputs"
                       style={{
                         backgroundColor: '#ffffff',
                         border: '1px solid #e2e8f0',
@@ -1150,8 +1042,8 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       {/* Top: Mandatory Employment Type Dropdown */}
                       <div
                         style={{
-                          backgroundColor: '#f8fafc',
-                          border: '1px solid #e2e8f0',
+                          backgroundColor: '#f5f9ff',
+                          border: '1px solid #dbeafe',
                           borderRadius: '8px',
                           padding: '12px 14px',
                           display: 'flex',
@@ -1167,9 +1059,9 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               display: 'flex',
                               alignItems: 'center',
                               gap: '6px',
-                              fontSize: 'var(--erp-text-small, 13px)',
-                              fontWeight: 700,
-                              color: '#0f172a',
+                              fontSize: 'var(--erp-text-caption, 12px)',
+                              fontWeight: 500,
+                              color: '#475569',
                             }}
                           >
                             Employment Type {!isApprovalReadOnly && <span style={{ color: '#dc2626' }}>*</span>}
@@ -1177,70 +1069,64 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               <span style={{ fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 500, color: '#64748b' }}>(Mandatory)</span>
                             )}
                           </label>
-                          {!isApprovalReadOnly && !formData.employeeType && (
+                          {!isApprovalReadOnly && !['Full-time','Part-time','Contract'].includes(formData.employeeType) && (
                             <span style={{ fontSize: 'var(--erp-text-caption, 11px)', color: '#dc2626', fontWeight: 600 }}>Required</span>
                           )}
                         </div>
-                        <select
+                        <FilterSelect
+                          variant="field"
                           id="approve-employee-type"
-                          className="input-glass erp-field"
+                          name="employeeType"
                           aria-label="Employment Type"
                           required={!isApprovalReadOnly}
                           disabled={isApprovalReadOnly || submitting}
                           value={formData.employeeType || selectedEmployee?.employeeType || 'Full-time'}
-                          onChange={(e) => setFormData({ ...formData, employeeType: e.target.value })}
-                          style={{
-                            width: '100%',
-                            height: '38px',
-                            padding: '0 10px',
-                            borderRadius: '6px',
-                            border: (!isApprovalReadOnly && !formData.employeeType) ? '1px solid #fca5a5' : '1px solid #cbd5e1',
-                            backgroundColor: isApprovalReadOnly ? '#f1f5f9' : '#ffffff',
-                            color: isApprovalReadOnly ? '#475569' : '#0f172a',
-                            cursor: isApprovalReadOnly ? 'not-allowed' : 'pointer',
-                            fontSize: 'var(--erp-text-field, 13px)',
-                            fontWeight: 500,
-                            boxSizing: 'border-box',
-                          }}
+                          onChange={event=>setFormData(previous=>({...previous,employeeType:event.target.value}))}
+                          style={{height:'38px',borderRadius:'6px',border:'1px solid #cbd5e1'}}
                         >
-                          <option value="">-- Select Employment Type (Required) --</option>
                           <option value="Full-time">Full-time</option>
                           <option value="Part-time">Part-time</option>
                           <option value="Contract">Contract</option>
-                          <option value="Intern">Intern</option>
-                        </select>
+                        </FilterSelect>
                       </div>
 
                       {/* Middle/Bottom: Assign Roles & Permissions */}
-                      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: '10px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', flexShrink: 0 }}>
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav, 14px)', color: '#0f172a' }}>
-                              {isApprovalReadOnly ? 'Assigned Roles' : 'Assign Roles & Permissions'}
-                            </div>
-                            <div style={{ fontSize: 'var(--erp-text-small, 12px)', color: '#64748b', marginTop: '2px' }}>
-                              {isApprovalReadOnly
-                                ? 'Roles assigned to this employee registration record'
-                                : <>Select roles below to grant module permissions upon approval <span style={{ color: '#94a3b8' }}>(Optional — can approve without roles)</span></>}
-                            </div>
-                          </div>
-                          <span
+                      <div className="employee-approval-role-section"
+                        style={{
+                          backgroundColor: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          padding: '12px 14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px',
+                          flex: 1,
+                          minHeight: 0,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <h3
                             style={{
-                              fontSize: 'var(--erp-text-caption, 11px)',
+                              margin: 0,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontSize: 'var(--erp-text-small, 13px)',
                               fontWeight: 700,
-                              backgroundColor: (formData.roles || []).length > 0 ? '#eff6ff' : '#f1f5f9',
-                              color: (formData.roles || []).length > 0 ? '#0284c7' : '#64748b',
-                              padding: '3px 10px',
-                              borderRadius: '9999px',
-                              border: `1px solid ${(formData.roles || []).length > 0 ? '#bae6fd' : '#e2e8f0'}`,
+                              color: '#0f172a',
                             }}
                           >
-                            {(formData.roles || []).length > 0 ? `${formData.roles.length} Assigned` : 'No Role Assigned'}
-                          </span>
+                            {isApprovalReadOnly ? 'Assigned Roles' : 'Assign Roles & Permissions'}
+                            {!isApprovalReadOnly && (
+                              <span style={{ color: '#94a3b8', fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 400 }}>
+                                (Optional)
+                              </span>
+                            )}
+                          </h3>
                         </div>
 
                         {isApprovalReadOnly ? (
-                          <div style={{ padding: '14px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', minHeight: '60px' }}>
+                          <div style={{ padding: '8px 10px', backgroundColor: '#ffffff', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
                             {(formData.roles || []).length > 0 ? (
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                                 {(formData.roles || []).map((r) => {
@@ -1252,7 +1138,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                         display: 'inline-flex',
                                         alignItems: 'center',
                                         gap: '6px',
-                                        padding: '5px 12px',
+                                        padding: '4px 10px',
                                         borderRadius: '6px',
                                         backgroundColor: '#e0f2fe',
                                         color: '#0369a1',
@@ -1268,23 +1154,57 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                 })}
                               </div>
                             ) : (
-                              <div style={{ color: '#64748b', fontSize: 'var(--erp-text-small, 13px)', fontStyle: 'italic', padding: '6px 0' }}>
+                              <div style={{ color: '#64748b', fontSize: 'var(--erp-text-small, 13px)', fontStyle: 'italic' }}>
                                 No roles assigned to this account
                               </div>
                             )}
                           </div>
                         ) : (
-                          <RoleSearchSelector
-                            assignedRoles={formData.roles || []}
-                            allRoles={roles}
-                            onChange={(newRoles) => setFormData({ ...formData, roles: newRoles })}
-                            label=""
+                          <EmployeeRoleCards
+                            disabled={submitting}
+                            roles={roles}
+                            value={formData.roles || []}
                             formatRoleName={formatRoleName}
-                            placeholder="Search roles to assign..."
+                            onToggle={(roleName) => {
+                              const current = formData.roles || [];
+                              const next = current.includes(roleName)
+                                ? current.filter((r) => r !== roleName)
+                                : [...current, roleName];
+                              setFormData({ ...formData, roles: next });
+                            }}
+                            onClear={() => setFormData({ ...formData, roles: [] })}
+                            isSuperAdmin={isSuperAdminUser(selectedEmployee)}
                           />
                         )}
                       </div>
                     </div>
+                    {/* Employee summary follows the New Employee summary layout. */}
+                    <aside className="allocation-receipt allocation-inline-review employee-approval-summary" aria-label="Employee summary">
+                      <div className="allocation-receipt-heading">
+                        <h3>Employee summary</h3>
+                        <p>Registration details for review.</p>
+                      </div>
+                      <div className="allocation-receipt-section">
+                        <h4>Employee</h4>
+                        <strong>{selectedEmployee.fullName || selectedEmployee.username || '—'}</strong>
+                        <dl>
+                          {[
+                            ['Employee code', staffCode(selectedEmployee)],
+                            ['Status', <StatusBadge status={resolveApprovalStatus(selectedEmployee)} />],
+                            ['Username', selectedEmployee.username ? `@${selectedEmployee.username}` : '—'],
+                            ['Email', selectedEmployee.email || '—'],
+                            ['Contact number', selectedEmployee.phone ? (selectedEmployee.phone.startsWith('+') ? selectedEmployee.phone : `+94 ${signupPhoneInput(selectedEmployee.phone)}`) : '—'],
+                            ['Employment type', formData.employeeType || selectedEmployee.employeeType || 'Full-time'],
+                            ['Registered', formatJoinedDate(selectedEmployee.createdAt)],
+                          ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+                        </dl>
+                      </div>
+                      <div className="allocation-receipt-notes">
+                        <h4>Assigned roles</h4>
+                        <p>{(formData.roles || []).length > 0 ? formData.roles.map(formatRoleName).join(', ') : 'No role assigned'}</p>
+                      </div>
+                    </aside>
+
                   </div>
                 </div>
               </div>
@@ -1297,7 +1217,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   borderTop: '1px solid #e2e8f0',
                   backgroundColor: '#ffffff',
                   display: 'flex',
-                  justifyContent: isApprovalReadOnly ? 'flex-end' : 'space-between',
+                  justifyContent: 'flex-end',
                   alignItems: 'center',
                   flexShrink: 0,
                   flexWrap: 'wrap',
@@ -1326,30 +1246,6 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                   </button>
                 ) : (
                   <>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      {canEditUser && resolveApprovalStatus(selectedEmployee) === 'PENDING' && (
-                        <button
-                          type="button"
-                          className="erp-button"
-                          style={{
-                            color: '#dc2626',
-                            border: '1px solid #fca5a5',
-                            backgroundColor: '#ffffff',
-                            padding: '8px 16px',
-                            borderRadius: '6px',
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            cursor: 'pointer',
-                          }}
-                          disabled={submitting}
-                          onClick={() => handleRequestReject(selectedEmployee)}
-                        >
-                          <UserX size={15} /> Reject Registration
-                        </button>
-                      )}
-                    </div>
                     <div style={{ display: 'flex', gap: '10px' }}>
                       <button
                         type="button"
@@ -1371,6 +1267,28 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       >
                         Cancel
                       </button>
+                      {canEditUser && resolveApprovalStatus(selectedEmployee) === 'PENDING' && (
+                        <button
+                          type="button"
+                          className="erp-button"
+                          style={{
+                            color: '#ffffff',
+                            border: 'none',
+                            backgroundColor: '#dc2626',
+                            padding: '8px 20px',
+                            borderRadius: '6px',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            cursor: 'pointer',
+                          }}
+                          disabled={submitting}
+                          onClick={() => handleRequestReject(selectedEmployee)}
+                        >
+                          <UserX size={16} /> Reject Registration
+                        </button>
+                      )}
                       <button
                         type="submit"
                         className="erp-button"
@@ -1893,7 +1811,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
 
                   {/* Table with GRN table container and sticky header */}
                   <div
-                    className="grn-table-scroll erp-table-scroll erp-table-frame"
+                    className="grn-table-scroll erp-table-scroll erp-table-frame employee-approval-queue-scroll"
                     style={{
                       flex: 1,
                       minHeight: 0,
@@ -1902,11 +1820,14 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                       backgroundColor: '#ffffff',
                       border: '1px solid #e2e8f0',
                       borderRadius: '8px',
-                      overflowX: 'hidden',
+                      overflowX: 'auto',
+                      minWidth: 0,
+                      width: '100%',
+                      maxWidth: '100%',
                       overflowY: 'auto',
                     }}
                   >
-                    <table className={`glass-table erp-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: 0, tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left' }}>
+                    <table className={`glass-table erp-table employee-approval-queue-table${!loading && !filteredPendingList.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '760px', tableLayout: 'auto', borderCollapse: 'collapse', textAlign: 'left' }}>
                       <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: '#f8fafc' }}>
                         <tr>
                           {APPROVAL_TABLE_COLUMNS.map(col => (
@@ -1914,7 +1835,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               className={`erp-table-heading${col.key === 'action' ? ' erp-table-actions' : ''}`}
                               key={col.label}
                               style={{
-                                width: col.width,
+                                width: 'auto',
                                 textAlign: col.align,
                                 position: 'sticky',
                                 top: 0,
@@ -1953,7 +1874,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                               title={resolveApprovalStatus(person) === 'PENDING' ? "Click row to assign roles and review registration" : "Click row to view registration details"}
                             >
-                              <td className="erp-table-cell erp-table-code" style={{ width: '130px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7', whiteSpace: 'nowrap' }}>
                                 {staffCode(person)}
                               </td>
                               <td className="erp-table-cell" style={{ overflow: 'hidden' }}>
@@ -1966,7 +1887,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                   </div>
                                 </div>
                               </td>
-                              <td className="erp-table-cell" style={{ width: '135px', color: '#475569', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell" style={{ color: '#475569', whiteSpace: 'nowrap' }}>
                                 {person.phone ? (
                                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                     <Phone size={12} style={{ color: '#94a3b8' }} />
@@ -1982,13 +1903,13 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
                                   </span>
                                 ) : '—'}
                               </td>
-                              <td className="erp-table-cell" style={{ width: '115px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell" style={{ color: '#64748b', whiteSpace: 'nowrap' }}>
                                 {formatJoinedDate(person.createdAt)}
                               </td>
-                              <td className="erp-table-cell" style={{ width: '110px', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell" style={{ whiteSpace: 'nowrap' }}>
                                 <StatusBadge status={resolveApprovalStatus(person)} />
                               </td>
-                              <td className="erp-table-cell erp-table-actions" style={{ width: '120px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 <div className="erp-row-actions" style={{ justifyContent: 'flex-end', gap: '6px' }}>
                                   {canEditUser && resolveApprovalStatus(person) === 'PENDING' && (
                                     <button
@@ -2487,17 +2408,23 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
           style={{ padding: '16px', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'none', WebkitBackdropFilter: 'none', backgroundColor: 'rgba(15, 23, 42, 0.45)' }}
         >
           <div
-            className="glass-modal"
+            className={`glass-modal employee-confirmation-dialog${confirmAction.type==='reject' ? ' employee-rejection-dialog' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={confirmAction.type==='reject' ? 'Reject registration' : 'Approve registration'}
             style={{
               width: '100%',
-              maxWidth: '430px',
+              maxWidth: confirmAction.type==='reject' ? '560px' : '430px',
+              boxSizing: 'border-box',
+              maxHeight: 'calc(100dvh - 32px)',
+              overflowY: 'auto',
               backgroundColor: '#ffffff',
               borderRadius: '12px',
               border: '1px solid #e2e8f0',
               padding: '24px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '16px',
+              gap: confirmAction.type==='reject' ? '20px' : '16px',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -2546,7 +2473,12 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+            {confirmAction.type==='reject' && <label className="employee-rejection-reason" htmlFor="employee-rejection-reason">
+              <span>Rejection reason <span className="supplier-required">*</span></span>
+              <textarea id="employee-rejection-reason" className="erp-field" aria-label="Rejection reason" autoFocus required maxLength={1000} rows={3} value={rejectionReason} disabled={submitting} onChange={event=>setRejectionReason(event.target.value)} placeholder="Explain why this registration is being rejected"/>
+            </label>}
+
+            <div className="employee-confirmation-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
               <button
                 type="button"
                 className="btn btn-glass erp-button"
@@ -2558,7 +2490,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               <button
                 type="button"
                 onClick={confirmAction.type === 'approve' ? executeApprove : executeReject}
-                disabled={submitting}
+                disabled={submitting || (confirmAction.type==='reject' && (!rejectionReason.trim() || rejectionReason.trim().length>1000))}
                 style={{
                   backgroundColor: confirmAction.type === 'approve' ? '#16a34a' : '#dc2626',
                   color: '#ffffff',

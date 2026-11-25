@@ -143,7 +143,6 @@ export default function HelpSupportView({ activeSubTab, onSubTabChange, onNaviga
           display: 'flex',
           alignItems: 'center',
           borderBottom: '1px solid #e2e8f0',
-          marginBottom: '24px',
           flexShrink: 0,
         }}
       >

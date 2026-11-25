@@ -4,6 +4,7 @@ import {ToolbarActions} from './ToolbarActions';
 import './EmployeeDirectoryToolbar.css';
 
 export default function EmployeeDirectoryToolbar({
+  className = '',
   value,
   onChange,
   onClear,
@@ -20,7 +21,7 @@ export default function EmployeeDirectoryToolbar({
   exportTitle
 }) {
   return (
-    <div className="employee-directory-toolbar" role="group" aria-label={`${ariaLabel} and actions`}>
+    <div className={`employee-directory-toolbar ${className}`} role="group" aria-label={`${ariaLabel} and actions`}>
       <div className="employee-directory-toolbar-search-container">
         <div className="employee-directory-toolbar-search-wrapper">
           <SearchBar value={value} onChange={onChange} onClear={onClear} placeholder={placeholder} ariaLabel={ariaLabel} />

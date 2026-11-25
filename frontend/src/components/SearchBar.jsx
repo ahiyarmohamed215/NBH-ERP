@@ -17,6 +17,7 @@ export default function SearchBar({
   disabled = false,
   inputRef,
   onKeyDown,
+  onFocus,
 }) {
   return (
     <div
@@ -66,6 +67,7 @@ export default function SearchBar({
         onFocus={(e) => {
           e.currentTarget.style.borderColor = '#0284c7';
           e.currentTarget.style.boxShadow = 'none';
+          onFocus?.(e);
         }}
         onBlur={(e) => {
           e.currentTarget.style.borderColor = '#cbd5e1';

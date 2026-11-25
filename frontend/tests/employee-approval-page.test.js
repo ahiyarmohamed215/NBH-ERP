@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
+import { readFile } from 'node:fs/promises';
 
 test('Employee Approvals page: table columns, pending approvals filter button, row click and edit icon opening assign role full page like GRN, CSV icon removed', async () => {
   const window = new Window();
   Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, IS_REACT_ACT_ENVIRONMENT: true });
+  const theme = document.createElement('style');
+  theme.textContent = await readFile(new URL('../src/components/ErpDesignSystem.css', import.meta.url), 'utf8');
+  document.head.append(theme);
   const { createRoot } = await import('react-dom/client');
   const host = document.createElement('div');
   document.body.append(host);
@@ -68,6 +72,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
         employeeCode: 'EMP-0102',
         phone: '+94 77 222 3344',
         email: 'bob@example.com',
+        rejectionReason: 'Duplicate registration',
         approvalStatus: 'REJECTED',
         status: 'REJECTED',
         roles: [],
@@ -91,7 +96,15 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     apis.userApi.getAll = async () => ({ data: { content: mockAllUsers } });
     apis.userApi.getPending = async () => ({ data: { content: mockPendingUsers } });
     apis.userApi.getResetRequests = async () => ({ data: [] });
-    apis.roleApi.getAll = async () => ({ data: [] });
+    let rejectionPayload;
+    apis.userApi.reject=async(id,reason)=>{
+      rejectionPayload={id,reason};
+      const employee=mockAllUsers.find(employee=>employee.id===id);
+      Object.assign(employee,{approvalStatus:'REJECTED',status:'REJECTED',isActive:false,rejectionReason:reason});
+      const index=mockPendingUsers.findIndex(employee=>employee.id===id);if(index>=0)mockPendingUsers.splice(index,1);
+      return {data:employee};
+    };
+    apis.roleApi.getAll = async () => ({data:[{id:1,name:'ROLE_STAFF',roleCode:'ROL-001',status:'ACTIVE'},{id:2,name:'ROLE_MANAGER',roleCode:'ROL-002',status:'ACTIVE'},{id:3,name:'ROLE_INACTIVE',status:'ACTIVE',isActive:false}]});
 
     const { AuthProvider } = await server.ssrLoadModule('/src/context/AuthContext.jsx');
     const { ToastProvider } = await server.ssrLoadModule('/src/context/ToastContext.jsx');
@@ -249,10 +262,8 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.equal(approvalSection.textContent.includes('awaiting review'), false, 'Footer text showing pending registrations awaiting review is removed');
     assert.equal(approvalSection.querySelector('.grn-form-actions'), null, 'Pinned footer actions with Close button is removed');
     const queueTable = approvalSection.querySelector('.onhold-review-body table');
-    assert.equal(queueTable.style.tableLayout, 'fixed', 'Queue table uses fixed layout');
+    assert.equal(queueTable.style.tableLayout, 'auto', 'Queue columns size naturally to their contents');
     const queueThs = [...queueTable.querySelectorAll('thead th')];
-    assert.equal(queueThs[5].style.width, '110px', 'Queue table Status column has width 110px');
-    assert.equal(queueThs[6].style.width, '120px', 'Queue table Action column has width 120px');
     assert.equal(queueThs[6].style.textAlign, 'right', 'Queue table Action column is right aligned');
     const reviewBtn = switchedPendingRows[0].querySelector('.onhold-queue-review-action');
     assert.ok(reviewBtn, 'Action button renders as Review pill button');
@@ -294,21 +305,38 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(workspaceFromEdit, 'Clicking edit icon opens assign role full page');
 
     // Verify left column has read-only employee details summary formatted like New Employee / New Supplier card
-    assert.ok(workspaceFromEdit.textContent.includes('Employee Details Summary'), 'Left column has Employee Details Summary');
+    assert.ok(workspaceFromEdit.textContent.includes('Registration details for review.'), 'Left column has Employee Details Summary');
     const summaryCard = workspaceFromEdit.querySelector('.allocation-receipt.allocation-inline-review');
     assert.ok(summaryCard, 'Summary card uses standard allocation-receipt allocation-inline-review classes matching New Employee/Supplier page');
-    assert.ok(summaryCard.querySelector('.allocation-receipt-symbol'), 'Summary card has allocation-receipt-symbol');
+    assert.equal(summaryCard.querySelector('.allocation-receipt-symbol'),null,'Summary uses the same simple heading as New Employee');
     assert.ok(summaryCard.querySelector('.allocation-receipt-heading'), 'Summary card has allocation-receipt-heading');
-    assert.ok(workspaceFromEdit.querySelector('.grn-entry [data-status="PENDING"]'), 'Summary card has PENDING status badge');
+    assert.ok(summaryCard.querySelector('[data-status="PENDING"]'), 'Summary card has PENDING status badge');
     assert.ok(workspaceFromEdit.textContent.includes('Status'), 'Shows Status label in summary fields');
     assert.ok(workspaceFromEdit.textContent.includes('@alice.johnson'), 'Shows registration username in summary');
     assert.ok(workspaceFromEdit.textContent.includes('alice@example.com'), 'Shows email in summary');
     assert.ok(workspaceFromEdit.textContent.includes('+94 77 111 2233'), 'Shows phone in summary');
-    assert.ok(workspaceFromEdit.textContent.includes('Assigned Roles'), 'Shows Assigned Roles section in summary');
+    assert.ok(summaryCard.textContent.includes('Assigned roles'), 'Shows Assigned Roles section in summary');
 
     // Verify right column has Employment Type dropdown marked Mandatory
     const empTypeSelect = workspaceFromEdit.querySelector('select[aria-label="Employment Type"]');
     assert.ok(empTypeSelect, 'Employment Type dropdown exists in right column');
+    assert.deepEqual([...empTypeSelect.options].map(option=>option.value),['Full-time','Part-time','Contract'],'Approval uses the New Employee employment types');
+    const typePicker=workspaceFromEdit.querySelector('[role="combobox"][aria-label="Employment Type"]');assert.ok(typePicker);
+    await act(async()=>typePicker.click());
+    const typeOptions=document.querySelector('[role="listbox"][aria-label="Employment Type options"]');assert.ok(typeOptions);
+    assert.deepEqual([...typeOptions.querySelectorAll('[role="option"]')].map(option=>option.textContent),['Full-time','Part-time','Contract']);
+    await act(async()=>typeOptions.querySelector('[data-value="Contract"]').click());assert.equal(empTypeSelect.value,'Contract');
+    const rolesGrid=workspaceFromEdit.querySelector('[aria-label="Available employee roles"]');assert.ok(rolesGrid);
+    assert.equal(rolesGrid.querySelectorAll('[role="checkbox"]').length,2,'All active assignable roles appear as cards');
+    const roleSearch=workspaceFromEdit.querySelector('[aria-label="Search available roles"]');
+    await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(roleSearch,'ROL-002');roleSearch.dispatchEvent(new window.Event('input',{bubbles:true}));});
+    assert.equal(rolesGrid.querySelectorAll('[role="checkbox"]').length,1,'Role codes can be searched');
+    await act(async()=>rolesGrid.querySelector('[role="checkbox"]').click());
+    assert.equal(rolesGrid.querySelector('[role="checkbox"]').getAttribute('aria-checked'),'true');
+    assert.ok(summaryCard.textContent.includes('Manager'),'Selected roles appear immediately in the summary');
+    await act(async()=>rolesGrid.querySelector('[role="checkbox"]').click());assert.equal(rolesGrid.querySelector('[role="checkbox"]').getAttribute('aria-checked'),'false','Clicking an added role removes it');
+
+
     assert.ok(workspaceFromEdit.textContent.includes('(Mandatory)'), 'Employment Type is marked Mandatory');
 
     // Close via Cancel button
@@ -339,8 +367,8 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(rejectedModal, 'Clicking rejected row opens registration details popup modal');
     assert.ok(rejectedModal.textContent.includes('Bob Smith'), 'Header shows Bob Smith');
     assert.ok(rejectedModal.textContent.includes('Rejected'), 'Shows Rejected status in popup');
-    assert.equal(rejectedModal.textContent.includes('Status reason'), false, 'Status reason is removed from rejected popup');
-    assert.equal(rejectedModal.textContent.includes('Assigned roles'), false, 'Assigned roles is removed from rejected popup');
+    assert.ok(rejectedModal.textContent.includes('Rejection reason'));assert.ok(rejectedModal.textContent.includes('Duplicate registration'));
+    assert.ok(rejectedModal.textContent.includes('Assigned roles'));
     assert.equal(rejectedModal.querySelector('button[aria-label="Pending Approvals"]'), null, 'Pending Approvals button is not rendered for rejected records');
     assert.equal(rejectedModal.querySelector('button[aria-label="Edit Registration"]'), null, 'Edit button is not rendered for rejected records');
     assert.equal(rejectedModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered for rejected records');
@@ -360,7 +388,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(approvedModal.textContent.includes('Carol White'), 'Shows Carol White in popup');
     assert.ok(approvedModal.textContent.includes('APPROVED'), 'Shows Approved status in popup');
     assert.equal(approvedModal.textContent.includes('Status reason'), false, 'Status reason is removed from approved popup');
-    assert.equal(approvedModal.textContent.includes('Assigned roles'), false, 'Assigned roles is removed from approved popup');
+    assert.ok(approvedModal.textContent.includes('Assigned roles'));assert.ok(approvedModal.textContent.includes('Staff'));
     assert.equal(approvedModal.querySelector('button[aria-label="Pending Approvals"]'), null, 'Pending Approvals button is not rendered for approved records');
     assert.equal(approvedModal.querySelector('button[aria-label="Edit Registration"]'), null, 'Edit button is not rendered for approved records in approvals view');
     assert.equal(approvedModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered in approval popup view for approved records');
@@ -378,7 +406,7 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
     assert.ok(pendingModal.textContent.includes('Alice Johnson'), 'Shows Alice Johnson in popup');
     assert.ok(pendingModal.textContent.includes('PENDING'), 'Shows Pending status in popup');
     assert.equal(pendingModal.textContent.includes('Status reason'), false, 'Status reason is removed from pending popup');
-    assert.equal(pendingModal.textContent.includes('Assigned roles'), false, 'Assigned roles is removed from pending popup');
+    assert.ok(pendingModal.textContent.includes('Assigned roles'));
     assert.equal(pendingModal.querySelector('button[aria-label="Delete Employee"]'), null, 'Delete button is not rendered in approval popup view for pending records');
     const pendingApprovalBtn = pendingModal.querySelector('button[aria-label="Pending Approvals"]');
     assert.ok(pendingApprovalBtn, 'Pending Approvals button exists in pending popup');
@@ -406,6 +434,10 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
 
     const listToolbar = host.querySelector('.master-toolbar');
     assert.ok(listToolbar, 'Master toolbar on employee list exists');
+    const employeePage = host.querySelector('.erp-page');
+    assert.ok(['0', '0px', '', 'normal'].includes(window.getComputedStyle(employeePage).gap), 'Employee hub matches Customer page without flex gap inflating header/tab spacing');
+    assert.equal(window.getComputedStyle(employeePage.querySelector('.erp-page-header')).marginBottom, '16px', 'Employee header uses Customer page 16px margin below heading');
+    assert.equal(window.getComputedStyle(employeePage.querySelector('.erp-tabs')).marginBottom, '16px', 'Employee tabs use Customer page 16px margin above search bar');
     const newEmpBtn = [...listToolbar.querySelectorAll('button')].find(b => b.textContent.includes('New Employee'));
     assert.ok(newEmpBtn, 'New Employee button exists beside the search bar in Employee List');
     const listPendingBtn = [...listToolbar.querySelectorAll('button')].find(b => b.textContent.includes('Approvals'));
@@ -420,6 +452,28 @@ test('Employee Approvals page: table columns, pending approvals filter button, r
 
     const activeTab = host.querySelector('.erp-tab[data-active="true"]');
     assert.ok(activeTab && activeTab.textContent.includes('Approvals'), 'Clicking Approvals tab navigates to Approvals tab');
+    const filter=host.querySelector('[aria-label="Filter approvals by status"]');
+    if(filter){await act(async()=>filter.click());await act(async()=>document.querySelector('[role="option"][data-value="ALL"]').click());}
+    const alice=[...host.querySelectorAll('.employee-request-page tbody tr')].find(row=>row.textContent.includes('Alice Johnson'));
+    await act(async()=>alice.click());
+    const openApproval=host.querySelector('[aria-label="Employee details"] [aria-label="Pending Approvals"]');
+    if(openApproval)await act(async()=>openApproval.click());
+    const reject=[...host.querySelectorAll('button')].find(button=>button.textContent.includes('Reject Registration'));
+    await act(async()=>reject.click());
+    const rejection=document.querySelector('[aria-label="Reject registration"]');assert.ok(rejection);
+    const confirmReject=[...rejection.querySelectorAll('button')].find(button=>button.textContent.includes('Confirm & Reject'));
+    assert.equal(confirmReject.disabled,true,'A rejection requires a reason');
+    const input=rejection.querySelector('[aria-label="Rejection reason"]');
+    const enterReason=async value=>act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,value);input.dispatchEvent(new window.Event('input',{bubbles:true}));});
+    await enterReason('   ');assert.equal(confirmReject.disabled,true);
+    await enterReason(' Duplicate employee record ');assert.equal(confirmReject.disabled,false);
+    await act(async()=>confirmReject.click());
+    assert.deepEqual(rejectionPayload,{id:101,reason:'Duplicate employee record'});
+    assert.equal(host.querySelector('.supplier-workspace-shell'),null,'Rejection returns to the approvals list');
+    const rejectedAlice=[...host.querySelectorAll('.employee-request-page tbody tr')].find(row=>row.textContent.includes('Alice Johnson'));
+    await act(async()=>rejectedAlice.click());
+    assert.ok(host.querySelector('[aria-label="Employee details"]').textContent.includes('Duplicate employee record'),'Saved rejection reason appears when reopening details');
+
 
   } finally {
     await act(async () => root.unmount());

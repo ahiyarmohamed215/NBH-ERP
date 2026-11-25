@@ -48,6 +48,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Transactional
 class RegressionIntegrationTest {
+ @Autowired jakarta.persistence.EntityManager entityManager;
  @org.springframework.test.context.bean.override.mockito.MockitoBean com.nbh.erp.customer.service.PosCustomerAccess posCustomerAccess;
  @Autowired com.nbh.erp.salesreturn.service.SalesReturnReasonService returnReasons;
  @Autowired InvoiceService invoices; @Autowired InvoiceRepository invoiceRepository;
@@ -757,10 +758,14 @@ class RegressionIntegrationTest {
   var line=new com.nbh.erp.purchasereturn.dto.CreatePurchaseReturnRequest.CreatePurchaseReturnItemRequest();line.setProductId(product.getId());line.setQuantityReturned(n("2"));line.setUnitCost(n("4"));req.setItems(List.of(line));
   var prn=purchaseReturns.createPurchaseReturn(req,true);
   assertEquals(0,n("103").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
-  assertEquals("CANCELLED",purchaseReturns.cancelPurchaseReturn(prn.getId()).getStatus());purchaseReturns.cancelPurchaseReturn(prn.getId());
+  assertEquals("CANCELLED",purchaseReturns.cancelPurchaseReturn(prn.getId(),"Supplier rejected return").getStatus());purchaseReturns.cancelPurchaseReturn(prn.getId());
+  entityManager.flush();entityManager.clear();
+  assertEquals("Supplier rejected return",purchaseReturns.getPurchaseReturnById(prn.getId()).getStatusReason());
   assertEquals(0,n("105").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
   assertEquals(0,n("20").compareTo(supplierPayments.outstanding().stream().filter(r->r.id().equals(grn.getId())).findFirst().orElseThrow().balance()));
-  assertEquals("PROCESSED",purchaseReturns.processPurchaseReturn(prn.getId()).getStatus());
+  assertEquals("PROCESSED",purchaseReturns.processPurchaseReturn(prn.getId(),"Supplier approved return").getStatus());
+  entityManager.flush();entityManager.clear();
+  assertEquals("Supplier approved return",purchaseReturns.getPurchaseReturnById(prn.getId()).getStatusReason());
   assertEquals(0,n("103").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
   purchaseReturns.cancelPurchaseReturn(prn.getId());
   stock.decreaseStock(warehouse.getId(),product.getId(),n("104"),"TEST","USED","Consume stock");
@@ -792,12 +797,14 @@ class RegressionIntegrationTest {
   assertEquals("INFORM_TO_ORDER",orders.transition(po.id(),"INFORM_TO_ORDER","Order required again").status());
   assertEquals(0,n("100").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
  }
- @Test void gtnResponsibleStaffSearchIncludesAllStaff() {
+ @Test void gtnResponsibleStaffSearchIncludesOnlyActiveApprovedStaff() {
   var transfers=context.getBean(com.nbh.erp.gtn.service.GtnService.class);
   var worker=users.save(User.builder().username("handover-worker").email("worker@test.local").fullName("Warehouse worker").employeeCode("STAFF-22").phone("0771234567").roles(new HashSet<>(admin.getRoles())).password("test-password").isActive(false).approvalStatus("PENDING").build());
   var staffList=transfers.getResponsibleStaff();
   assertTrue(staffList.stream().anyMatch(member -> member.id().equals(admin.getId())));
-  var member=staffList.stream().filter(entry -> entry.id().equals(worker.getId())).findFirst().orElseThrow();
+  assertFalse(staffList.stream().anyMatch(entry -> entry.id().equals(worker.getId())));
+  worker.setIsActive(true);worker.setApprovalStatus("APPROVED");users.saveAndFlush(worker);
+  var member=transfers.getResponsibleStaff().stream().filter(entry -> entry.id().equals(worker.getId())).findFirst().orElseThrow();
   assertEquals("STAFF-22",member.employeeCode());assertEquals("handover-worker",member.username());
   assertEquals("0771234567",member.phone());assertTrue(member.roles().contains("ROLE_ADMIN"));
   var destination=warehouses.save(Warehouse.builder().code("REG-STAFF-DEST").name("Staff destination").isActive(true).build());
@@ -815,8 +822,8 @@ class RegressionIntegrationTest {
   assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->transfers.changeStatus(gtn.getId(),"TRANSFERRED","Signed copy",false));
   var done=transfers.changeStatus(gtn.getId(),"TRANSFERRED","Signed copy received",true);assertEquals("Signed copy received",done.getLastStatusReason());
   assertEquals(0,n("95").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));
-  assertEquals("PENDING",transfers.changeStatus(gtn.getId(),"PENDING","Office correction",false).getStatus());
-  assertEquals(0,n("100").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));assertEquals(0,BigDecimal.ZERO.compareTo(stock.getAvailableStock(destination.getId(),product.getId())));
+  assertThrows(BusinessException.class,()->transfers.changeStatus(gtn.getId(),"PENDING","Office correction",false));
+  assertEquals(0,n("95").compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())));assertEquals(0,n("5").compareTo(stock.getAvailableStock(destination.getId(),product.getId())));
   transfers.changeStatus(gtn.getId(),"CANCELLED","Incorrect paperwork",false);
   assertEquals("TRANSFERRED",transfers.changeStatus(gtn.getId(),"TRANSFERRED","Cancellation was incorrect",true).getStatus());
   stock.decreaseStock(destination.getId(),product.getId(),n("1"),"TEST","USED","Consumed stock");
@@ -1029,4 +1036,15 @@ class RegressionIntegrationTest {
   assertEquals(0,n("50").compareTo(context.getBean(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class).getCustomerReturnsBetween(customer.getId(),LocalDate.now(),LocalDate.now())));
  }
 
+ @Test void rejectingRegistrationRequiresAndPersistsAReason() {
+  var pending=users.save(User.builder().username("rejection-test").fullName("Pending employee").password("test-password").email("rejection@test.local").approvalStatus("PENDING").isActive(false).roles(new HashSet<>()).build());
+  var service=context.getBean(com.nbh.erp.user.service.UserService.class);
+  assertThrows(BusinessException.class,()->service.rejectUser(pending.getId()," "));
+  assertThrows(BusinessException.class,()->service.rejectUser(pending.getId(),"x".repeat(1001)));
+  var result=service.rejectUser(pending.getId(),"  Duplicate registration  ");
+  assertEquals("REJECTED",result.getApprovalStatus());assertEquals("Duplicate registration",result.getRejectionReason());assertFalse(result.getIsActive());
+  entityManager.flush();entityManager.clear();
+  assertEquals("Duplicate registration",com.nbh.erp.user.dto.UserDto.from(users.findById(pending.getId()).orElseThrow()).getRejectionReason());
+  assertThrows(BusinessException.class,()->service.rejectUser(pending.getId(),"Different reason"));
+ }
 }

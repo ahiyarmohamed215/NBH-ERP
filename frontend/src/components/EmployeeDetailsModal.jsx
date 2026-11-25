@@ -64,16 +64,7 @@ export default function EmployeeDetailsModal({
     ['Staff code', staffCode(employee)],
     ['Full name', employee.fullName || '—'],
     ['Username', employee.username ? `@${employee.username}` : '—'],
-    ...(!isApproval
-      ? [
-          [
-            'Assigned roles',
-            (employee.roles || [])
-              .map((r) => formatRoleName(typeof r === 'string' ? r : r?.name))
-              .join(', ') || 'No role assigned',
-          ],
-        ]
-      : []),
+    ['Assigned roles', (employee.roles || []).map(role=>formatRoleName(typeof role==='string'?role:role?.name)).join(', ') || 'No role assigned'],
     [
       'Phone',
       employee.phone ? (
@@ -93,6 +84,7 @@ export default function EmployeeDetailsModal({
     ['Employment type', employee.employeeType || 'Full-time'],
     ['Joined date', formatJoinedDate(employee.createdAt)],
     ...(!isApproval ? [['Status reason', employee.statusReason || '—']] : []),
+    ...(isApproval && status==='REJECTED' ? [['Rejection reason', employee.rejectionReason || '—', true]] : []),
   ];
 
   return (

@@ -1,11 +1,16 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useState, useRef, useLayoutEffect } from 'react';
+import {createPortal} from 'react-dom';
+import {dateRangePosition} from './DateRangePicker';
+import './StaffSearch.css';
 import { Search, X, Phone, UserRound } from 'lucide-react';
 
-export default function StaffSearch({ staff = [], value, onChange, disabled = false, label = 'Assign staff *', ariaLabel = 'Responsible staff', showDetails = true, showRoles = showDetails, loading = false, error = '', onRetry, placeholder }) {
+export default function StaffSearch({ staff = [], value, onChange, disabled = false, label = 'Assign staff *', ariaLabel = 'Responsible staff', showDetails = true, showRoles = showDetails, loading = false, error = '', onRetry, placeholder, portal = false, codePosition = 'left' }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const resultsId = useId();
+  const root=useRef(null),popup=useRef(null);
+  const [position,setPosition]=useState({});
   staff=staff.filter(member=>member.isActive!==false && member.active!==false && !member.deleted && !member.isDeleted && !['INACTIVE','DRAFT','DELETED','REJECTED'].includes(member.status) && (!member.approvalStatus || member.approvalStatus==='APPROVED'));
   const selected = staff.find(member => String(member.id) === String(value));
   const name = member => member.fullName || member.name || member.displayName || member.username || `Staff ${member.id}`;
@@ -13,7 +18,45 @@ export default function StaffSearch({ staff = [], value, onChange, disabled = fa
   const roleLabel = member => (member.roles || []).map(role => String(typeof role==='string'?role:role.name || '').replace(/^ROLE_/, '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, letter=>letter.toUpperCase())).filter(Boolean).join(', ') || 'No role assigned';
   const results = loading || error ? [] : staff.filter(member => `${name(member)} ${member.username || ''} ${code(member)} ${member.phone || ''} ${roleLabel(member)}`.toLowerCase().includes((selected ? '' : query).trim().toLowerCase()));
   const select = member => { onChange(member.id); setQuery(''); setOpen(false); setActive(0); };
-  return <div className="purchase-product-search gtn-staff-search" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+  useLayoutEffect(()=>{
+    if(!open || !portal)return;
+    const reposition=()=>{
+      const rect=root.current.getBoundingClientRect(),viewport=window.visualViewport;
+      const bounds={width:viewport?.width || window.innerWidth,height:viewport?.height || window.innerHeight,left:viewport?.offsetLeft || 0,top:viewport?.offsetTop || 0};
+      const next=dateRangePosition(rect,bounds,Math.min(300,Math.max(54,results.length*58)),Math.max(rect.width,320));
+      setPosition({...next,maxHeight:Math.min(300,next.maxHeight)});
+    };
+    const outside=event=>{if(!root.current?.contains(event.target)&&!popup.current?.contains(event.target))setOpen(false);};
+    reposition();document.addEventListener('pointerdown',outside);window.addEventListener('resize',reposition);window.addEventListener('scroll',reposition,true);
+    window.visualViewport?.addEventListener('resize',reposition);
+    return()=>{document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',reposition);window.removeEventListener('scroll',reposition,true);window.visualViewport?.removeEventListener('resize',reposition);};
+  },[open,portal,results.length]);
+  const dropdown=(<div className="purchase-product-results" role="listbox" id={resultsId} aria-label="Staff search results">
+      {results.map((member,index)=><button type="button" role="option" key={member.id} id={`${resultsId}-${index}`} aria-selected={index===active}
+        onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>select(member)}>
+        <span className="purchase-result-product gtn-staff-result">
+          <span className={`purchase-result-title${codePosition==='right' ? ' staff-result-code-right' : ''}`}>
+            {codePosition!=='right' && code(member) && <span className="purchase-result-code">{code(member)}</span>}
+            <span className="purchase-result-name">{name(member)}</span>
+            {codePosition==='right' && code(member) && <span className="purchase-result-code">{code(member)}</span>}
+          </span>
+          {showDetails && member.phone && (
+            <small><span><Phone size={12}/>{member.phone}</span></small>
+          )}
+        </span>
+        {showRoles && (
+          <span className="purchase-result-stock gtn-staff-role" style={{ color: '#64748b', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', flexShrink: 0, marginLeft: 'auto' }}>
+            <UserRound size={12} style={{ color: '#94a3b8' }}/>
+            {roleLabel(member)}
+          </span>
+        )}
+      </button>)}
+      {loading && <p role="status">Loading staff...</p>}
+      {error && <p role="alert">{error}</p>}
+      {error && onRetry && <button type="button" onMouseDown={event=>event.preventDefault()} onClick={onRetry}>Retry loading staff</button>}
+      {!loading && !error && !results.length && <p>{query ? 'No matching staff found.' : 'No active, approved staff available.'}</p>}
+    </div>);
+  return <div ref={root} className="purchase-product-search gtn-staff-search" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && !popup.current?.contains(event.relatedTarget)) setOpen(false); }}>
     <label>{label}</label>
     <div className="purchase-search-input"><Search size={16}/>
       <input className="erp-field" aria-label={ariaLabel} role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-expanded={open} aria-controls={resultsId}
@@ -55,29 +98,6 @@ export default function StaffSearch({ staff = [], value, onChange, disabled = fa
       )}
       {(value || query) && <button type="button" aria-label="Clear staff search" disabled={disabled} onClick={()=>{onChange('');setQuery('');setOpen(false);}}><X size={15}/></button>}
     </div>
-    {open && <div className="purchase-product-results" role="listbox" id={resultsId} aria-label="Staff search results">
-      {results.map((member,index)=><button type="button" role="option" key={member.id} id={`${resultsId}-${index}`} aria-selected={index===active}
-        onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>select(member)}>
-        <span className="purchase-result-product gtn-staff-result">
-          <span className="purchase-result-title">
-            {code(member) && <span className="purchase-result-code">{code(member)}</span>}
-            <span className="purchase-result-name">{name(member)}</span>
-          </span>
-          {showDetails && member.phone && (
-            <small><span><Phone size={12}/>{member.phone}</span></small>
-          )}
-        </span>
-        {showRoles && (
-          <span className="purchase-result-stock gtn-staff-role" style={{ color: '#64748b', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', flexShrink: 0, marginLeft: 'auto' }}>
-            <UserRound size={12} style={{ color: '#94a3b8' }}/>
-            {roleLabel(member)}
-          </span>
-        )}
-      </button>)}
-      {loading && <p role="status">Loading staff...</p>}
-      {error && <p role="alert">{error}</p>}
-      {error && onRetry && <button type="button" onMouseDown={event=>event.preventDefault()} onClick={onRetry}>Retry loading staff</button>}
-      {!loading && !error && !results.length && <p>{query ? 'No matching staff found.' : 'No active, approved staff available.'}</p>}
-    </div>}
+    {open && (portal ? createPortal(<div ref={popup} className="purchase-product-search staff-search-portal" style={position}>{dropdown}</div>,document.body) : dropdown)}
   </div>;
 }

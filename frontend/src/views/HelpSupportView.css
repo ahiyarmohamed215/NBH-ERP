@@ -14,7 +14,7 @@
   display: flex;
   justifyContent: space-between;
   align-items: flex-start;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
   gap: 16px;
 }

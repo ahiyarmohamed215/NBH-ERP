@@ -44,6 +44,47 @@ class RoleAccessIntegrationTest {
  String token(User user){var principal=UserPrincipal.create(user);return tokens.generateAccessToken(new UsernamePasswordAuthenticationToken(principal,null,principal.getAuthorities()));}
  void asAdmin(){User admin=User.builder().id(9999L).username("test-administrator").roles(new HashSet<>(List.of(roles.findByName("ROLE_ADMIN").orElseThrow()))).isActive(true).approvalStatus("APPROVED").build();var p=UserPrincipal.create(admin);SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(p,null,p.getAuthorities()));}
 
+ @Test void deletedEmployeesAreExcludedFromRoleAssignments() {
+  asAdmin();
+  User employee = staff("PRODUCT_VIEW");
+  Role role = employee.getRoles().iterator().next();
+  User deletedEmployee = staff("PRODUCT_VIEW");
+  deletedEmployee.getRoles().add(role);
+  deletedEmployee.setIsActive(false);
+  deletedEmployee.setDeletedAt(java.time.LocalDateTime.now());
+  users.saveAndFlush(deletedEmployee);
+  var details = roleService.getRoleById(role.getId());
+  assertEquals(List.of(employee.getId()), details.getEmployeeIds());
+  assertEquals(1, details.getEmployeeCount());
+  var listed = roleService.getAllRoles().stream().filter(item -> item.getId().equals(role.getId())).findFirst().orElseThrow();
+  assertEquals(1, listed.getEmployeeCount());
+  assertFalse(listed.getEmployeeIds().contains(deletedEmployee.getId()));
+ }
+
+ @Test void creatingRoleAssignsActiveApprovedStaff() {
+  asAdmin();
+  User employee = staff("PRODUCT_VIEW");
+  var request = new com.nbh.erp.role.dto.CreateRoleRequest("CREATE_WITH_STAFF_" + UUID.randomUUID().toString().substring(0, 8), "New role", List.of("PRODUCT_VIEW"));
+  request.setEmployeeIds(List.of(employee.getId()));
+  var created = roleService.createRole(request);
+  assertTrue(created.getEmployeeIds().contains(employee.getId()));
+  assertTrue(users.findById(employee.getId()).orElseThrow().getRoles().stream().anyMatch(role -> role.getId().equals(created.getId())));
+ }
+ @Test void creatingRoleRejectsInactiveOrUnapprovedStaff() {
+  asAdmin();
+  User employee = staff("PRODUCT_VIEW");
+  var request = new com.nbh.erp.role.dto.CreateRoleRequest("CREATE_INVALID_STAFF_" + UUID.randomUUID().toString().substring(0, 8), "New role", List.of("PRODUCT_VIEW"));
+  request.setEmployeeIds(List.of(employee.getId()));
+  employee.setIsActive(false);
+  users.save(employee);
+  assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> roleService.createRole(request));
+  employee.setIsActive(true);
+  employee.setApprovalStatus("PENDING");
+  users.save(employee);
+  request.setName("CREATE_PENDING_STAFF_" + UUID.randomUUID().toString().substring(0, 8));
+  assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> roleService.createRole(request));
+ }
+
  @Test void assignedViewPermissionsReachEveryModuleAndDoNotGrantWrites() throws Exception {
   String[][] cases={{"DASHBOARD_VIEW","/dashboard/summary"},{"CUSTOMER_VIEW","/customers"},{"USER_VIEW","/users"},
    {"ROLE_VIEW","/roles/permissions"},{"PRODUCT_VIEW","/products"},{"WAREHOUSE_VIEW","/warehouses"},
@@ -142,26 +183,21 @@ class RoleAccessIntegrationTest {
     User u2 = users.save(User.builder().username("emp2-" + key).email("emp2-" + key + "@example.test").fullName("Staff Two")
             .password("secret").isActive(true).approvalStatus("APPROVED").roles(new HashSet<>()).build());
 
-    // 1. Create role with employeeIds and roleCode
+    // 1. Create role with roleCode and permissions (role creation only creates the role)
     var createReq = new com.nbh.erp.role.dto.CreateRoleRequest();
     createReq.setName("ROLE_ROUTE_MGR_" + key);
     createReq.setRoleCode("ROL-T" + key.substring(0, 4));
     createReq.setDescription("Delivery route manager role");
     createReq.setStatus("ACTIVE");
     createReq.setPermissions(List.of("DELIVERY_VIEW"));
-    createReq.setEmployeeIds(List.of(u1.getId()));
 
     var created = roleService.createRole(createReq);
     assertNotNull(created.getId());
     assertEquals("ROL-T" + key.substring(0, 4).toUpperCase(), created.getRoleCode());
-    assertEquals(1, created.getEmployeeCount());
-    assertTrue(created.getEmployeeIds().contains(u1.getId()));
+    assertEquals(0, created.getEmployeeCount());
+    assertTrue(created.getEmployeeIds().isEmpty());
 
-    // Verify employee has role assigned
-    var u1FromDb = users.findById(u1.getId()).orElseThrow();
-    assertTrue(u1FromDb.getRoles().stream().anyMatch(r -> r.getId().equals(created.getId())));
-
-    // 2. Update role with additional employee
+    // 2. Assign employees via role update
     var updateReq = new com.nbh.erp.role.dto.UpdateRoleRequest();
     updateReq.setDescription("Updated route manager role");
     updateReq.setPermissions(List.of("DELIVERY_VIEW"));

@@ -1,0 +1,36 @@
+.purchase-product-search.staff-search-portal {
+  position: fixed;
+  z-index: 2500;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.purchase-product-search.staff-search-portal .purchase-product-results {
+  position: static;
+  margin: 0;
+  max-height: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+.staff-search-portal .purchase-product-results > button { align-items: center; }
+.staff-search-portal .purchase-result-name { overflow-wrap: anywhere; }
+.staff-search-portal .gtn-staff-role {
+  max-width: 42%;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.purchase-result-title.staff-result-code-right {
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.staff-result-code-right .purchase-result-name { min-width: 0; }
+.staff-result-code-right .purchase-result-code {
+  flex-shrink: 0;
+  margin-left: auto;
+  text-align: right;
+}
