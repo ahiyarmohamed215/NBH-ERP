@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react';
-import { KeyRound, X, Clock, AlertCircle, ShieldCheck, CheckCircle2, Eye, EyeOff, Sparkles, Printer } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { KeyRound, X, Eye, EyeOff, Printer } from 'lucide-react';
 import { userApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
 import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
 import FilterSelect from '../components/FilterSelect';
 import StatusBadge from '../components/StatusBadge';
 import PasswordStrength from '../components/PasswordStrength';
+import PurchasingStatusDialog from '../components/PurchasingStatusDialog';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import DateRangePicker, { matchesDateRange } from '../components/DateRangePicker';
 import RecordDetailsModal from '../components/RecordDetailsModal';
@@ -14,9 +15,10 @@ import { evaluatePassword } from '../utils/authValidation';
 import { printA4Report } from '../utils/printReport';
 import '../components/SupplierDetailsModal.css';
 import '../components/RecordActions.css';
+import './PasswordResetRequestsView.css';
 
 export const getRequestDate = person => {
-  const match = person?.passwordResetNotes?.match(/^(?:Reset requested by user on|Password changed by administrator on|Reset request cancelled on) (.+)$/)?.[1];
+  const match = person?.passwordResetNotes?.split('\n')[0]?.match(/^(?:Reset requested by user on|Password changed by administrator on|Reset request cancelled on) (.+)$/)?.[1];
   if (match) {
     const d = new Date(match);
     if (!Number.isNaN(d.getTime())) return d;
@@ -43,7 +45,7 @@ export const getRequestStatus = person => {
 
 const formatRequestNotes = notes => {
   if (!notes) return 'Pending request';
-  const match = notes.match(/^(?:Reset requested by user on|Password changed by administrator on|Reset request cancelled on) (.+)$/);
+  const match = notes.split('\n')[0].match(/^(?:Reset requested by user on|Password changed by administrator on|Reset request cancelled on) (.+)$/);
   if (!match) return notes;
   const date = new Date(match[1]);
   if (Number.isNaN(date.getTime())) return notes;
@@ -52,6 +54,8 @@ const formatRequestNotes = notes => {
   if (notes.toLowerCase().includes('changed')) return `Changed (${formatted})`;
   return formatted;
 };
+
+export const getCancellationReason = person => getRequestStatus(person) === 'CANCELLED' ? (person?.passwordResetNotes?.split('\nReason: ').slice(1).join('\nReason: ') || '') : '';
 
 const formatRoleList = (roles) => {
   if (!Array.isArray(roles) || roles.length === 0) return 'No role assigned';
@@ -85,6 +89,19 @@ const formatRequestDate = (person) => {
   }
 };
 
+export const formatRequestedDate = person => {
+  const requested = person?.passwordResetRequestedAt || person?.passwordResetNotes?.split('\n')[0]?.match(/^Reset requested by user on (.+)$/)?.[1];
+  return requested ? formatRequestDate({passwordResetNotes: `Reset requested by user on ${requested}`}) : '—';
+};
+
+const temporaryPasswordKey = person => {
+  if (!person) return null;
+  if (person.resetHistoryId) return `${person.id}:history:${person.resetHistoryId}`;
+  const requested = person.passwordResetRequestedAt || (getRequestStatus(person) === 'PENDING' ? getRequestDate(person)?.toISOString() : null);
+  const timestamp = requested ? new Date(requested).getTime() : NaN;
+  return Number.isFinite(timestamp) ? `${person.id}:${timestamp}` : `${person.id}:event:${person.passwordResetNotes || 'current'}`;
+};
+
 export default function PasswordResetRequestsView({ requests = [], loading, refreshing, canManage, onRefresh }) {
   const { addToast } = useToast();
   const [query, setQuery] = useState('');
@@ -94,38 +111,37 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
   const [selected, setSelected] = useState(null);
   const [showChangeForm, setShowChangeForm] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [cancellingPerson, setCancellingPerson] = useState(null);
+  const [savedPasswords, setSavedPasswords] = useState({});
+  const [revealSavedPassword, setRevealSavedPassword] = useState(false);
+  const [revealingPassword, setRevealingPassword] = useState(false);
+  const [passwordRevealError, setPasswordRevealError] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const generateStrongPassword = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*';
-    let res = '';
-    const array = new Uint32Array(14);
-    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
-      window.crypto.getRandomValues(array);
-      for (let i = 0; i < 14; i++) {
-        res += chars[array[i] % chars.length];
-      }
-    } else {
-      for (let i = 0; i < 14; i++) {
-        res += chars[Math.floor(Math.random() * chars.length)];
-      }
-    }
-    setPassword(res);
+  const openPasswordChange = person => {
+    if (!canManage || person.resetHistoryId || getRequestStatus(person) !== 'PENDING') return;
+    setSelected(person);
+    setShowChangeForm(true);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setRevealSavedPassword(false);
     setError('');
   };
-
-  // Statistics
-  const stats = useMemo(() => {
-    const total = requests.length;
-    const pending = requests.filter(r => getRequestStatus(r) === 'PENDING').length;
-    const cancelled = requests.filter(r => getRequestStatus(r) === 'CANCELLED').length;
-    const changed = requests.filter(r => getRequestStatus(r) === 'CHANGED').length;
-    return { total, pending, cancelled, changed };
-  }, [requests]);
+  const closePasswordChange = () => {
+    if (saving) return;
+    setSelected(null);
+    setShowChangeForm(false);
+    setPassword('');
+    setConfirmPassword('');
+    setError('');
+  };
 
   // Filtered requests
   const filtered = useMemo(() => {
@@ -154,11 +170,32 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
   }, [requests, statusFilter, query, fromDate, toDate]);
 
   const selectedStatus = selected ? getRequestStatus(selected) : 'PENDING';
+  const selectedPasswordKey = useRef(null);
+  selectedPasswordKey.current = temporaryPasswordKey(selected);
+  const savedTemporaryPassword = savedPasswords[temporaryPasswordKey(selected)] || '';
   const evaluation = evaluatePassword(password, selected?.username, selected?.email);
+  const toggleSavedPassword = async () => {
+    if (!selected || !canManage || revealingPassword) return;
+    if (revealSavedPassword) { setRevealSavedPassword(false); return; }
+    setPasswordRevealError('');
+    if (savedTemporaryPassword) { setRevealSavedPassword(true); return; }
+    const recordKey = temporaryPasswordKey(selected);
+    setRevealingPassword(true);
+    try {
+      const response = await userApi.revealTemporaryPassword(selected.id, selected.resetHistoryId || null);
+      const data = response.data?.data || response.data;
+      if (!data?.password) throw new Error('Temporary password is unavailable for this request.');
+      if (selectedPasswordKey.current !== recordKey) return;
+      setSavedPasswords(previous => ({...previous,[recordKey]:data.password}));
+      setRevealSavedPassword(true);
+    } catch (failure) { if(selectedPasswordKey.current === recordKey) setPasswordRevealError(failure.response?.data?.message || failure.message || 'Unable to reveal the temporary password.'); }
+    finally { setRevealingPassword(false); }
+  };
 
   async function submit(event) {
     event.preventDefault();
-    if (saving || !selected) return;
+    if (saving || !selected || !canManage || getRequestStatus(selected) !== 'PENDING') return;
+    if (password !== confirmPassword) { setError('Passwords do not match. Enter the same password in both fields.'); return; }
     if (evaluation.error) {
       setError(evaluation.error);
       return;
@@ -168,30 +205,16 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
     try {
       await userApi.resetPassword(selected.id, password);
 
-      // Auto-open email client with prefilled recipient, subject, and credentials
-      const subject = encodeURIComponent('Your ERP temporary password');
-      const body = encodeURIComponent(
-        `Hello ${selected.fullName || selected.username},\n\n` +
-        `Your ERP password has been reset.\n` +
-        `Email: ${selected.email || ''}\n` +
-        `Username: ${selected.username || ''}\n` +
-        `Temporary password: ${password}\n\n` +
-        `Sign in and change this password before using the system.\n` +
-        `If you did not request this, contact your administrator.`
-      );
-      const recipient = encodeURIComponent(selected.email || '');
-      const mailtoUrl = `mailto:${recipient}?subject=${subject}&body=${body}`;
-
-      try {
-        window.location.href = mailtoUrl;
-      } catch {
-        window.open(mailtoUrl, '_blank');
-      }
-
-      setSelected(null);
+      const changedAt = new Date().toISOString();
+      const updatedRequest = {...selected, resetStatus:'CHANGED', passwordResetRequested:false, mustChangePassword:true, temporaryPasswordAvailable:true, passwordResetRequestedAt:selected.passwordResetRequestedAt || getRequestDate(selected)?.toISOString(), passwordResetNotes:`Password changed by administrator on ${changedAt}`};
+      setSelected(updatedRequest);
+      const credentialKey = temporaryPasswordKey(updatedRequest);
+      if (credentialKey) setSavedPasswords(previous => ({...previous, [credentialKey]:password}));
+      setRevealSavedPassword(false);
       setShowChangeForm(false);
       setPassword('');
-      addToast('Password updated. Email composer opened to send credentials.', 'success');
+      setConfirmPassword('');
+      addToast('Password saved. Share the temporary password manually. The employee must change it at next sign-in.', 'success');
       await onRefresh();
     } catch (failure) {
       setError(failure.response?.data?.message || failure.message || 'Password reset failed.');
@@ -200,20 +223,24 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
     }
   }
 
-  async function confirmCancelRequest() {
-    if (!cancellingPerson || cancelling) return;
+  const cancelRequest = async event => {
+    event?.preventDefault();
+    if (!selected || !canManage || cancelling || getRequestStatus(selected) !== 'PENDING') return;
+    const reason = cancelReason.trim();
+    if (!reason) { setCancelError('Cancellation reason is required.'); return; }
     setCancelling(true);
+    setCancelError('');
     try {
-      await userApi.cancelPasswordReset(cancellingPerson.id);
-      addToast(`Password reset request cancelled for ${cancellingPerson.fullName || cancellingPerson.username}`, 'success');
-      setCancellingPerson(null);
+      await userApi.cancelPasswordReset(selected.id, reason);
+      setSelected(previous => ({...previous, resetStatus:'CANCELLED', passwordResetRequested:false, passwordResetRequestedAt:previous.passwordResetRequestedAt || getRequestDate(previous)?.toISOString(), passwordResetNotes:`Reset request cancelled on ${new Date().toISOString()}\nReason: ${reason}`}));
+      setCancelOpen(false);
+      setCancelReason('');
+      addToast('Password reset request cancelled.', 'success');
       await onRefresh();
-    } catch (err) {
-      addToast(err.response?.data?.message || err.message || 'Failed to cancel password reset request', 'error');
-    } finally {
-      setCancelling(false);
-    }
-  }
+    } catch (failure) {
+      setCancelError(failure.response?.data?.message || failure.message || 'Unable to cancel the request.');
+    } finally { setCancelling(false); }
+  };
 
   const printSingle = (person) => {
     if (!person) return;
@@ -231,8 +258,10 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
         { field: 'Phone', value: person.phone || '—' },
         { field: 'Assigned Roles', value: formatRoleList(person.roles) },
         { field: 'Request Status', value: getRequestStatus(person) },
-        { field: 'Request Date', value: formatRequestDate(person) },
+        { field: 'Requested Date', value: formatRequestedDate(person) },
+        ...(getRequestStatus(person) !== 'PENDING' ? [{field: getRequestStatus(person) === 'CHANGED' ? 'Changed Date' : 'Cancelled Date', value:formatRequestDate(person)}] : []),
         { field: 'Request Notes', value: formatRequestNotes(person.passwordResetNotes) },
+        { field: 'Additional note', value: person.passwordResetAdditionalNote || '—' },
       ],
     });
   };
@@ -251,193 +280,6 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
 
   return (
     <section className="employee-request-page" aria-label="Password reset requests">
-      {/* KPI Stats Grid */}
-      <div
-        className="password-reset-stats-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '12px',
-          flexShrink: 0,
-        }}
-      >
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setStatusFilter('ALL')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStatusFilter('ALL'); } }}
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '8px',
-            border: statusFilter === 'ALL' ? '1px solid #0284c7' : '1px solid #e2e8f0',
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            cursor: 'pointer',
-            boxShadow: statusFilter === 'ALL' ? '0 0 0 1px #0284c7' : 'none',
-            transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
-          }}
-          title="Show all password reset requests"
-        >
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '8px',
-              backgroundColor: '#e0f2fe',
-              color: '#0284c7',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <KeyRound size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Total Requests
-            </div>
-            <div style={{ fontSize: 'var(--erp-text-section, 18px)', fontWeight: 700, color: '#0f172a', marginTop: '2px', lineHeight: 1.1 }}>
-              {stats.total}
-            </div>
-          </div>
-        </div>
-
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setStatusFilter('PENDING')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStatusFilter('PENDING'); } }}
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '8px',
-            border: statusFilter === 'PENDING' ? '1px solid #d97706' : '1px solid #e2e8f0',
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            cursor: 'pointer',
-            boxShadow: statusFilter === 'PENDING' ? '0 0 0 1px #d97706' : 'none',
-            transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
-          }}
-          title="Filter by pending requests"
-        >
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '8px',
-              backgroundColor: '#fef3c7',
-              color: '#d97706',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Clock size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Pending
-            </div>
-            <div style={{ fontSize: 'var(--erp-text-section, 18px)', fontWeight: 700, color: stats.pending > 0 ? '#d97706' : '#0f172a', marginTop: '2px', lineHeight: 1.1 }}>
-              {stats.pending}
-            </div>
-          </div>
-        </div>
-
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setStatusFilter('CANCELLED')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStatusFilter('CANCELLED'); } }}
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '8px',
-            border: statusFilter === 'CANCELLED' ? '1px solid #dc2626' : '1px solid #e2e8f0',
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            cursor: 'pointer',
-            boxShadow: statusFilter === 'CANCELLED' ? '0 0 0 1px #dc2626' : 'none',
-            transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
-          }}
-          title="Filter by cancelled requests"
-        >
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '8px',
-              backgroundColor: '#fee2e2',
-              color: '#dc2626',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <AlertCircle size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Cancelled
-            </div>
-            <div style={{ fontSize: 'var(--erp-text-section, 18px)', fontWeight: 700, color: '#0f172a', marginTop: '2px', lineHeight: 1.1 }}>
-              {stats.cancelled}
-            </div>
-          </div>
-        </div>
-
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setStatusFilter('CHANGED')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStatusFilter('CHANGED'); } }}
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '8px',
-            border: statusFilter === 'CHANGED' ? '1px solid #16a34a' : '1px solid #e2e8f0',
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            cursor: 'pointer',
-            boxShadow: statusFilter === 'CHANGED' ? '0 0 0 1px #16a34a' : 'none',
-            transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
-          }}
-          title="Filter by changed passwords"
-        >
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '8px',
-              backgroundColor: '#dcfce7',
-              color: '#16a34a',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: 'var(--erp-text-caption, 11px)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Changed
-            </div>
-            <div style={{ fontSize: 'var(--erp-text-section, 18px)', fontWeight: 700, color: '#0f172a', marginTop: '2px', lineHeight: 1.1 }}>
-              {stats.changed}
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Directory Toolbar with Search, Status Filter & Date Range Filter like GRN */}
       <EmployeeDirectoryToolbar
         value={query}
@@ -446,60 +288,11 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
         placeholder="Search password reset requests..."
         ariaLabel="Search password reset requests"
         searchSibling={
-          <FilterSelect
-            value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value)}
-            style={{ width: '140px' }}
-            title="Filter password reset requests by status"
-            ariaLabel="Filter password reset requests by status"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="PENDING">Pending</option>
-            <option value="CANCELLED">Cancelled</option>
-            <option value="CHANGED">Changed</option>
-          </FilterSelect>
-        }
-        controls={
           <>
-            <DateRangePicker
-              documentType="Password Resets"
-              placeholder="Date Range"
-              from={fromDate}
-              to={toDate}
-              onChange={(start, end) => {
-                setFromDate(start);
-                setToDate(end);
-              }}
-            />
-            {(statusFilter !== 'ALL' || query || fromDate || toDate) && (
-              <button
-                className="erp-button"
-                type="button"
-                onClick={() => {
-                  setStatusFilter('ALL');
-                  setQuery('');
-                  setFromDate('');
-                  setToDate('');
-                }}
-                style={{
-                  height: '38px',
-                  padding: '0 12px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#f1f5f9',
-                  color: '#64748b',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                  boxSizing: 'border-box',
-                }}
-                title="Reset all filters to default"
-              >
-                <X size={13} /> Reset
-              </button>
-            )}
+            <DateRangePicker documentType="Password Resets" placeholder="Date Range" from={fromDate} to={toDate} onChange={(start,end) => {setFromDate(start);setToDate(end);}} />
+            <FilterSelect value={statusFilter} onChange={event => setStatusFilter(event.target.value)} style={{width:'140px'}} title="Filter password reset requests by status" ariaLabel="Filter password reset requests by status">
+              <option value="ALL">All Statuses</option><option value="PENDING">Pending</option><option value="CANCELLED">Cancelled</option><option value="CHANGED">Changed</option>
+            </FilterSelect>
           </>
         }
         onPrint={print}
@@ -540,8 +333,10 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
                 const itemStatus = getRequestStatus(person);
                 return (
                   <tr
-                    key={person.id}
+                    key={`${person.id}-${person.resetHistoryId || 'current'}`}
                     onClick={() => {
+                      setRevealSavedPassword(false);
+                      setPasswordRevealError('');
                       setSelected(person);
                       setShowChangeForm(false);
                       setPassword('');
@@ -575,112 +370,17 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
                     </td>
                     <td className="erp-table-cell">
                       {itemStatus === 'PENDING' ? (
-                        <StatusBadge status="WARNING" label="Pending" />
+                        <StatusBadge status="PENDING" label="Pending" />
                       ) : itemStatus === 'CANCELLED' ? (
-                        <StatusBadge status="REJECTED" label="Cancelled" />
+                        <StatusBadge status="CANCELLED" label="Cancelled" />
                       ) : (
                         <StatusBadge status="ACTIVE" label="Changed" />
                       )}
                     </td>
-                    <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
-                        {canManage && itemStatus === 'PENDING' && (
-                          <>
-                            <button
-                              type="button"
-                              className="erp-button employee-change-password-action"
-                              title={`Change password for ${person.fullName || person.username}`}
-                              aria-label={`Change password for ${person.fullName || person.username}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelected(person);
-                                setShowChangeForm(true);
-                                setPassword('');
-                                setError('');
-                              }}
-                              style={{
-                                height: '28px',
-                                padding: '0 10px',
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                backgroundColor: '#0284c7',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                whiteSpace: 'nowrap',
-                                transition: 'background-color 0.15s ease',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
-                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
-                            >
-                              Change Password
-                            </button>
-                            <button
-                              type="button"
-                              className="erp-table-icon-action"
-                              data-tone="danger"
-                              title={`Cancel reset request for ${person.fullName || person.username}`}
-                              aria-label={`Cancel reset request for ${person.fullName || person.username}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setCancellingPerson(person);
-                              }}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                width: '28px',
-                                height: '28px',
-                                padding: 0,
-                                border: '1px solid #cbd5e1',
-                                borderRadius: '6px',
-                                backgroundColor: '#ffffff',
-                                color: '#dc2626',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <X size={13} />
-                            </button>
-                          </>
-                        )}
-                        {canManage && itemStatus !== 'PENDING' && (
-                          <button
-                            type="button"
-                            className="erp-button"
-                            title={`Change password for ${person.fullName || person.username}`}
-                            aria-label={`Change password for ${person.fullName || person.username}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelected(person);
-                              setShowChangeForm(true);
-                              setPassword('');
-                              setError('');
-                            }}
-                            style={{
-                              height: '28px',
-                              padding: '0 10px',
-                              fontSize: '12px',
-                              fontWeight: 500,
-                              backgroundColor: '#f8fafc',
-                              color: '#475569',
-                              border: '1px solid #cbd5e1',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              whiteSpace: 'nowrap',
-                            }}
-                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f1f5f9')}
-                            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
-                          >
-                            Change Password
-                          </button>
-                        )}
+                    <td className="erp-table-cell erp-table-actions">
+                      <div className="erp-row-actions">
+                        {canManage && itemStatus === 'PENDING' && <button type="button" className="employee-change-password-action" aria-label={`Change password for ${person.fullName || person.username}`} onClick={event => {event.stopPropagation();openPasswordChange(person);}}><KeyRound size={13} />Change Password</button>}
+                        <button type="button" className="erp-table-icon-action" title="Print password reset request" aria-label={`Print password reset request for ${person.fullName || person.username}`} onClick={event => {event.stopPropagation();printSingle(person);}}><Printer size={13}/></button>
                       </div>
                     </td>
                   </tr>
@@ -692,13 +392,13 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
       </div>
 
       {/* Password Reset Details Modal (Supplier / Employee Theme) */}
-      {selected && (
+      {selected && !showChangeForm && !cancelOpen && (
         <RecordDetailsModal
           label="Reset password"
           title={selected.fullName || selected.username || 'Employee'}
           subtitle={`Employee${selected.username ? ` · @${selected.username}` : ''} · ${staffCode(selected)}`}
-          status={selectedStatus === 'PENDING' ? 'WARNING' : selectedStatus === 'CANCELLED' ? 'REJECTED' : 'ACTIVE'}
-          badge={<StatusBadge status={selectedStatus === 'PENDING' ? 'WARNING' : selectedStatus === 'CANCELLED' ? 'REJECTED' : 'ACTIVE'} label={selectedStatus === 'PENDING' ? 'Pending' : selectedStatus === 'CANCELLED' ? 'Cancelled' : 'Changed'} />}
+          status={selectedStatus === 'PENDING' ? 'PENDING' : selectedStatus === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE'}
+          badge={<StatusBadge status={selectedStatus === 'PENDING' ? 'PENDING' : selectedStatus === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE'} label={selectedStatus === 'PENDING' ? 'Pending' : selectedStatus === 'CANCELLED' ? 'Cancelled' : 'Changed'} />}
           details={[
             ['Staff code', staffCode(selected)],
             ['Full name', selected.fullName || '—'],
@@ -720,11 +420,16 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
                 </a>
               ) : null,
             ],
+            ...(canManage && selectedStatus === 'CHANGED' ? [['Password', <div className="saved-password-field">{savedTemporaryPassword || selected.temporaryPasswordAvailable ? <span className="saved-password-detail"><span aria-label="Saved temporary password" data-revealed={revealSavedPassword}>{revealSavedPassword && savedTemporaryPassword ? savedTemporaryPassword : '••••••••••••'}</span><button type="button" className="saved-password-eye" disabled={revealingPassword} title={revealSavedPassword ? 'Hide password' : 'Show issued temporary password'} aria-label={revealSavedPassword ? 'Hide saved password' : 'Show saved password'} aria-pressed={revealSavedPassword} onClick={toggleSavedPassword}>{revealSavedPassword ? <EyeOff size={16}/> : <Eye size={16}/>}</button></span> : <span className="saved-password-unavailable">No temporary password was saved for this older request</span>}{passwordRevealError && <small role="alert" className="supplier-field-error">{passwordRevealError}</small>}</div>]] : []),
+            ['Additional note', selected.passwordResetAdditionalNote || '—'],
             ['Employment type', selected.employeeType || 'Full-time'],
-            ['Request date', formatRequestDate(selected)],
-            ['Request notes', formatRequestNotes(selected.passwordResetNotes), true],
+            ['Requested date', formatRequestedDate(selected)],
+            ...(selectedStatus !== 'PENDING' ? [[selectedStatus === 'CHANGED' ? 'Changed date' : 'Cancelled date', formatRequestDate(selected)]] : []),
+            ...(getCancellationReason(selected) ? [['Cancellation reason', getCancellationReason(selected), true]] : []),
           ]}
           onClose={() => {
+            setRevealSavedPassword(false);
+            setPasswordRevealError('');
             setSelected(null);
             setShowChangeForm(false);
             setPassword('');
@@ -733,282 +438,43 @@ export default function PasswordResetRequestsView({ requests = [], loading, refr
           onPrint={() => printSingle(selected)}
           printTitle="Print Password Reset Request"
           allowDraftPrint={true}
-          className="supplier-inspection supplier-floating-card"
-          actions={
-            canManage ? (
-              <div
-                className="purchase-inspection-detail-actions record-actions master-details-management supplier-card-actions"
-                aria-label="Password reset actions"
-                style={{ margin: '0 24px', padding: '16px 0' }}
-              >
-                <button
-                  type="button"
-                  className="btn btn-glass erp-button employee-change-password-action"
-                  onClick={() => {
-                    setShowChangeForm(prev => !prev);
-                    setError('');
-                  }}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontWeight: 600,
-                    color: '#0284c7',
-                  }}
-                >
-                  <KeyRound size={14} />
-                  {showChangeForm ? 'Hide Password Form' : 'Change Password'}
-                </button>
-
-                {selectedStatus === 'PENDING' && (
-                  <button
-                    type="button"
-                    className="btn btn-glass erp-button purchase-inspection-danger"
-                    onClick={() => {
-                      const p = selected;
-                      setSelected(null);
-                      setShowChangeForm(false);
-                      setCancellingPerson(p);
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      color: '#dc2626',
-                    }}
-                  >
-                    <X size={14} /> Cancel Request
-                  </button>
-                )}
-              </div>
-            ) : null
-          }
-        >
-          {showChangeForm && (
-            <form onSubmit={submit} noValidate style={{ margin: '0 24px 16px', padding: 0 }}>
-              <div
-                style={{
-                  padding: '16px 20px',
-                  backgroundColor: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '8px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#0f172a', fontSize: '14px' }}>
-                    <KeyRound size={16} style={{ color: '#0284c7' }} />
-                    <h3 id="reset-password-title" style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>
-                      Change Employee Password
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={generateStrongPassword}
-                    style={{
-                      height: '26px',
-                      padding: '0 8px',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      backgroundColor: '#f0f9ff',
-                      color: '#0284c7',
-                      border: '1px solid #bae6fd',
-                      borderRadius: '6px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      cursor: 'pointer',
-                    }}
-                    title="Generate strong random temporary password"
-                  >
-                    <Sparkles size={11} /> Generate
-                  </button>
-                </div>
-
-                <p style={{ margin: '0 0 12px', fontSize: '12.5px', color: '#64748b', lineHeight: 1.45 }}>
-                  Set a temporary password for <strong>{selected.email}</strong>. When you click update, your email composer will automatically open with prefilled recipient and credentials so you can verify and send.
-                </p>
-
-                {error && (
-                  <p role="alert" className="supplier-field-error" style={{ margin: '0 0 10px', color: '#dc2626', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <AlertCircle size={14} style={{ flexShrink: 0 }} />
-                    <span>{error}</span>
-                  </p>
-                )}
-
-                <div style={{ position: 'relative', marginBottom: '8px' }}>
-                  <input
-                    autoFocus
-                    id="reset-temporary-password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    disabled={saving}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      setError('');
-                    }}
-                    placeholder="Enter temporary password"
-                    className="input-glass erp-field"
-                    style={{
-                      width: '100%',
-                      height: '36px',
-                      padding: '6px 36px 6px 10px',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      boxSizing: 'border-box',
-                      backgroundColor: '#ffffff',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: '#64748b',
-                      cursor: 'pointer',
-                      padding: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                    title={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-
-                <PasswordStrength evaluation={evaluation} password={password} alwaysVisible />
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px', paddingTop: '10px', borderTop: '1px solid #e2e8f0' }}>
-                  <button
-                    type="button"
-                    className="erp-button"
-                    disabled={saving}
-                    onClick={() => {
-                      setShowChangeForm(false);
-                      setPassword('');
-                      setError('');
-                    }}
-                    style={{
-                      height: '36px',
-                      padding: '0 16px',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '6px',
-                      backgroundColor: '#ffffff',
-                      color: '#334155',
-                      fontWeight: 600,
-                      fontSize: 'var(--erp-text-small, 13px)',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      transition: 'all 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = '#f8fafc';
-                      e.currentTarget.style.borderColor = '#94a3b8';
-                      e.currentTarget.style.color = '#0f172a';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = '#ffffff';
-                      e.currentTarget.style.borderColor = '#cbd5e1';
-                      e.currentTarget.style.color = '#334155';
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="erp-button erp-button-primary"
-                    disabled={saving}
-                    style={{
-                      height: '36px',
-                      padding: '0 18px',
-                      borderRadius: '6px',
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
-                      border: 'none',
-                      fontWeight: 600,
-                      fontSize: 'var(--erp-text-small, 13px)',
-                      cursor: saving ? 'not-allowed' : 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
-                  >
-                    {saving ? 'Updating…' : 'Update Password'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-        </RecordDetailsModal>
+          className="supplier-inspection supplier-floating-card password-reset-details"
+          actions={canManage && selectedStatus === 'PENDING' ? <div className="password-details-action"><button type="button" className="employee-change-password-action" onClick={() => openPasswordChange(selected)}><KeyRound size={13} />Change Password</button>{selectedStatus === 'PENDING' && <button type="button" className="employee-cancel-reset-action" onClick={() => {setCancelReason('');setCancelError('');setCancelOpen(true);}}>Cancel Request</button>}</div> : null}
+        />
       )}
 
-      {/* Confirmation Dialog for Cancelling Request */}
-      {cancellingPerson && (
-        <div className="modal-backdrop purchasing-no-shadows" style={{ zIndex: 1050, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cancel-reset-title"
-            style={{
-              width: 'min(420px, calc(100vw - 24px))',
-              backgroundColor: '#ffffff',
-              borderRadius: '10px',
-              border: '1px solid #e2e8f0',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-              padding: '20px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '8px', backgroundColor: '#fee2e2', color: '#dc2626', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <AlertCircle size={20} />
-              </div>
-              <div>
-                <h3 id="cancel-reset-title" style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                  Cancel Password Reset Request?
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
-                  {cancellingPerson.fullName || cancellingPerson.username}
-                </p>
-              </div>
-            </div>
-            <p style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>
-              Are you sure you want to cancel this password reset request? The request will be marked as cancelled.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '8px' }}>
-              <button
-                type="button"
-                className="erp-button"
-                disabled={cancelling}
-                onClick={() => setCancellingPerson(null)}
-                style={{ height: '34px', padding: '0 14px', borderRadius: '6px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#334155', fontWeight: 600, fontSize: '12.5px', cursor: 'pointer' }}
-              >
-                Keep Request
-              </button>
-              <button
-                type="button"
-                className="erp-button"
-                disabled={cancelling}
-                onClick={confirmCancelRequest}
-                style={{ height: '34px', padding: '0 14px', borderRadius: '6px', border: 'none', backgroundColor: '#dc2626', color: '#ffffff', fontWeight: 600, fontSize: '12.5px', cursor: 'pointer' }}
-              >
-                {cancelling ? 'Cancelling…' : 'Cancel Request'}
-              </button>
-            </div>
-          </div>
+      {selected && cancelOpen && canManage && selectedStatus === 'PENDING' && (
+        <PurchasingStatusDialog
+          pending={{type:'Password reset request',number:`${selected.fullName || selected.username} · ${staffCode(selected)}`,current:'PENDING',target:'CANCELLED',description:'Cancel this password reset request. The reason will be saved and shown in the request details.'}}
+          title="Cancel Password Reset Request"
+          confirmLabel="Confirm Cancellation"
+          closeLabel="Back"
+          reasonPlaceholder="Enter the reason for cancelling this request..."
+          reason={cancelReason}
+          maxReasonLength={180}
+          serverError={cancelError}
+          onReasonChange={value => {setCancelReason(value);setCancelError('');}}
+          busy={cancelling}
+          onClose={() => setCancelOpen(false)}
+          onConfirm={cancelRequest}
+        />
+      )}
+
+      {selected && showChangeForm && canManage && selectedStatus === 'PENDING' && (
+        <div className="modal-backdrop purchasing-no-shadows password-change-backdrop">
+          <section className="password-change-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-password-title" onKeyDown={event => {if(event.key === 'Escape'){event.stopPropagation();closePasswordChange();}}}>
+            <header><span className="password-change-symbol"><KeyRound size={20} /></span><h2 id="reset-password-title">Change Password</h2><button type="button" className="password-change-close" aria-label="Close change password" disabled={saving} onClick={closePasswordChange}><X size={18} /></button></header>
+            <form onSubmit={submit} noValidate aria-busy={saving}>
+              <p className="password-change-person"><strong>{selected.fullName || selected.username}</strong><span>{selected.email || selected.username}</span></p>
+              <label htmlFor="reset-temporary-password">New password</label>
+              <div className="password-change-input"><input autoFocus id="reset-temporary-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} disabled={saving} onChange={event => {setPassword(event.target.value);setError('');}} aria-invalid={Boolean(error)} aria-describedby={error ? 'password-change-error' : undefined} /><button type="button" aria-label={showPassword ? 'Hide passwords' : 'Show passwords'} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
+              <label htmlFor="reset-confirm-password">Confirm new password</label>
+              <div className="password-change-input"><input id="reset-confirm-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmPassword} disabled={saving} onChange={event => {setConfirmPassword(event.target.value);setError('');}} aria-invalid={Boolean(error && password !== confirmPassword)} aria-describedby={error ? 'password-change-error' : undefined} /></div>
+              {error && <p className="supplier-field-error" id="password-change-error" role="alert">{error}</p>}
+              <div className="password-change-strength"><PasswordStrength evaluation={evaluation} password={password} alwaysVisible /></div>
+              <footer><button type="button" className="btn btn-glass erp-button password-change-cancel" disabled={saving} onClick={closePasswordChange}>Cancel</button><button type="submit" className="erp-button erp-button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Password'}</button></footer>
+            </form>
+          </section>
         </div>
       )}
     </section>

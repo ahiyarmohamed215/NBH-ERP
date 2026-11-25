@@ -108,7 +108,7 @@ export default function ProfilePasswordDialog({user, onClose, onSaved, required 
           </button>
         </div>
         <p className="profile-section-description">
-          Use the same strong password rules as registration. You will sign in again after saving.
+          {required ? 'You must replace your temporary password before using the system. Enter it as your current password, then choose and confirm a new password. You will sign in again after saving.' : 'Use the same strong password rules as registration. You will sign in again after saving.'}
         </p>
         <form onSubmit={submit} noValidate>
           <fieldset disabled={saving}>

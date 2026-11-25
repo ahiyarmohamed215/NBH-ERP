@@ -260,6 +260,23 @@ test('profile is an authenticated page with modern blue card, view/edit toggle, 
       assert.equal(host.querySelector('#profile-settings-form'), null);
       assert.ok(host.querySelector('#login-username'));
     });
+    await t.test('temporary-password sign-in blocks every workspace until password change', async () => {
+      authApi.changePassword = async data => {requests.push(data); return {data:null};};
+      const {default: App} = await server.ssrLoadModule('/src/App.jsx');
+      globalThis.__profileTest.auth.user = {...originalUser, mustChangePassword:true};
+      history.replaceState(null, '', '/#view=employees');
+      await act(async () => root.render(React.createElement(App)));
+      assert.ok(find('.profile-password-dialog'), 'Required password popup appears before workspaces');
+      assert.ok(find('#profile-password-dialog-title').textContent.includes('temporary password'));
+      assert.equal(host.querySelector('.sidebar'), null);
+      assert.equal(host.querySelector('[data-workspace="employees"]'), null);
+      const before = logouts;
+      await fill('profile-currentPassword','Temporary!93Z');
+      await fill('profile-newPassword','Permanent!84Y');
+      await fill('profile-confirmPassword','Permanent!84Y');
+      await submit();
+      assert.equal(logouts,before+1,'Saving requires a fresh sign-in with the new password');
+    });
   } finally {
     await act(async () => root.unmount()); await server.close(); await window.happyDOM.close();
     if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor); else delete globalThis.navigator;

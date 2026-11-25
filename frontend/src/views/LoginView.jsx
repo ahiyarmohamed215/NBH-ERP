@@ -73,10 +73,14 @@ export default function LoginView({ onSwitchToSignup }) {
       });
       setForgotSuccessMessage(
         res.data?.message ||
-        'Password reset request submitted. An administrator has been notified to reset your password and send it to your registered email.'
+        'Password reset request submitted. Please wait for an administrator to change your password and send it to you.'
       );
     } catch (err) {
       const message = err.friendlyMessage || err.message || '';
+      if (/already requested/i.test(message)) {
+        setForgotSuccessMessage('Password reset already requested. Please wait for an administrator to change your password and send it to you.');
+        return;
+      }
       setForgotErrorMessage(/no registered account found/i.test(message)
         ? 'Check your registered username or email and try again. If you have forgotten both, contact your administrator.'
         : /not active/i.test(message)

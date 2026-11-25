@@ -15,5 +15,6 @@ public class ForgotPasswordRequest {
     @NotBlank(message = "Username or registered email is required")
     private String usernameOrEmail;
 
+    @jakarta.validation.constraints.Size(max = 200)
     private String reason;
 }

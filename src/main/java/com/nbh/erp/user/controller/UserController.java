@@ -79,13 +79,26 @@ public class UserController {
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
     public ResponseEntity<ApiResponse<Void>> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request) {
         userService.resetPassword(id, request.password());
-        return ResponseEntity.ok(ApiResponse.ok("Temporary password emailed. Employee must change it at next sign-in.", null));
+        return ResponseEntity.ok(ApiResponse.ok("Temporary password updated. Share it manually; the employee must change it at next sign-in.", null));
     }
+
+    public record RevealTemporaryPasswordRequest(Long historyId) {}
+    public record RevealedTemporaryPassword(String password) {}
+
+    @PostMapping("/{id}/password-reset-password/reveal")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    public ResponseEntity<ApiResponse<RevealedTemporaryPassword>> revealTemporaryPassword(@PathVariable Long id, @RequestBody(required=false) RevealTemporaryPasswordRequest request) {
+        String password=userService.revealTemporaryPassword(id,request==null ? null : request.historyId());
+        return ResponseEntity.ok().header("Cache-Control","no-store, private").header("Pragma","no-cache")
+                .body(ApiResponse.ok(new RevealedTemporaryPassword(password)));
+    }
+
+    public record CancelPasswordResetRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 180) String reason) {}
 
     @PostMapping("/{id}/cancel-password-reset")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
-    public ResponseEntity<ApiResponse<Void>> cancelPasswordReset(@PathVariable Long id) {
-        userService.cancelPasswordReset(id);
+    public ResponseEntity<ApiResponse<Void>> cancelPasswordReset(@PathVariable Long id, @Valid @RequestBody CancelPasswordResetRequest request) {
+        userService.cancelPasswordReset(id, request.reason());
         return ResponseEntity.ok(ApiResponse.ok("Password reset request cancelled.", null));
     }
 
@@ -152,8 +165,8 @@ public class UserController {
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
     @Operation(summary = "Reject pending user registration")
-    public ResponseEntity<ApiResponse<UserDto>> rejectUser(@PathVariable Long id) {
-        UserDto rejected = userService.rejectUser(id);
+    public ResponseEntity<ApiResponse<UserDto>> rejectUser(@PathVariable Long id, @Valid @RequestBody com.nbh.erp.common.dto.StatusChangeRequest request) {
+        UserDto rejected = userService.rejectUser(id, request.reason());
         return ResponseEntity.ok(ApiResponse.ok("User registration rejected", rejected));
     }
 

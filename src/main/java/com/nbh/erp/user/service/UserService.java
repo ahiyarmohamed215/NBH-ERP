@@ -129,6 +129,7 @@ public class UserService {
     public String revealTemporaryPassword(Long id, Long historyId) {
         SecurityUtils.enforceCanEdit("USER", "Reveal employee temporary password");
         User user=userRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("User","id",id));
+        if (user.getDeletedAt()!=null) throw new ResourceNotFoundException("User","id",id);
         SecurityUtils.protectUser(user);
         String encrypted;
         if (historyId != null) {
@@ -467,7 +468,8 @@ public class UserService {
     }
 
     @Transactional
-    public UserDto rejectUser(Long id) {
+    public UserDto rejectUser(Long id, String reason) {
+        reason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
         User user = userRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
 
@@ -477,6 +479,8 @@ public class UserService {
             throw new BusinessException("Super Administrator cannot be rejected.");
         }
 
+        if (!"PENDING".equals(user.getApprovalStatus())) throw new BusinessException("Only pending registrations can be rejected");
+        user.setRejectionReason(reason);
         user.setApprovalStatus("REJECTED");
         user.setIsActive(false);
 
@@ -487,7 +491,7 @@ public class UserService {
                 "EMPLOYEES",
                 "User",
                 user.getUsername(),
-                String.format("User '%s' registration rejected", user.getUsername())
+                String.format("User '%s' registration rejected: %s", user.getUsername(), reason)
         );
 
         return UserDto.from(rejectedUser);

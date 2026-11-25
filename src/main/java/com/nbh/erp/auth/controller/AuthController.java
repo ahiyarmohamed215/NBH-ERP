@@ -132,7 +132,7 @@ public class AuthController {
     public ResponseEntity<ApiResponse<String>> forgotPassword(@jakarta.validation.Valid @RequestBody com.nbh.erp.auth.dto.ForgotPasswordRequest request) {
         String maskedEmail = authService.requestPasswordReset(request);
         return ResponseEntity.ok(ApiResponse.ok(
-                "Password reset request submitted. An administrator has been notified to reset your password and send it to your registered email (" + maskedEmail + ").",
+                "Password reset request submitted. Please wait for an administrator to change your password and send it to you.",
                 maskedEmail
         ));
     }

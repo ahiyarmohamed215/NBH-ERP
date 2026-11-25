@@ -63,8 +63,31 @@ public class User extends com.nbh.erp.common.entity.RecyclableEntity {
     @Column(name = "password_reset_notes", length = 255)
     private String passwordResetNotes;
 
+    @Column(name = "password_reset_additional_note", length = 200)
+    private String passwordResetAdditionalNote;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="reset_temporary_password_ciphertext",length=1024)
+    private String resetTemporaryPasswordCiphertext;
+
+    @Column(name = "password_reset_requested_at")
+    private java.time.LocalDateTime passwordResetRequestedAt;
+
+    public java.time.LocalDateTime getPasswordResetRequestedAt() {
+        if (passwordResetRequestedAt != null) return passwordResetRequestedAt;
+        String prefix = "Reset requested by user on ";
+        if (passwordResetNotes != null && passwordResetNotes.startsWith(prefix)) {
+            try { return java.time.LocalDateTime.parse(passwordResetNotes.substring(prefix.length()).split("\\n", 2)[0]); }
+            catch (java.time.format.DateTimeParseException ignored) { }
+        }
+        return null;
+    }
+
     @Column(name = "status_reason", length = 1000)
     private String statusReason;
+
+    @Column(name = "rejection_reason", length = 1000)
+    private String rejectionReason;
 
     @Column(name = "employee_type", length = 30)
     private String employeeType;

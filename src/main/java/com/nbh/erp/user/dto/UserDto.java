@@ -28,8 +28,13 @@ public class UserDto {
     private String approvalStatus;
     private Boolean passwordResetRequested;
     private String passwordResetNotes;
+    private String passwordResetAdditionalNote;
+    private LocalDateTime passwordResetRequestedAt;
     private String resetStatus;
+    private boolean temporaryPasswordAvailable;
+    private Long resetHistoryId;
     private String statusReason;
+    private String rejectionReason;
     private List<String> roles;
     private List<String> permissions;
     private LocalDateTime createdAt;
@@ -79,8 +84,12 @@ public class UserDto {
                 .approvalStatus(user.getApprovalStatus())
                 .passwordResetRequested(user.getPasswordResetRequested())
                 .passwordResetNotes(user.getPasswordResetNotes())
+                .passwordResetAdditionalNote(user.getPasswordResetAdditionalNote())
+                .passwordResetRequestedAt(user.getPasswordResetRequestedAt())
                 .resetStatus(resetStatus)
+                .temporaryPasswordAvailable("CHANGED".equals(resetStatus) && user.getResetTemporaryPasswordCiphertext()!=null)
                 .statusReason(user.getStatusReason())
+                .rejectionReason(user.getRejectionReason())
                 .roles(roleNames)
                 .permissions(perms)
                 .createdAt(user.getCreatedAt())

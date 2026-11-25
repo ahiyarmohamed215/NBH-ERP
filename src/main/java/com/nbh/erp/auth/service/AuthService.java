@@ -28,6 +28,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AuthService {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.nbh.erp.user.service.PasswordResetHistoryService passwordResetHistoryService;
+
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider tokenProvider;
     private final UserRepository userRepository;
@@ -460,16 +462,30 @@ public class AuthService {
         if (request == null || !org.springframework.util.StringUtils.hasText(request.getUsernameOrEmail())) {
             throw new BusinessException("Username or registered email is required.");
         }
+        String additionalNote = request.getReason() == null ? null : request.getReason().trim();
+        if (additionalNote != null && additionalNote.length() > 200) throw new BusinessException("Additional note must be 200 characters or fewer.");
+        if (additionalNote != null && additionalNote.isBlank()) additionalNote = null;
         String input = request.getUsernameOrEmail().trim();
         User user = userRepository.findByUsernameOrEmailWithRolesAndPermissions(input)
                 .orElseThrow(() -> new BusinessException("No registered account found matching '" + input + "'."));
+
+        // Serialize repeat requests with password changes/cancellations before archiving.
+        user = userRepository.findByIdForUpdate(user.getId())
+                .orElseThrow(() -> new BusinessException("Registered account not found."));
 
         if (!Boolean.TRUE.equals(user.getIsActive()) || (user.getApprovalStatus() != null && !"APPROVED".equalsIgnoreCase(user.getApprovalStatus()))) {
             throw new BusinessException("Contact the administrator because you are not active.");
         }
 
+        if (Boolean.TRUE.equals(user.getPasswordResetRequested())) {
+            throw new BusinessException("Password reset already requested. Please wait for an administrator to change your password and send it to you.");
+        }
+        passwordResetHistoryService.archiveCompletedRequest(user);
+        user.setResetTemporaryPasswordCiphertext(null);
         user.setPasswordResetRequested(true);
-        user.setPasswordResetNotes("Reset requested by user on " + java.time.LocalDateTime.now());
+        user.setPasswordResetRequestedAt(java.time.LocalDateTime.now());
+        user.setPasswordResetNotes("Reset requested by user on " + user.getPasswordResetRequestedAt());
+        user.setPasswordResetAdditionalNote(additionalNote);
         userRepository.save(user);
 
         // Mask email for privacy (e.g. j***n@domain.com)
