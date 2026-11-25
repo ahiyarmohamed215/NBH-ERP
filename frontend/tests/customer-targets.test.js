@@ -40,13 +40,49 @@ test('target-only roles can view or manage ranges without customer creation acce
       )
     ));
     const button=label=>[...host.querySelectorAll('button')].find(element=>element.textContent.trim().startsWith(label));
-    assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Range & Targets'));
-    assert.equal(button('New Customer').disabled,true);
-    await act(async()=>button('Range Tiers Setup').click());
+    const rangeTab = host.querySelector('.erp-tab[data-active="true"]');
+    assert.ok(rangeTab.textContent.includes('Range & Targets'));
+    assert.equal(rangeTab.getAttribute('aria-haspopup'), 'menu', 'Range & Targets is a main nav dropdown');
+    assert.ok(host.querySelector('.customer-range-toolbar [aria-label="Search customer ranges"]'), 'Customer Range uses shared toolbar search bar');
+    assert.ok(host.querySelector('.customer-range-toolbar [aria-label="Customer range date range"]'), 'Customer Range toolbar includes Date Range');
+    assert.ok(host.querySelector('.customer-range-toolbar [aria-label="Customer status filter"]'), 'Customer Range toolbar includes All Statuses filter');
+    assert.ok(host.querySelector('.customer-range-toolbar [aria-label="Print Customer Range Report (A4)"]'), 'Customer Range toolbar includes Print icon');
+    assert.equal(button('Customer List'), undefined, 'Target-only role has no customer list tab');
+    assert.equal(button('New Customer'), undefined, 'Target-only role has no customer creation button');
+    await act(async()=>rangeTab.click());
+    const menuItems = [...document.querySelectorAll('.customers-range-nav-menu [role="menuitem"]')];
+    assert.deepEqual(menuItems.map(el => el.textContent.trim()), ['Range Tiers', 'Customer Range'], 'Main nav dropdown shows Range Tiers first then Customer Range');
+    await act(async()=>menuItems.find(el => el.textContent.trim() === 'Range Tiers').click());
+    assert.ok(host.querySelector('.range-tiers-toolbar'), 'Selecting Range Tiers opens the Range Tiers view');
+    assert.ok(host.querySelector('.range-tiers-toolbar [aria-label="Range tier date range"]'), 'Range Tiers toolbar includes Date Range');
+    assert.ok(host.querySelector('.range-tiers-toolbar [aria-label="Range tier status filter"]'), 'Range Tiers toolbar includes All Statuses filter');
+    assert.ok(host.querySelector('.range-tiers-toolbar [aria-label="Print Range Tiers Report (A4)"]'), 'Range Tiers toolbar includes Print icon');
     assert.equal(button('New Range Tier'),undefined,'View permission does not grant range creation');
     permission='CUSTOMER_TARGET_MANAGE';await act(async()=>window.dispatchEvent(new window.Event('erp:roles_updated')));
-    assert.equal(button('New Customer').disabled,true);
+    assert.equal(button('New Customer'), undefined, 'Target management permission still does not expose New Customer');
     assert.ok(button('New Range Tier'));assert.equal(button('New Range Tier').disabled,false);
+
+    // Hovering Range & Targets opens the dropdown without needing to click first
+    assert.equal(document.querySelector('.customers-range-nav-menu'), null);
+    await act(async () => rangeTab.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })));
+    const hoveredItems = [...document.querySelectorAll('.customers-range-nav-menu [role="menuitem"]')];
+    assert.deepEqual(hoveredItems.map(el => el.textContent.trim()), ['Range Tiers', 'Customer Range'], 'Hovering Range & Targets shows Range Tiers first then Customer Range');
+    await act(async () => hoveredItems.find(el => el.textContent.trim() === 'Customer Range').click());
+    assert.ok(host.querySelector('.customer-range-toolbar'), 'Clicking hovered menu item switches to Customer Range');
+    assert.equal(document.querySelector('.customers-range-nav-menu'), null);
+    await act(async () => rangeTab.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })));
+    assert.ok(document.querySelector('.customers-range-nav-menu'), 'Hover reopens menu');
+    await act(async () => {
+      rangeTab.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true }));
+      document.querySelector('.customers-range-nav-menu').dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 180));
+    });
+    assert.ok(document.querySelector('.customers-range-nav-menu'), 'Moving pointer onto dropdown keeps menu open');
+    await act(async () => {
+      document.querySelector('.customers-range-nav-menu').dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 180));
+    });
+    assert.equal(document.querySelector('.customers-range-nav-menu'), null, 'Leaving dropdown closes menu');
   } finally {
     await act(async()=>root.unmount());
     await server.close();

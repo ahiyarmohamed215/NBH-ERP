@@ -8,36 +8,27 @@ import {
   salesmanApi,
 } from '../api/apiClient';
 import {
-  Target,
-  Award,
-  TrendingUp,
-  Users,
-  Calendar,
-  Search,
   Plus,
   Edit2,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowUpRight,
-  Download,
   RefreshCw,
-  ChevronRight,
   X,
-  User,
   Sliders,
-  Layers,
-  Sparkles,
-  FileText,
   Check,
   Eye,
-  Percent,
   Clock,
   ShieldCheck,
   UserCheck,
-  Printer,
 } from 'lucide-react';
-import CustomerTargetsTab from './CustomerTargetsTab';
 import CustomerRangeCalculationModal from '../components/CustomerRangeCalculationModal';
+import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
+import DateRangePicker, { matchesDateRange } from '../components/DateRangePicker';
+import FilterSelect from '../components/FilterSelect';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
+import { printA4Report } from '../utils/printReport';
+
+const escapeText = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[char]));
 
 export default function CustomerMonthlyRangeHub({
   customers = [],
@@ -45,9 +36,11 @@ export default function CustomerMonthlyRangeHub({
   routes = [],
   canEdit = true,
   addToast,
+  activeView,
 }) {
-  // Navigation: 'dashboard' (Screen C) | 'setup' (Screen A) | 'reports' (Screen D) | 'campaigns' (V5 Campaigns)
-  const [subTab, setSubTab] = useState('dashboard');
+  // Navigation controlled from Customers main nav dropdown ('dashboard' = Customer Range, 'setup' = Range Tiers)
+  const [internalTab] = useState('dashboard');
+  const subTab = activeView === 'setup' ? 'setup' : (activeView || internalTab);
 
   // Month selector (format YYYY-MM)
   const currentYearMonth = useMemo(() => {
@@ -60,7 +53,7 @@ export default function CustomerMonthlyRangeHub({
   const [selectedMonth, setSelectedMonth] = useState(currentYearMonth);
 
   // =========================================================================
-  // State: Screen C - Customer Range Dashboard
+  // State: Customer Range Directory
   // =========================================================================
   const [dashboardData, setDashboardData] = useState(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
@@ -68,12 +61,13 @@ export default function CustomerMonthlyRangeHub({
   const [syncingMonth,setSyncingMonth]=useState(false);
   const [dashSearch, setDashSearch] = useState('');
   const [dashRangeFilter, setDashRangeFilter] = useState('ALL');
-  const [dashStaffFilter, setDashStaffFilter] = useState('ALL');
-  const [dashNearTargetOnly, setDashNearTargetOnly] = useState(false);
+  const [dashStatusFilter, setDashStatusFilter] = useState('ALL');
+  const [dashFromDate, setDashFromDate] = useState('');
+  const [dashToDate, setDashToDate] = useState('');
   const [dashPage, setDashPage] = useState(0);
-  const [dashPageSize, setDashPageSize] = useState(25);
+  const [dashPageSize] = useState(25);
 
-  useEffect(()=>{setDashPage(0);},[selectedMonth,dashSearch,dashRangeFilter,dashStaffFilter]);
+  useEffect(()=>{setDashPage(0);},[selectedMonth,dashSearch,dashRangeFilter,dashStatusFilter,dashFromDate,dashToDate]);
 
   // Customer History Modal
   const [historyCustomer, setHistoryCustomer] = useState(null);
@@ -87,10 +81,14 @@ export default function CustomerMonthlyRangeHub({
   const [savingAssignStaff, setSavingAssignStaff] = useState(false);
 
   // =========================================================================
-  // State: Screen A - Range Setup & Audit
+  // State: Range Tiers Setup & Audit
   // =========================================================================
   const [ranges, setRanges] = useState([]);
   const [loadingRanges, setLoadingRanges] = useState(false);
+  const [tierSearch, setTierSearch] = useState('');
+  const [tierStatusFilter, setTierStatusFilter] = useState('ALL');
+  const [tierFromDate, setTierFromDate] = useState('');
+  const [tierToDate, setTierToDate] = useState('');
   const [showRangeModal, setShowRangeModal] = useState(false);
   const [editingRange, setEditingRange] = useState(null);
   const [savingRange, setSavingRange] = useState(false);
@@ -105,12 +103,6 @@ export default function CustomerMonthlyRangeHub({
   const [auditLogs, setAuditLogs] = useState([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
-
-  // =========================================================================
-  // State: Screen D - Monthly Reports & Staff Performance
-  // =========================================================================
-  const [staffPerformance, setStaffPerformance] = useState([]);
-  const [loadingReports, setLoadingReports] = useState(false);
 
   // Sales staff options
   const [staffList, setStaffList] = useState(salesmen || []);
@@ -130,7 +122,7 @@ export default function CustomerMonthlyRangeHub({
   }, [salesmen]);
 
   // =========================================================================
-  // Load Screen C: Manager Dashboard
+  // Load Customer Range Directory
   // =========================================================================
   const loadDashboard = useCallback(async () => {
     setLoadingDashboard(true);
@@ -141,7 +133,6 @@ export default function CustomerMonthlyRangeHub({
         page: dashPage,
         size: dashPageSize,
       };
-      if (dashStaffFilter !== 'ALL') params.staffId = dashStaffFilter;
       if (dashRangeFilter !== 'ALL') params.rangeId = dashRangeFilter;
       if (dashSearch.trim()) params.search = dashSearch.trim();
 
@@ -154,7 +145,7 @@ export default function CustomerMonthlyRangeHub({
     } finally {
       setLoadingDashboard(false);
     }
-  }, [selectedMonth, dashPage, dashPageSize, dashStaffFilter, dashRangeFilter, dashSearch, addToast]);
+  }, [selectedMonth, dashPage, dashPageSize, dashRangeFilter, dashSearch]);
 
   useEffect(() => {
     if (subTab === 'dashboard') {
@@ -163,7 +154,7 @@ export default function CustomerMonthlyRangeHub({
   }, [subTab, loadDashboard]);
 
   // =========================================================================
-  // Load Screen A: Range Configuration
+  // Load Range Tiers
   // =========================================================================
   const loadRanges = useCallback(async () => {
     setLoadingRanges(true);
@@ -199,38 +190,13 @@ export default function CustomerMonthlyRangeHub({
     }
   }, [subTab, loadRanges]);
 
-  // =========================================================================
-  // Load Screen D: Monthly Reports & Staff Performance
-  // =========================================================================
-  const loadReports = useCallback(async () => {
-    setLoadingReports(true);
-    try {
-      const res = await customerMonthlyRangeApi.getStaffPerformance(selectedMonth);
-      const list = res?.data?.data || res?.data || [];
-      setStaffPerformance(Array.isArray(list) ? list : []);
-    } catch (err) {
-      console.error('Error loading staff performance report:', err);
-      if (addToast) addToast('Failed to load monthly range report', 'error');
-    } finally {
-      setLoadingReports(false);
-    }
-  }, [selectedMonth, addToast]);
-
-  useEffect(() => {
-    if (subTab === 'reports') {
-      loadReports();
-      loadDashboard();
-    }
-  }, [subTab, selectedMonth, loadReports, loadDashboard]);
-
   useDataSync(() => {
     if (subTab === 'dashboard') return loadDashboard();
     if (subTab === 'setup') return loadRanges();
-    if (subTab === 'reports') return loadReports();
   }, ['erp:sales_updated','erp:targets_updated'], [], ['sales','returns','targets','customers','users']);
 
   // =========================================================================
-  // Screen A Actions: Range CRUD & Status Toggle
+  // Range Tiers Actions: Range CRUD & Status Toggle
   // =========================================================================
   const handleOpenCreateRange = () => {
     setEditingRange(null);
@@ -318,7 +284,7 @@ export default function CustomerMonthlyRangeHub({
   };
 
   // =========================================================================
-  // Screen C Actions: History View & Assign Staff
+  // Customer Range Actions: History View & Assign Staff
   // =========================================================================
   const handleViewCustomerHistory = async (customer) => {
     setHistoryCustomer(customer);
@@ -370,94 +336,130 @@ export default function CustomerMonthlyRangeHub({
     } finally {setSyncingMonth(false);}
   };
 
-  // Client-side filtering for Near Target toggle
+  const customerActiveLookup = useMemo(() => {
+    const map = new Map();
+    customers.forEach((c) => {
+      if (c?.id != null) {
+        map.set(String(c.id), (c.isActive ?? c.active) !== false && c.status !== 'INACTIVE');
+      }
+    });
+    return map;
+  }, [customers]);
+
   const displayedCustomers = useMemo(() => {
-    if (!dashboardData?.customers) return [];
-    if (!dashNearTargetOnly) return dashboardData.customers;
-    return dashboardData.customers.filter(
-      (c) => c.isCloseToTarget && !c.isHighestRange
-    );
-  }, [dashboardData, dashNearTargetOnly]);
+    const rows = dashboardData?.customers || [];
+    const q = dashSearch.trim().toLowerCase();
+    return rows.filter((c) => {
+      if (q) {
+        const matchedSearch =
+          (c.customerName && c.customerName.toLowerCase().includes(q)) ||
+          (c.customerCode && c.customerCode.toLowerCase().includes(q)) ||
+          (c.customerPhone && c.customerPhone.toLowerCase().includes(q));
+        if (!matchedSearch) return false;
+      }
+      if (dashStatusFilter !== 'ALL') {
+        const resolvedActive = c.isActive !== undefined
+          ? c.isActive !== false && c.status !== 'INACTIVE'
+          : customerActiveLookup.has(String(c.customerId))
+            ? customerActiveLookup.get(String(c.customerId))
+            : true;
+        if (dashStatusFilter === 'ACTIVE' && !resolvedActive) return false;
+        if (dashStatusFilter === 'INACTIVE' && resolvedActive) return false;
+      }
+      if (dashFromDate || dashToDate) {
+        const rowDate = c.lastPurchaseDate || c.updatedAt || c.createdAt;
+        if (rowDate && !matchesDateRange(rowDate, dashFromDate, dashToDate)) return false;
+      }
+      return true;
+    });
+  }, [dashboardData, dashSearch, dashStatusFilter, dashFromDate, dashToDate, customerActiveLookup]);
 
-  // Export Dashboard to CSV
-  const handleExportDashboardCSV = () => {
-    if (!dashboardData?.customers || dashboardData.customers.length === 0) {
-      if (addToast) addToast('No customer data available to export', 'warning');
+  const filteredRanges = useMemo(() => {
+    const q = tierSearch.trim().toLowerCase();
+    return ranges.filter((r) => {
+      if (q) {
+        const matched =
+          (r.name && r.name.toLowerCase().includes(q)) ||
+          (r.rangeCode && r.rangeCode.toLowerCase().includes(q)) ||
+          (r.description && r.description.toLowerCase().includes(q));
+        if (!matched) return false;
+      }
+      if (tierStatusFilter === 'ACTIVE' && !r.isActive) return false;
+      if (tierStatusFilter === 'INACTIVE' && r.isActive) return false;
+      if (tierFromDate || tierToDate) {
+        const rowDate = r.updatedAt || r.createdAt;
+        if (rowDate && !matchesDateRange(rowDate, tierFromDate, tierToDate)) return false;
+      }
+      return true;
+    });
+  }, [ranges, tierSearch, tierStatusFilter, tierFromDate, tierToDate]);
+
+  const handlePrintDashboard = () => {
+    if (!displayedCustomers.length) {
+      if (addToast) addToast('No customer range records available to print', 'info');
       return;
     }
-    const headers = [
-      'Customer Code',
-      'Customer Name',
-      'Phone',
-      'Assigned Staff',
-      'Qualifying Monthly Amount (Rs.)',
-      'Current Range',
-      'Next Target (Rs.)',
-      'Remaining to Next Range (Rs.)',
-      'Progress %',
-      'Status',
-    ];
-    const rows = (dashboardData.customers || []).map((c) => [
-      `"${c.customerCode || ''}"`,
-      `"${c.customerName || ''}"`,
-      `"${c.customerPhone || ''}"`,
-      `"${c.assignedStaffName || 'Unassigned'}"`,
-      Number(c.monthlyPurchases || 0).toFixed(2),
-      `"${c.currentRangeName || ''}"`,
-      Number(c.nextTargetAmount || 0).toFixed(2),
-      Number(c.remainingAmount || 0).toFixed(2),
-      `${Number(c.progressPercentage || 0).toFixed(1)}%`,
-      `"${c.isHighestRange ? 'Highest Tier' : c.isCloseToTarget ? 'Near Target' : 'In Progress'}"`,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Customer_Ranges_${selectedMonth}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (addToast) addToast('Customer range report exported to CSV', 'success');
+    printA4Report({
+      title: `Customer Range Report (${escapeText(dashboardData?.monthLabel || selectedMonth)})`,
+      metaItems: [
+        { label: 'Period', value: escapeText(dashFromDate && dashToDate ? `${dashFromDate} to ${dashToDate}` : selectedMonth) },
+        { label: 'Status Filter', value: escapeText(dashStatusFilter) },
+        { label: 'Records', value: String(displayedCustomers.length) },
+      ],
+      columns: [
+        { header: 'Customer Code', accessor: 'code' },
+        { header: 'Customer Name', accessor: 'name' },
+        { header: 'Assigned Staff', accessor: 'staff' },
+        { header: 'Qualifying Amount (LKR)', accessor: 'amount', align: 'right' },
+        { header: 'Current Range', accessor: 'range' },
+        { header: 'Target Left (LKR)', accessor: 'remaining', align: 'right' },
+      ],
+      data: displayedCustomers.map((c) => ({
+        code: escapeText(c.customerCode || '—'),
+        name: escapeText(c.customerName),
+        staff: escapeText(c.assignedStaffName || 'Unassigned'),
+        amount: Number(c.monthlyPurchases || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        range: escapeText(c.currentRangeName || '—'),
+        remaining: c.isHighestRange ? 'Highest range' : Number(c.remainingAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      })),
+    });
   };
 
-  // Export Staff Performance to CSV
-  const handleExportStaffCSV = () => {
-    if (!staffPerformance || staffPerformance.length === 0) {
-      if (addToast) addToast('No staff performance data available to export', 'warning');
+  const handlePrintRanges = () => {
+    if (!filteredRanges.length) {
+      if (addToast) addToast('No range tiers available to print', 'info');
       return;
     }
-    const headers = [
-      'Staff Name',
-      'Username',
-      'Assigned Customers',
-      'Active Purchasers',
-      'Promoted Customers (Range 1+)',
-      'Total Qualifying Sales (Rs.)',
-    ];
-    const rows = staffPerformance.map((p) => [
-      `"${p.staffName || ''}"`,
-      `"${p.staffUsername || ''}"`,
-      p.totalAssignedCustomers || 0,
-      p.activePurchasingCustomers || 0,
-      p.promotedCustomers || 0,
-      Number(p.totalQualifyingPurchases || 0).toFixed(2),
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Staff_Performance_${selectedMonth}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (addToast) addToast('Staff performance report exported to CSV', 'success');
+    printA4Report({
+      title: 'Range Tiers Directory',
+      metaItems: [
+        { label: 'Status Filter', value: escapeText(tierStatusFilter) },
+        { label: 'Total Tiers', value: String(filteredRanges.length) },
+      ],
+      columns: [
+        { header: 'Order', accessor: 'order' },
+        { header: 'Range Code', accessor: 'code' },
+        { header: 'Name', accessor: 'name' },
+        { header: 'Monthly Threshold (LKR)', accessor: 'threshold', align: 'right' },
+        { header: 'Status', accessor: 'status' },
+        { header: 'Description', accessor: 'description' },
+      ],
+      data: filteredRanges.map((r) => ({
+        order: `#${r.displayOrder}`,
+        code: escapeText(r.rangeCode),
+        name: escapeText(r.name),
+        threshold: Number(r.minSpend || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        status: r.isActive ? 'Active' : 'Inactive',
+        description: escapeText(r.description),
+      })),
+    });
   };
+
+  const isDashFiltered = Boolean(dashSearch.trim() || dashRangeFilter !== 'ALL' || dashStatusFilter !== 'ALL' || dashFromDate || dashToDate);
+  const isTierFiltered = Boolean(tierSearch.trim() || tierStatusFilter !== 'ALL' || tierFromDate || tierToDate);
 
   const sharedBadgeRanges=useCustomerBadgeRanges();
   const badgeRanges=ranges.length?ranges:dashboardData?.configuredRanges?.length?dashboardData.configuredRanges:sharedBadgeRanges;
-  const getTierBadgeStyle=(code='',name='')=>getRangeBadgeAppearance({code,name},badgeRanges);
 
   return (
     <div
@@ -471,738 +473,178 @@ export default function CustomerMonthlyRangeHub({
         boxSizing: 'border-box',
         flex: 1,
         minHeight: 0,
-        overflowY: 'auto',
-        paddingBottom: '24px',
+        overflow: 'hidden',
       }}
     >
-      {/* ─────────────────────────────────────────────────────────────
-          TOP HEADER (2 EQUAL HALVES: Left = Period Selector & Range Info, Right = KPI Metrics Card)
-         ───────────────────────────────────────────────────────────── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'stretch',
-          gap: '12px',
-          width: '100%',
-          maxWidth: '100%',
-          boxSizing: 'border-box',
-          flexShrink: 0,
-          flexWrap: 'wrap',
-        }}
-      >
-        {/* LEFT HALF (50% of window): Period selector on top, Range detail strip on bottom */}
-        <div
-          style={{
-            flex: '1 1 360px',
-            width: 'calc(50% - 6px)',
-            minWidth: '300px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-            justifyContent: 'space-between',
-            boxSizing: 'border-box',
+      {subTab === 'dashboard' && (
+        <EmployeeDirectoryToolbar
+          className="customer-list-toolbar customer-range-toolbar"
+          value={dashSearch}
+          onChange={(e) => {
+            setDashSearch(e.target.value);
+            setDashPage(0);
           }}
-        >
-          {/* Period Selector Line */}
-          <div
-            style={{
-              width: '100%',
-              height: '35px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              padding: '0 12px',
-              backgroundColor: '#ffffff',
-              borderRadius: '6px',
-              border: '1px solid #cbd5e1',
-              boxSizing: 'border-box',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Calendar size={14} color="#64748b" style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#334155' }}>
-                Calculation Period:
-              </span>
-              <input className="erp-field"
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => {
-                  setSelectedMonth(e.target.value);
+          onClear={() => {
+            setDashSearch('');
+            setDashPage(0);
+          }}
+          placeholder="Search customers by code, name, phone..."
+          ariaLabel="Search customer ranges"
+          controls={<>
+            <DateRangePicker
+              documentType="Customer range"
+              placeholder="Date Range"
+              from={dashFromDate}
+              to={dashToDate}
+              onChange={(from, to) => {
+                setDashFromDate(from);
+                setDashToDate(to);
+                setSelectedMonth(from ? from.slice(0, 7) : currentYearMonth);
+                setDashPage(0);
+              }}
+            />
+            <FilterSelect
+              searchable={false}
+              value={dashRangeFilter}
+              onChange={(e) => {
+                setDashRangeFilter(e.target.value);
+                setDashPage(0);
+              }}
+              aria-label="Range tier filter"
+              title="Filter by range tier"
+              style={{ width: 150 }}
+            >
+              <option value="ALL">All Ranges</option>
+              {(dashboardData?.configuredRanges || ranges || []).map((r) => (
+                <option key={r.id} value={String(r.id)}>
+                  {r.name}
+                </option>
+              ))}
+            </FilterSelect>
+            <FilterSelect
+              searchable={false}
+              value={dashStatusFilter}
+              onChange={(e) => {
+                setDashStatusFilter(e.target.value);
+                setDashPage(0);
+              }}
+              aria-label="Customer status filter"
+              title="Filter by status"
+              style={{ width: 140 }}
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </FilterSelect>
+            {isDashFiltered && (
+              <button
+                type="button"
+                className="erp-button customers-reset"
+                onClick={() => {
+                  setDashSearch('');
+                  setDashRangeFilter('ALL');
+                  setDashStatusFilter('ALL');
+                  setDashFromDate('');
+                  setDashToDate('');
+                  setSelectedMonth(currentYearMonth);
                   setDashPage(0);
                 }}
-                style={{
-                  height: '26px',
-                  padding: '0 6px',
-                  border: '1px solid #cbd5e1',
-                  fontWeight: 600,
-                  color: '#0f172a',
-                  outline: 'none',
-                  backgroundColor: '#f8fafc',
-                }}
-              />
-            </div>
-            <span
+                title="Reset all filters to default"
+              >
+                <X size={13} /> Reset
+              </button>
+            )}
+          </>}
+          onPrint={handlePrintDashboard}
+          onRefresh={canEdit ? handleSyncMonth : loadDashboard}
+          loading={loadingDashboard || syncingMonth}
+          printTitle="Print Customer Range Report (A4)"
+          refreshTitle={canEdit ? 'Synchronize & Recalculate Month' : 'Refresh customer ranges'}
+        />
+      )}
+
+      {subTab === 'setup' && (
+        <EmployeeDirectoryToolbar
+          className="customer-list-toolbar range-tiers-toolbar"
+          value={tierSearch}
+          onChange={(e) => setTierSearch(e.target.value)}
+          onClear={() => setTierSearch('')}
+          placeholder="Search range tiers by code, name, description..."
+          ariaLabel="Search range tiers"
+          searchSibling={
+            canEdit && (
+              <button
+                type="button"
+                className="btn btn-primary erp-button erp-button-primary"
+                onClick={handleOpenCreateRange}
+                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                <Plus size={17} /> New Range Tier
+              </button>
+            )
+          }
+          controls={<>
+            <DateRangePicker
+              documentType="Range tier"
+              placeholder="Date Range"
+              from={tierFromDate}
+              to={tierToDate}
+              onChange={(from, to) => {
+                setTierFromDate(from);
+                setTierToDate(to);
+              }}
+            />
+            <FilterSelect
+              searchable={false}
+              value={tierStatusFilter}
+              onChange={(e) => setTierStatusFilter(e.target.value)}
+              aria-label="Range tier status filter"
+              title="Filter tiers by status"
+              style={{ width: 140 }}
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </FilterSelect>
+            <button
+              className="erp-button"
+              type="button"
+              onClick={loadAuditLogs}
+              disabled={loadingAudit}
               style={{
-                fontSize: 'var(--erp-text-caption)',
-                fontWeight: 600,
-                color: '#0284c7',
-                backgroundColor: '#e0f2fe',
-                padding: '2px 8px',
-                borderRadius: '4px',
+                height: '38px',
+                padding: '0 12px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                color: '#334155',
                 whiteSpace: 'nowrap',
               }}
             >
-              {dashboardData?.monthLabel || selectedMonth}
-            </span>
-          </div>
-
-          {/* Range Info Strip (Same width as Period line = half the window) */}
-          <div
-            style={{
-              width: '100%',
-              height: '35px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              padding: '0 12px',
-              backgroundColor: '#ffffff',
-              borderRadius: '6px',
-              border: '1px solid #e2e8f0',
-              fontSize: 'var(--erp-text-body)',
-              boxSizing: 'border-box',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-              overflow: 'hidden',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-              <span
-                style={{
-                  fontFamily: 'monospace',
-                  fontSize: 'var(--erp-text-caption)',
-                  fontWeight: 700,
-                  padding: '2px 8px',
-                  backgroundColor: '#f1f5f9',
-                  color: '#1e293b',
-                  borderRadius: '4px',
-                  border: '1px solid #cbd5e1',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                RANGE & TARGETS
-              </span>
-              <span
-                style={{
-                  fontSize: 'var(--erp-text-badge)',
-                  fontWeight: 600,
-                  padding: '1px 6px',
-                  borderRadius: '9999px',
-                  backgroundColor: '#dcfce7',
-                  color: '#15803d',
-                  border: '1px solid #bbf7d0',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                Active
-              </span>
-              <span
-                style={{
-                  color: '#475569',
-                  fontSize: 'var(--erp-text-small)',
-                  whiteSpace: 'nowrap',
-                  textOverflow: 'ellipsis',
-                  overflow: 'hidden',
-                }}
-              >
-                Spend milestones & POS progression
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              <span
-                style={{
-                  fontSize: 'var(--erp-text-caption)',
-                  color: '#64748b',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                <Sparkles size={12} color="#0284c7" /> Auto-syncs POS
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT HALF (50% of window): Card with 4 equal columns matching left side height */}
-        <div
-          style={{
-            flex: '1 1 360px',
-            width: 'calc(50% - 6px)',
-            minWidth: '300px',
-            backgroundColor: '#ffffff',
-            borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-            padding: '8px 12px',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            alignItems: 'center',
-            boxSizing: 'border-box',
-          }}
-        >
-          {/* Column 1: Total Active Customers */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'center',
-              textAlign: 'center',
-              padding: '0 6px',
-              borderRight: '1px solid #e2e8f0',
-            }}
-          >
-            <span style={{ fontSize: 'var(--erp-text-badge)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '2px' }}>
-              Customers
-            </span>
-            <span style={{ fontSize: 'var(--erp-text-nav)', fontWeight: 700, color: '#0f172a', fontFamily: 'monospace' }}>
-              {dashboardData?.totalActiveCustomers ?? 0}
-            </span>
-          </div>
-
-          {/* Column 2: Active Purchasers */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'center',
-              textAlign: 'center',
-              padding: '0 6px',
-              borderRight: '1px solid #e2e8f0',
-            }}
-          >
-            <span style={{ fontSize: 'var(--erp-text-badge)', fontWeight: 600, color: '#16a34a', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '2px' }}>
-              Purchasers
-            </span>
-            <span style={{ fontSize: 'var(--erp-text-nav)', fontWeight: 700, color: '#16a34a', fontFamily: 'monospace' }}>
-              {dashboardData?.customersWithPurchases ?? 0}
-            </span>
-          </div>
-
-          {/* Column 3: Promoted Customers */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'center',
-              textAlign: 'center',
-              padding: '0 6px',
-              borderRight: '1px solid #e2e8f0',
-            }}
-          >
-            <span style={{ fontSize: 'var(--erp-text-badge)', fontWeight: 600, color: '#d97706', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '2px' }}>
-              Promoted (1+)
-            </span>
-            <span style={{ fontSize: 'var(--erp-text-nav)', fontWeight: 700, color: '#d97706', fontFamily: 'monospace' }}>
-              {dashboardData?.promotedCustomersCount ?? 0}
-            </span>
-          </div>
-
-          {/* Column 4: Monthly Qualifying Sales */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'center',
-              textAlign: 'center',
-              padding: '0 6px',
-            }}
-          >
-            <span style={{ fontSize: 'var(--erp-text-badge)', fontWeight: 600, color: '#0284c7', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '2px' }}>
-              Qualifying Sales
-            </span>
-            <span style={{ fontSize: 'var(--erp-text-nav)', fontWeight: 700, color: '#0284c7', fontFamily: 'monospace' }}>
-              LKR {Number(dashboardData?.totalMonthlyQualifyingSales || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ─────────────────────────────────────────────────────────────
-          UNIFIED SUB-NAV TABS & TABLE TOOLBAR (Single-line, matching Customer History)
-         ───────────────────────────────────────────────────────────── */}
-      <div
-        style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #e2e8f0',
-          padding: '8px 12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          width: '100%',
-          boxSizing: 'border-box',
-          flexWrap: 'nowrap',
-          flexShrink: 0,
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
-          overflowX: 'auto',
-        }}
-      >
-        {/* Sub-nav tabs */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '3px',
-            flexShrink: 0,
-            padding: '2px',
-            backgroundColor: '#f1f5f9',
-            borderRadius: '6px',
-          }}
-        >
-          {[
-            { id: 'dashboard', label: 'Customer Ranges', count: dashboardData?.totalElements ?? dashboardData?.totalActiveCustomers },
-            { id: 'setup', label: 'Range Tiers Setup', count: ranges.length },
-            { id: 'reports', label: 'Staff Performance', count: staffPerformance.length },
-            { id: 'campaigns', label: 'Promotional Targets' },
-          ].map((tab) => {
-            const isSel = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSubTab(tab.id)}
-                style={{
-                  backgroundColor: isSel ? '#ffffff' : 'transparent',
-                  border: 'none',
-                  borderRadius: '5px',
-                  padding: '4px 8px',
-                  fontSize: 'var(--erp-text-small)',
-                  fontWeight: isSel ? 600 : 500,
-                  color: isSel ? '#0284c7' : '#64748b',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  boxShadow: isSel ? '0 1px 2px rgba(0, 0, 0, 0.06)' : 'none',
-                  transition: 'all 0.15s ease',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <span>{tab.label}</span>
-                {tab.count !== undefined && tab.count !== null && (
-                  <span
-                    style={{
-                      fontSize: 'var(--erp-text-badge)',
-                      fontWeight: 600,
-                      padding: '1px 5px',
-                      borderRadius: '9999px',
-                      backgroundColor: isSel ? '#e0f2fe' : '#e2e8f0',
-                      color: isSel ? '#0284c7' : '#64748b',
-                    }}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Toolbar Controls per active sub-tab */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            flexShrink: 0,
-            marginLeft: 'auto',
-          }}
-        >
-          {subTab === 'dashboard' && (
-            <>
-              {/* Search Customer Input */}
-              <div style={{ position: 'relative', width: '200px', minWidth: '150px' }}>
-                <Search
-                  size={13}
-                  style={{
-                    position: 'absolute',
-                    left: '8px',
-                    top: '9px',
-                    color: '#94a3b8',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input className="erp-field"
-                  type="text"
-                  placeholder="Search customer..."
-                  value={dashSearch}
-                  onChange={(e) => {
-                    setDashSearch(e.target.value);
-                    setDashPage(0);
-                  }}
-                  style={{
-                    width: '100%',
-                    height: '32px',
-                    padding: '0 24px 0 26px',
-                    border: '1px solid #e2e8f0',
-                    outline: 'none',
-                    backgroundColor: '#ffffff',
-                    color: '#0f172a',
-                    boxSizing: 'border-box',
-                    transition: 'border-color 0.15s ease',
-                  }}
-                  onFocus={(e) => (e.currentTarget.style.borderColor = '#0284c7')}
-                  onBlur={(e) => (e.currentTarget.style.borderColor = '#e2e8f0')}
-                />
-                {dashSearch && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDashSearch('');
-                      setDashPage(0);
-                    }}
-                    style={{
-                      position: 'absolute',
-                      right: '6px',
-                      top: '8px',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: '#94a3b8',
-                      padding: 0,
-                    }}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
-              {/* Range Filter */}
-              <select className="erp-field"
-                value={dashRangeFilter}
-                onChange={(e) => {
-                  setDashRangeFilter(e.target.value);
-                  setDashPage(0);
-                }}
-                style={{
-                  height: '32px',
-                  padding: '0 24px 0 8px',
-                  width: '120px',
-                  border: '1px solid #e2e8f0',
-                  fontWeight: 500,
-                  color: '#334155',
-                  backgroundColor: '#ffffff',
-                  cursor: 'pointer',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                  appearance: 'none',
-                  WebkitAppearance: 'none',
-                  MozAppearance: 'none',
-                  backgroundImage: `url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E")`,
-                  backgroundRepeat: 'no-repeat',
-                  backgroundPosition: 'right 6px center',
-                }}
-                onFocus={(e) => (e.currentTarget.style.borderColor = '#0284c7')}
-                onBlur={(e) => (e.currentTarget.style.borderColor = '#e2e8f0')}
-              >
-                <option value="ALL">All Ranges</option>
-                {(dashboardData?.configuredRanges || ranges || []).map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-
-              {/* Staff Filter */}
-              <select className="erp-field"
-                value={dashStaffFilter}
-                onChange={(e) => {
-                  setDashStaffFilter(e.target.value);
-                  setDashPage(0);
-                }}
-                style={{
-                  height: '32px',
-                  padding: '0 24px 0 8px',
-                  width: '130px',
-                  border: '1px solid #e2e8f0',
-                  fontWeight: 500,
-                  color: '#334155',
-                  backgroundColor: '#ffffff',
-                  cursor: 'pointer',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                  appearance: 'none',
-                  WebkitAppearance: 'none',
-                  MozAppearance: 'none',
-                  backgroundImage: `url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2214%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E")`,
-                  backgroundRepeat: 'no-repeat',
-                  backgroundPosition: 'right 6px center',
-                }}
-                onFocus={(e) => (e.currentTarget.style.borderColor = '#0284c7')}
-                onBlur={(e) => (e.currentTarget.style.borderColor = '#e2e8f0')}
-              >
-                <option value="ALL">All Staff</option>
-                {staffList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.fullName || s.username}
-                  </option>
-                ))}
-              </select>
-
-              {/* Near Target Toggle */}
+              <ShieldCheck size={14} color="#0284c7" /> Audit Trail
+            </button>
+            {isTierFiltered && (
               <button
                 type="button"
-                onClick={() => setDashNearTargetOnly(!dashNearTargetOnly)}
-                style={{
-                  height: '32px',
-                  padding: '0 8px',
-                  borderRadius: '6px',
-                  border: dashNearTargetOnly ? '1px solid #0284c7' : '1px solid #e2e8f0',
-                  backgroundColor: dashNearTargetOnly ? '#e0f2fe' : '#ffffff',
-                  color: dashNearTargetOnly ? '#0284c7' : '#64748b',
-                  fontSize: 'var(--erp-text-small)',
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  whiteSpace: 'nowrap',
-                }}
-                title="Filter customers close to next range threshold"
-              >
-                <Sparkles size={12} color={dashNearTargetOnly ? '#0284c7' : '#94a3b8'} />
-                <span>Near Target ({dashboardData?.customersCloseToTargetCount ?? 0})</span>
-              </button>
-
-              {/* Reset Button */}
-              {(dashSearch || dashRangeFilter !== 'ALL' || dashStaffFilter !== 'ALL' || dashNearTargetOnly) && (
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => {
-                    setDashSearch('');
-                    setDashRangeFilter('ALL');
-                    setDashStaffFilter('ALL');
-                    setDashNearTargetOnly(false);
-                    setDashPage(0);
-                  }}
-                  style={{
-                    height: '32px',
-                    padding: '0 8px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '3px',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title="Reset filters"
-                >
-                  <X size={12} /> Reset
-                </button>
-              )}
-
-              {/* Export CSV (Icon Only) */}
-              <button
-                type="button"
-                onClick={handleExportDashboardCSV}
-                style={{
-                  height: '32px',
-                  width: '32px',
-                  minWidth: '32px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#334155',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-                }}
-                title="Export Range Report to CSV"
-              >
-                <Download size={13} />
-              </button>
-
-              {/* Sync / Refresh Month (Icon Only) */}
-              <button
-                type="button"
-                onClick={canEdit?handleSyncMonth:loadDashboard}
-                disabled={loadingDashboard || syncingMonth}
-                style={{
-                  height: '32px',
-                  width: '32px',
-                  minWidth: '32px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#334155',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-                }}
-                title={canEdit?"Synchronize & Recalculate Month":"Refresh customer ranges"}
-              >
-                <RefreshCw size={13} className={loadingDashboard ? 'spin' : ''} />
-              </button>
-            </>
-          )}
-
-          {subTab === 'setup' && (
-            <>
-              {/* Audit Trail Button */}
-              <button className="erp-button"
-                type="button"
-                onClick={loadAuditLogs}
-                style={{
-                  height: '32px',
-                  padding: '0 10px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#ffffff',
-                  color: '#334155',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <ShieldCheck size={13} color="#0284c7" /> Audit Trail
-              </button>
-
-              {/* Refresh Ranges (Icon Only) */}
-              <button
-                type="button"
-                onClick={loadRanges}
-                disabled={loadingRanges}
-                style={{
-                  height: '32px',
-                  width: '32px',
-                  minWidth: '32px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#334155',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Refresh Ranges"
-              >
-                <RefreshCw size={13} className={loadingRanges ? 'spin' : ''} />
-              </button>
-
-              {/* New Range Tier Button */}
-              {canEdit && (
-                <button className="erp-button erp-button-primary"
-                  type="button"
-                  onClick={handleOpenCreateRange}
-                  style={{
-                    height: '32px',
-                    padding: '0 12px',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <Plus size={14} /> New Range Tier
-                </button>
-              )}
-            </>
-          )}
-
-          {subTab === 'reports' && (
-            <>
-              {/* Export Staff CSV */}
-              <button className="erp-button"
-                type="button"
-                onClick={handleExportStaffCSV}
-                style={{
-                  height: '32px',
-                  padding: '0 10px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#ffffff',
-                  color: '#334155',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <Download size={13} /> Export CSV
-              </button>
-
-              {/* Print Report */}
-              <button className="erp-button"
-                type="button"
-                onClick={() => window.print()}
-                style={{
-                  height: '32px',
-                  padding: '0 10px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#ffffff',
-                  color: '#334155',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <Printer size={13} /> Print Report
-              </button>
-
-              {/* Refresh Reports (Icon Only) */}
-              <button
-                type="button"
+                className="erp-button customers-reset"
                 onClick={() => {
-                  loadReports();
-                  loadDashboard();
+                  setTierSearch('');
+                  setTierStatusFilter('ALL');
+                  setTierFromDate('');
+                  setTierToDate('');
                 }}
-                disabled={loadingReports}
-                style={{
-                  height: '32px',
-                  width: '32px',
-                  minWidth: '32px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#334155',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Refresh Report Data"
+                title="Reset all filters to default"
               >
-                <RefreshCw size={13} className={loadingReports ? 'spin' : ''} />
+                <X size={13} /> Reset
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            )}
+          </>}
+          onPrint={handlePrintRanges}
+          onRefresh={loadRanges}
+          loading={loadingRanges}
+          printTitle="Print Range Tiers Report (A4)"
+          refreshTitle="Refresh Ranges"
+        />
+      )}
 
       {/* ─────────────────────────────────────────────────────────────
           SUB-TAB 1: CUSTOMER RANGES TABLE (SCREEN C)
@@ -1224,7 +666,7 @@ export default function CustomerMonthlyRangeHub({
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '860px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loadingDashboard && !dashboardError && !displayedCustomers.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '860px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading">CUSTOMER</th>
@@ -1247,12 +689,15 @@ export default function CustomerMonthlyRangeHub({
                   ) : dashboardError ? (
                     <tr><td colSpan={7}><div role="alert" style={{padding:'24px',textAlign:'center'}}><p>{dashboardError}</p><button type="button" className="btn btn-glass erp-button" onClick={loadDashboard}>Retry loading customer ranges</button></div></td></tr>
                   ) : displayedCustomers.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={7} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                        <Search size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                        No customers found matching the selected filters.
-                      </td>
-                    </tr>
+                    <SalesTableEmptyState
+                      colSpan={7}
+                      title={isDashFiltered ? 'No Customer Ranges Match Your Filters' : 'No Customer Ranges Found'}
+                      description={
+                        isDashFiltered
+                          ? 'Try a different search or clear the filters to see more customer ranges.'
+                          : 'No customer range records available for the selected period.'
+                      }
+                    />
                   ) : (
                     displayedCustomers.map((c) => {
                       const purchases = Number(c.monthlyPurchases || 0);
@@ -1525,7 +970,7 @@ export default function CustomerMonthlyRangeHub({
             }}
           >
             <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
+              <table className={`erp-table${!loadingRanges && !filteredRanges.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ width: '60px', textAlign: 'center' }}>ORDER</th>
@@ -1541,20 +986,23 @@ export default function CustomerMonthlyRangeHub({
                 <tbody>
                   {loadingRanges ? (
                     <tr>
-                      <td className="erp-table-cell" colSpan={8} style={{ textAlign: 'center', color: '#94a3b8' }}>
+                      <td className="erp-table-cell" colSpan={canEdit ? 8 : 7} style={{ textAlign: 'center', color: '#94a3b8' }}>
                         <RefreshCw size={28} className="spin" style={{ margin: '0 auto 10px auto', display: 'block', color: '#0284c7' }} />
                         Loading range definitions...
                       </td>
                     </tr>
-                  ) : ranges.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={8} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                        <Sliders size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                        No range tiers defined yet. Click "New Range Tier" above to create one.
-                      </td>
-                    </tr>
+                  ) : filteredRanges.length === 0 ? (
+                    <SalesTableEmptyState
+                      colSpan={canEdit ? 8 : 7}
+                      title={isTierFiltered ? 'No Range Tiers Match Your Filters' : 'No Range Tiers Defined Yet'}
+                      description={
+                        isTierFiltered
+                          ? 'Try a different search or clear the filters to see more range tiers.'
+                          : 'Click "+ New Range Tier" above to create one.'
+                      }
+                    />
                   ) : (
-                    ranges.map((r) => {
+                    filteredRanges.map((r) => {
                       const isBaseline = r.rangeCode === 'RANGE_0' || r.displayOrder === 0;
 
                       return (
@@ -1676,192 +1124,6 @@ export default function CustomerMonthlyRangeHub({
             </div>
           </div>
         </div>
-      )}
-
-      {/* ─────────────────────────────────────────────────────────────
-          SUB-TAB 3: MONTHLY REPORTS & STAFF PERFORMANCE (SCREEN D)
-         ───────────────────────────────────────────────────────────── */}
-      {subTab === 'reports' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minHeight: 0 }}>
-          {/* Customer Range Distribution Cards Strip */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '12px 16px',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-            }}
-          >
-            <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '10px' }}>
-              Customer Range Distribution ({dashboardData?.monthLabel || selectedMonth})
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                gap: '8px',
-              }}
-            >
-              {Object.entries(dashboardData?.rangeCustomerCounts || {}).map(([rangeName, count]) => {
-                const total = dashboardData?.totalActiveCustomers || 1;
-                const percentage = ((count / total) * 100).toFixed(1);
-                const tierStyle = getTierBadgeStyle(rangeName, rangeName);
-
-                return (
-                  <div
-                    key={rangeName}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '6px',
-                      background: tierStyle.bg,
-                      border: `1px solid ${tierStyle.border}`,
-                    }}
-                  >
-                    <div style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: tierStyle.text }}>
-                      <CustomerRangeBadge name={rangeName} ranges={badgeRanges}/>
-                    </div>
-                    <div style={{ fontSize: 'var(--erp-text-section)', fontWeight: 700, color: tierStyle.text, fontFamily: 'monospace', marginTop: '2px' }}>
-                      {count}
-                    </div>
-                    <div style={{ fontSize: 'var(--erp-text-badge)', color: tierStyle.text, opacity: 0.85, marginTop: '1px' }}>
-                      {percentage}% of customers
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Staff Member Target Achievements Table */}
-          <div className="erp-table-frame"
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              overflow: 'hidden',
-              width: '100%',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
-              display: 'flex',
-              flexDirection: 'column',
-              flex: 1,
-              minHeight: 0,
-            }}
-          >
-            <div className="erp-table-scroll" style={{ width: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table className="erp-table" style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
-                  <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
-                    <th className="erp-table-heading">STAFF MEMBER</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'center' }}>ASSIGNED CUSTOMERS</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'center' }}>ACTIVE PURCHASERS</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'center' }}>PROMOTED (RANGE 1+)</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'right' }}>TOTAL QUALIFYING SALES</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'center' }}>CONVERSION RATE</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loadingReports ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={6} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                        <RefreshCw size={28} className="spin" style={{ margin: '0 auto 10px auto', display: 'block', color: '#0284c7' }} />
-                        Loading staff performance data...
-                      </td>
-                    </tr>
-                  ) : staffPerformance.length === 0 ? (
-                    <tr>
-                      <td className="erp-table-cell" colSpan={6} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                        <Users size={36} color="#cbd5e1" style={{ margin: '0 auto 10px auto', display: 'block' }} />
-                        No staff assignments found for this month. Assign customers to sales representatives in the Customer Ranges tab.
-                      </td>
-                    </tr>
-                  ) : (
-                    staffPerformance.map((p) => {
-                      const totalAssigned = p.totalAssignedCustomers || 0;
-                      const active = p.activePurchasingCustomers || 0;
-                      const promoted = p.promotedCustomers || 0;
-                      const conversion = totalAssigned > 0 ? ((promoted / totalAssigned) * 100).toFixed(1) : 0;
-                      const totalSales = Number(p.totalQualifyingPurchases || 0);
-
-                      return (
-                        <tr
-                          key={p.staffId}
-                          style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.12s ease' }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                        >
-                          <td className="erp-table-cell">
-                            <div style={{ fontWeight: 600, color: '#0f172a', fontSize: 'var(--erp-text-button)' }}>{p.staffName}</div>
-                            <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', fontFamily: 'monospace' }}>@{p.staffUsername}</div>
-                          </td>
-
-                          <td className="erp-table-cell" style={{ textAlign: 'center', fontWeight: 600, color: '#334155', fontFamily: 'monospace' }}>
-                            {totalAssigned}
-                          </td>
-
-                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                            <span style={{ fontWeight: 600, color: '#16a34a', fontFamily: 'monospace', fontSize: 'var(--erp-text-field)' }}>{active}</span>
-                            <span style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}> ({totalAssigned > 0 ? Math.round((active / totalAssigned) * 100) : 0}%)</span>
-                          </td>
-
-                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                            <span
-                              style={{
-                                padding: '2px 8px',
-                                borderRadius: '9999px',
-                                background: promoted > 0 ? '#fef3c7' : '#f1f5f9',
-                                color: promoted > 0 ? '#b45309' : '#64748b',
-                                border: promoted > 0 ? '1px solid #fde68a' : '1px solid #e2e8f0',
-                                fontWeight: 600,
-                                fontSize: 'var(--erp-text-caption)',
-                              }}
-                            >
-                              {promoted} customers
-                            </span>
-                          </td>
-
-                          <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 600, color: '#0284c7', fontFamily: 'monospace' }}>
-                            LKR {totalSales.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </td>
-
-                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                            <div style={{ fontWeight: 600, color: Number(conversion) >= 50 ? '#16a34a' : '#334155', fontFamily: 'monospace', fontSize: 'var(--erp-text-field)' }}>
-                              {conversion}%
-                            </div>
-                            <div style={{ height: '4px', width: '64px', background: '#e2e8f0', borderRadius: '9999px', margin: '3px auto 0', overflow: 'hidden' }}>
-                              <div
-                                style={{
-                                  height: '100%',
-                                  width: `${Math.min(100, Math.max(0, conversion))}%`,
-                                  background: Number(conversion) >= 50 ? '#16a34a' : '#0284c7',
-                                  borderRadius: '9999px',
-                                }}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─────────────────────────────────────────────────────────────
-          SUB-TAB 4: PROMOTIONAL TARGETS (V5 CAMPAIGNS)
-         ───────────────────────────────────────────────────────────── */}
-      {subTab === 'campaigns' && (
-        <CustomerTargetsTab
-          customers={customers}
-          salesmen={staffList}
-          routes={routes}
-          canEdit={canEdit}
-          addToast={addToast}
-        />
       )}
 
       {/* ─────────────────────────────────────────────────────────────

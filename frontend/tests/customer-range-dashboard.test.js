@@ -26,7 +26,16 @@ test('range dashboard shows load errors, retries and supports read-only refresh 
   assert.match(calculation.textContent,/Target left/);assert.match(calculation.textContent,/first completed warehouse review/);assert.match(calculation.textContent,/Actual invoice cash discounts/);assert.match(calculation.querySelector('table').textContent,/INV-02/);assert.match(calculation.querySelector('table').textContent,/95,500.00/);assert.match(calculation.querySelector('table').textContent,/HLD-02/);
   await act(async()=>host.querySelector('[aria-label="Close monthly range calculation"]').click());
   assert.equal(host.querySelector('[aria-label="Monthly range calculation"]'),null);
+  assert.ok(host.querySelector('.customer-range-toolbar .employee-directory-toolbar-search-wrapper'), 'Uses Customer List toolbar layout');
+  assert.ok(host.querySelector('[aria-label="Customer range date range"]'), 'Includes Date Range picker');
+  assert.ok(host.querySelector('[aria-label="Customer status filter"]'), 'Includes All Statuses filter');
+  assert.ok(host.querySelector('[aria-label="Print Customer Range Report (A4)"]'), 'Includes Print icon');
   const before=loads;await act(async()=>host.querySelector('[title="Refresh customer ranges"]').click());assert.ok(loads>before);assert.equal(syncs,0);
   await act(async()=>root.render(React.createElement(Hub,{canEdit:true,salesmen:[{id:1,name:'Staff'}]})));await act(async()=>host.querySelector('[title="Synchronize & Recalculate Month"]').click());assert.equal(syncs,1);
+  await act(async()=>host.querySelector('[aria-label="Customer status filter"]').click());
+  await act(async()=>document.querySelector('[role="option"][data-value="INACTIVE"]').click());
+  assert.match(host.querySelector('.sales-table-empty').textContent, /No Customer Ranges Match Your Filters/);
+  await act(async()=>host.querySelector('[title="Reset all filters to default"]').click());
+  assert.ok(host.querySelector('tbody').textContent.includes('Dashboard customer'));
  } finally {await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });
