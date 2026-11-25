@@ -22,6 +22,9 @@ public class CustomerGroupDto {
     private Long assignedStaffId;
     private String assignedStaffName;
     private Boolean isActive;
+    private String status;
+    private Boolean isDraft;
+    private String statusReason;
     private Integer customerCount;
     private List<Long> customerIds;
     private LocalDateTime createdAt;
@@ -47,6 +50,11 @@ public class CustomerGroupDto {
                 : null;
 
         List<Long> custIds = customerIds != null ? customerIds : new ArrayList<>();
+        String resolvedStatus = group.getStatus();
+        if (!org.springframework.util.StringUtils.hasText(resolvedStatus)) {
+            resolvedStatus = Boolean.TRUE.equals(group.getIsActive()) ? "ACTIVE" : "INACTIVE";
+        }
+        boolean draftFlag = "DRAFT".equalsIgnoreCase(resolvedStatus);
 
         return CustomerGroupDto.builder()
                 .id(group.getId())
@@ -56,6 +64,9 @@ public class CustomerGroupDto {
                 .assignedStaffId(staffId)
                 .assignedStaffName(staffName)
                 .isActive(group.getIsActive())
+                .status(resolvedStatus)
+                .isDraft(draftFlag)
+                .statusReason(group.getStatusReason())
                 .customerCount(custIds.size())
                 .customerIds(custIds)
                 .createdAt(group.getCreatedAt())

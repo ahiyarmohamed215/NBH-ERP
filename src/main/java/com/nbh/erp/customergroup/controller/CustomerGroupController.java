@@ -73,11 +73,18 @@ public class CustomerGroupController {
         return ResponseEntity.ok(ApiResponse.ok("Customer group status updated successfully", updated));
     }
 
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    public ResponseEntity<ApiResponse<CustomerGroupDto>> changeStatus(@PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.common.dto.RecordStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(customerGroupService.changeStatus(id, request.status(), request.reason())));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
     @Operation(summary = "Delete (deactivate) a customer group")
-    public ResponseEntity<Void> deleteGroup(@PathVariable Long id) {
-        customerGroupService.deleteGroup(id);
+    public ResponseEntity<Void> deleteGroup(@PathVariable Long id, @RequestParam(required = false) String reason) {
+        customerGroupService.deleteGroup(id, reason);
         return ResponseEntity.noContent().build();
     }
 }

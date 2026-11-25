@@ -23,6 +23,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class CustomerGroupService {
+    @org.springframework.beans.factory.annotation.Autowired private com.nbh.erp.recyclebin.RecycleBinService recycleBin;
 
     private final CustomerGroupRepository customerGroupRepository;
     private final UserRepository userRepository;
@@ -48,6 +49,7 @@ public class CustomerGroupService {
                 ? customerGroupRepository.findAll()
                 : customerGroupRepository.findByIsActiveTrue();
         return groups.stream()
+                .filter(g -> !g.isDeleted() && (includeInactive || !"DRAFT".equalsIgnoreCase(g.getStatus())))
                 .sorted(java.util.Comparator.comparing(
                         (CustomerGroup g) -> g.getUpdatedAt() != null ? g.getUpdatedAt() : g.getCreatedAt(),
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())
@@ -64,6 +66,7 @@ public class CustomerGroupService {
     @Transactional(readOnly = true)
     public List<CustomerGroupDto> getActiveGroups() {
         return customerGroupRepository.findByIsActiveTrue().stream()
+                .filter(g -> !g.isDeleted() && !"DRAFT".equalsIgnoreCase(g.getStatus()))
                 .sorted(java.util.Comparator.comparing(
                         (CustomerGroup g) -> g.getUpdatedAt() != null ? g.getUpdatedAt() : g.getCreatedAt(),
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())
@@ -80,6 +83,7 @@ public class CustomerGroupService {
     public CustomerGroupDto getGroupById(Long id) {
         CustomerGroup group = customerGroupRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("CustomerGroup", "id", id));
+        group.requireNotDeleted();
         List<Long> custIds = customerRepository.findByCustomerGroupId(group.getId()).stream()
                 .map(com.nbh.erp.customer.entity.Customer::getId)
                 .toList();
@@ -105,17 +109,21 @@ public class CustomerGroupService {
             assignedStaff = assignedPosStaff(staffId);
         }
 
+        boolean draft = request.isDraftRequested();
         String name = request.getEffectiveName();
         if (!StringUtils.hasText(name)) {
-            name = "Group " + code;
+            name = (draft ? "Draft Group " : "Group ") + code;
         }
+        boolean active = !draft && (request.getIsActive() == null || Boolean.TRUE.equals(request.getIsActive()));
+        String status = draft ? "DRAFT" : (active ? "ACTIVE" : "INACTIVE");
 
         CustomerGroup group = CustomerGroup.builder()
                 .groupCode(code)
                 .groupName(name.trim())
                 .description(request.getDescription())
                 .assignedStaff(assignedStaff)
-                .isActive(request.getIsActive() != null ? request.getIsActive() : true)
+                .status(status)
+                .isActive(active)
                 .build();
 
         var members=assignmentPolicy.lockCustomers(request.getCustomerIds()==null?List.of():request.getCustomerIds());
@@ -136,7 +144,7 @@ public class CustomerGroupService {
                 "CUSTOMER_GROUP_CREATE",
                 "CustomerGroup",
                 saved.getGroupCode(),
-                String.format("Customer group '%s' created with code '%s'", saved.getGroupName(), saved.getGroupCode())
+                String.format("Customer group '%s' created with code '%s' (%s)", saved.getGroupName(), saved.getGroupCode(), saved.getStatus())
         );
 
         List<Long> custIds = customerRepository.findByCustomerGroupId(saved.getId()).stream()
@@ -185,8 +193,21 @@ public class CustomerGroupService {
             group.setAssignedStaff(null);
         }
 
-        if (request.getIsActive() != null) {
-            group.setIsActive(request.getIsActive());
+        boolean draft = request.isDraftRequested();
+        boolean wasDraft = "DRAFT".equalsIgnoreCase(group.getStatus());
+        if (draft) {
+            group.setStatus("DRAFT");
+            group.setIsActive(false);
+        } else if (wasDraft) {
+            boolean active = request.getIsActive() == null || Boolean.TRUE.equals(request.getIsActive());
+            group.setIsActive(active);
+            group.setStatus(active ? "ACTIVE" : "INACTIVE");
+        } else if (request.getIsActive() != null) {
+            boolean active = Boolean.TRUE.equals(request.getIsActive());
+            group.setIsActive(active);
+            group.setStatus(active ? "ACTIVE" : "INACTIVE");
+        } else if (!StringUtils.hasText(group.getStatus())) {
+            group.setStatus(Boolean.TRUE.equals(group.getIsActive()) ? "ACTIVE" : "INACTIVE");
         }
 
         CustomerGroup saved = customerGroupRepository.save(group);
@@ -224,12 +245,17 @@ public class CustomerGroupService {
 
     @Transactional
     public CustomerGroupDto toggleActive(Long id) {
-        CustomerGroup group = customerGroupRepository.findById(id)
+        CustomerGroup group = customerGroupRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("CustomerGroup", "id", id));
 
         SecurityUtils.enforceCanEdit("CUSTOMER", "Customer Group: " + group.getGroupName());
+        if ("DRAFT".equalsIgnoreCase(group.getStatus())) {
+            throw new com.nbh.erp.common.exception.BusinessException("Activate this draft customer group before changing its status");
+        }
 
-        group.setIsActive(!Boolean.TRUE.equals(group.getIsActive()));
+        boolean nextActive = !Boolean.TRUE.equals(group.getIsActive());
+        group.setIsActive(nextActive);
+        group.setStatus(nextActive ? "ACTIVE" : "INACTIVE");
         CustomerGroup saved = customerGroupRepository.save(group);
 
         auditLogService.log(
@@ -246,7 +272,30 @@ public class CustomerGroupService {
     }
 
     @Transactional
-    public void deleteGroup(Long id) {
-        SecurityUtils.enforceNoDelete("CustomerGroup", id);
+    public CustomerGroupDto changeStatus(Long id, String target, String reason) {
+        reason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
+        if (!java.util.Set.of("ACTIVE", "INACTIVE").contains(target)) throw new com.nbh.erp.common.exception.BusinessException("Customer group status must be ACTIVE or INACTIVE");
+        CustomerGroup group = customerGroupRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("CustomerGroup", "id", id));
+        SecurityUtils.enforceCanEdit("CUSTOMER", "Customer group: " + group.getGroupName());
+        group.requireNotDeleted();
+        if ("DRAFT".equalsIgnoreCase(group.getStatus())) {
+            throw new com.nbh.erp.common.exception.BusinessException("Activate this draft customer group before changing its status");
+        }
+        boolean active = "ACTIVE".equals(target);
+        if (Boolean.TRUE.equals(group.getIsActive()) != active) group.setStatusReason(reason);
+        group.setIsActive(active);
+        group.setStatus(target);
+        var saved = customerGroupRepository.save(group);
+        auditLogService.log("CUSTOMER_GROUP_STATUS", "CustomerGroup", saved.getGroupCode(), target + ": " + reason);
+        return CustomerGroupDto.from(saved, customerRepository.findAllGroupMembers(id).stream().map(com.nbh.erp.customer.entity.Customer::getId).toList());
+    }
+
+    @Transactional
+    public void deleteGroup(Long id) { deleteGroup(id, null); }
+
+    @Transactional
+    public void deleteGroup(Long id, String reason) {
+        recycleBin.delete("CUSTOMER_GROUP", id, com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason));
     }
 }

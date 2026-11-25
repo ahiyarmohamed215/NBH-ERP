@@ -8,9 +8,9 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface CustomerGroupRepository extends JpaRepository<CustomerGroup, Long> {
+public interface CustomerGroupRepository extends com.nbh.erp.common.repository.RecyclableRepository<CustomerGroup> {
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @org.springframework.data.jpa.repository.Query("select g from CustomerGroup g where g.id=:id")
+    @org.springframework.data.jpa.repository.Query("select g from CustomerGroup g where g.id=:id and g.deletedAt is null")
     Optional<CustomerGroup> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
     Optional<CustomerGroup> findByGroupCode(String groupCode);
     boolean existsByGroupCode(String groupCode);

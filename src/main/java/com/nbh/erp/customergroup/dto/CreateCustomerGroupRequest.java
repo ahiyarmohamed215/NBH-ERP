@@ -27,6 +27,16 @@ public class CreateCustomerGroupRequest {
 
     private Boolean isActive;
 
+    private Boolean isDraft;
+
+    private Boolean draft;
+
+    private String status;
+
+    public boolean isDraftRequested() {
+        return Boolean.TRUE.equals(isDraft) || Boolean.TRUE.equals(draft) || "DRAFT".equalsIgnoreCase(status);
+    }
+
     // Backward compatibility aliases
     private String routeCode;
     private String routeName;
