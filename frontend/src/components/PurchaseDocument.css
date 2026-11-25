@@ -122,3 +122,124 @@
 
 .purchase-field-error{font-size:var(--erp-text-badge);font-weight:400;line-height:1.4;color:#be123c}
 .purchase-document input[aria-invalid="true"]{border-color:#e11d48}
+
+.gtn-document .purchase-entry-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+.gtn-document .purchase-entry-fields .gtn-destination-line {
+  order: -1;
+  min-width: 0;
+}
+.gtn-document .purchase-entry-fields > label {
+  min-width: 0;
+  white-space: nowrap;
+}
+.gtn-document .gtn-destination-line > label { white-space: nowrap; }
+.gtn-document .purchase-entry-fields input,
+.gtn-document .purchase-entry-fields .modern-select-field {
+  width: 100%;
+  height: 36px !important;
+  min-height: 36px !important;
+  max-height: 36px;
+  padding: 0 9px !important;
+  border-radius: 6px;
+  box-sizing: border-box;
+  font-size: var(--erp-text-field);
+  font-weight: 400;
+}
+
+.gtn-document .purchase-form-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.gtn-document .gtn-common-remarks {
+  width: 100%;
+  box-sizing: border-box;
+  border-top: 1px solid #dbeafe !important;
+  padding-top: 12px !important;
+}
+.gtn-document .gtn-common-remarks .purchase-remarks { width: 100%; }
+
+.prn-document .purchase-form-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.prn-document .prn-common-remarks {
+  width: 100%;
+  box-sizing: border-box;
+  border-top: 1px solid #dbeafe !important;
+  padding-top: 12px !important;
+}
+.prn-document .prn-common-remarks .purchase-remarks { width: 100%; }
+
+/* Keep the reason, add action and document remarks together in the intake panel. */
+.prn-document .purchase-entry {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+.prn-document .purchase-entry > .btn { margin-top: 0; }
+.prn-document .purchase-entry .prn-common-remarks textarea {
+  width: 100%;
+  height: calc(76px + 1cm);
+  min-height: calc(76px + 1cm);
+  box-sizing: border-box;
+  resize: none;
+}
+.prn-document .purchase-form-actions > div {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+@media (min-width: 761px) and (max-height: 800px) {
+  .prn-document .purchase-entry .prn-common-remarks textarea {
+    height: calc(54px + 1cm);
+    min-height: calc(54px + 1cm);
+  }
+}
+@media (max-height: 700px) {
+  .prn-document .purchase-entry .prn-common-remarks textarea {
+    height: calc(42px + 1cm);
+    min-height: calc(42px + 1cm);
+  }
+}
+@media (max-width: 760px) {
+  .prn-document .purchase-lines {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(140px, .65fr) auto;
+  }
+  .prn-document .purchase-entry { grid-column: 1; grid-row: 1; }
+  .prn-document .purchase-items { grid-column: 1; grid-row: 2; }
+  .prn-document .purchase-form-actions { grid-column: 1; grid-row: 3; }
+}
+
+.po-document .purchase-entry > .btn { margin-top: 0; }
+.po-document .po-common-remarks {
+  width: 100%;
+  box-sizing: border-box;
+  border-top: 1px solid #dbeafe !important;
+  padding-top: 12px !important;
+}
+.po-document .po-common-remarks .purchase-remarks { width: 100%; }
+.po-document .purchase-entry .po-common-remarks textarea {
+  height: 1in;
+  min-height: 1in;
+  box-sizing: border-box;
+}
+.po-document :is(input,textarea,select)[aria-invalid="true"],
+.po-document :is(input,textarea,select):user-invalid {
+  border-color: #cbd5e1 !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+.po-document :is(input,textarea,select)[aria-invalid="true"]:focus,
+.po-document :is(input,textarea,select):user-invalid:focus {
+  border-color: #0284c7 !important;
+}
+.po-document .purchase-field-error { color: #b91c1c !important; }

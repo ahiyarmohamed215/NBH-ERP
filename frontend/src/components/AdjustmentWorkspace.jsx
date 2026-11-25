@@ -1,6 +1,6 @@
 import {usePurchaseItemRemoval} from '../hooks/usePurchaseItemRemoval';
 import React, { useEffect, useRef, useState } from "react";
-import { SlidersHorizontal, Save, X, Plus, Minus, Search, Edit2, Trash2, Package } from "lucide-react";
+import { SlidersHorizontal, Save, X, Plus, Minus, Search, Edit2, Trash2, Package, ChevronDown } from "lucide-react";
 import { adjustmentApi } from "../api/apiClient";
 import FilterSelect from "./FilterSelect";
 import "./AllocationWorkspace.css";
@@ -121,7 +121,6 @@ export default function AdjustmentWorkspace({
       unitCost: selected.unitCost,
       quantity: quantity,
       reason: form.reason || reasons[0],
-      remarks: form.remarks || "",
       after: after,
     };
 
@@ -149,7 +148,6 @@ export default function AdjustmentWorkspace({
       warehouseId: nextItems.length > 0 ? nextItems[0].warehouseId : prev.warehouseId,
       selectedProduct: null,
       quantity: "",
-      remarks: "",
     }));
     setQuery("");
     setOpen(false);
@@ -175,8 +173,7 @@ export default function AdjustmentWorkspace({
         unitCost: item.unitCost,
       },
       quantity: String(item.quantity),
-      reason: item.reason || prev.reason,
-      remarks: item.remarks || "",
+      reason: item.reason || reasons[0],
     }));
     setQuery(`${item.productName} (${item.productCode})`);
   };
@@ -191,7 +188,6 @@ export default function AdjustmentWorkspace({
         productId: "",
         selectedProduct: null,
         quantity: "",
-        remarks: "",
       }));
     } else {
       if (editingIndex !== null && editingIndex > index) {
@@ -210,7 +206,6 @@ export default function AdjustmentWorkspace({
       productId: "",
       selectedProduct: null,
       quantity: "",
-      remarks: "",
     }));
     setQuery("");
   };
@@ -483,7 +478,7 @@ export default function AdjustmentWorkspace({
             </div>
           ) : null}
 
-          <div className="grn-line-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+          <div className="grn-line-fields adjustment-line-fields">
             <label style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "var(--erp-text-caption)", fontWeight: 600, color: "#475569" }}>
               Quantity to {form.type === "Reduction" ? "reduce" : "add"} *
               <input
@@ -518,20 +513,6 @@ export default function AdjustmentWorkspace({
               </FilterSelect>
             </label>
           </div>
-
-          <label style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "var(--erp-text-caption)", fontWeight: 600, color: "#475569" }}>
-            Remarks
-            <textarea
-              className="erp-field"
-              aria-label="Remarks"
-              rows={2}
-              maxLength={5000}
-              placeholder="Adjustment notes or verification remarks"
-              value={form.remarks || ""}
-              onFocus={() => setOpen(false)}
-              onChange={(event) => change("remarks", event.target.value)}
-            />
-          </label>
 
           {/* Staged calculation review card removed from visual display as requested */}
           <aside
@@ -598,14 +579,36 @@ export default function AdjustmentWorkspace({
             )}
           </div>
 
+          {/* Remarks apply to the entire adjustment. Reasons belong to product lines. */}
+          <div className="grn-header-fields adjustment-common-remarks" style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "6px", paddingTop: "12px", borderTop: "1px solid #dbeafe" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "var(--erp-text-caption)", fontWeight: 600, color: "#475569" }}>
+              Remarks
+              <textarea
+                className="erp-field"
+                aria-label="Remarks"
+                rows={2}
+                maxLength={5000}
+                placeholder="Adjustment notes or verification remarks"
+                value={form.remarks || ""}
+                onFocus={() => setOpen(false)}
+                onChange={(event) => change("remarks", event.target.value)}
+              />
+            </label>
+          </div>
+
           <button
             type="button"
             className="adjustment-change-type"
+            aria-label="Change adjustment type"
+            data-adjustment-type={form.type}
             disabled={busy}
             onClick={() => change("type", "")}
             style={{ marginTop: "4px" }}
           >
-            Change adjustment type
+            {form.type === "Reduction" ? <Minus size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+            <strong>{form.type}</strong>
+            <span>Change adjustment type</span>
+            <ChevronDown size={15} aria-hidden="true" />
           </button>
         </div>
 

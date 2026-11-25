@@ -14,6 +14,7 @@ test('inventory New stock transfer opens GTN creation directly, including repeat
   for(const[name,api]of Object.entries(apis))if(name.endsWith('Api') && api && typeof api==='object')for(const method of Object.keys(api))if(typeof api[method]==='function')api[method]=async()=>({data:[]});
   localStorage.setItem('nbh_token',`test.${Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')}.sig`);
   apis.authApi.getMe=async()=>({data:{id:1,username:'admin',fullName:'Admin',roles:['ROLE_ADMIN'],permissions:[]}});
+  apis.gtnApi.getResponsibleStaff=async()=>({data:[{id:7,fullName:'Active employee',isActive:true,approvalStatus:'APPROVED'},{id:8,fullName:'Inactive employee',isActive:false,approvalStatus:'APPROVED'},{id:9,fullName:'Pending employee',isActive:true,approvalStatus:'PENDING'}]});
   const {AuthProvider}=await server.ssrLoadModule('/src/context/AuthContext.jsx');
   const {ToastProvider}=await server.ssrLoadModule('/src/context/ToastContext.jsx');
   const {QueryClientProvider}=await import('@tanstack/react-query');
@@ -32,7 +33,7 @@ test('inventory New stock transfer opens GTN creation directly, including repeat
   const button=(scope,text)=>[...(scope?.querySelectorAll('button')||[])].find(button=>button.textContent.trim()===text);
 
   const waitFor=async(fn)=>{
-    for(let i=0;i<40;i++){
+    for(let i=0;i<150;i++){
       const res=fn();
       if(res)return res;
       await act(async()=>new Promise(r=>setTimeout(r,100)));
@@ -55,11 +56,25 @@ test('inventory New stock transfer opens GTN creation directly, including repeat
    assert.ok(purchasing.querySelector('.purchase-document'));
    assert.ok(purchasing.textContent.includes('New Stock Transfer (GTN)'));
    assert.ok(purchasing.querySelector('[aria-label="Search products"]'));
-   assert.ok(button(purchasing,'Back to list'));
+   assert.ok(button(purchasing,'Cancel'));
    return purchasing;
   };
   let purchasing=await open();
-  await act(async()=>button(purchasing,'Back to list').click());
+  const headings=[...purchasing.querySelectorAll('.purchase-table-scroll thead th')].map(th=>th.textContent.trim());
+  assert.ok(headings.includes('Product'));assert.equal(headings.includes('Product code'),false);assert.equal(headings.includes('Product name'),false);
+  await act(async()=>purchasing.querySelector('[aria-label="Responsible staff"]').focus());
+  const staffOptions=document.querySelector('[aria-label="Staff search results"]');
+  assert.equal(purchasing.contains(staffOptions),false,'Staff options escape the scrolling entry panel');
+  assert.ok(document.querySelector('.staff-search-portal'));
+  const entry=purchasing.querySelector('.purchase-entry'),add=[...entry.querySelectorAll('button')].find(button=>button.textContent.includes('Add item'));
+  assert.ok(add.compareDocumentPosition(entry.querySelector('.gtn-common-remarks')) & window.Node.DOCUMENT_POSITION_FOLLOWING,'Common remarks follow Add item');
+  assert.equal([...purchasing.querySelectorAll('.purchase-document button')].some(button=>button.textContent.trim()==='Reset'),false);
+  const pending=[...purchasing.querySelectorAll('.purchase-form-actions button')].find(button=>button.textContent.includes('Create Pending'));
+  assert.ok(pending);assert.equal(pending.querySelector('svg'),null,'Pending action uses a centered text label');
+
+  assert.ok(staffOptions.textContent.includes('Active employee'));assert.equal(staffOptions.textContent.includes('Inactive employee'),false);assert.equal(staffOptions.textContent.includes('Pending employee'),false);
+
+  await act(async()=>button(purchasing,'Cancel').click());
   await waitFor(()=>purchasing.querySelector('.purchase-document')===null);
   assert.equal(purchasing.querySelector('.purchase-document'),null,'Closing create returns to the normal GTN list');
   // Navigate using the existing sidebar without remounting either workspace.

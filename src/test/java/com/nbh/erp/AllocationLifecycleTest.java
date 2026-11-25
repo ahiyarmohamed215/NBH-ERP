@@ -44,8 +44,10 @@ class AllocationLifecycleTest {
   var q=quota("ACTIVE");q.setSoldQuantity(new BigDecimal("3"));
   assertThrows(BusinessException.class,()->service.updateQuota(42L,transition("INACTIVE","")));
   var dto=service.updateQuota(42L,transition("INACTIVE","Staff allocation paused"));assertEquals("INACTIVE",dto.getStatus());assertFalse(dto.getIsActive());assertEquals(new BigDecimal("3"),dto.getSoldQuantity());
+  assertEquals("Staff allocation paused",dto.getStatusReason());assertEquals(dto.getStatusReason(),q.getStatusReason());
   verify(stock,never()).decreaseStock(anyLong(),anyLong(),any(),anyString(),anyString(),anyString());
   assertEquals("INACTIVE",service.updateQuota(42L,UpdateProductStaffQuotaRequest.builder().allocatedQuantity(new BigDecimal("12")).build()).getStatus());
+  assertEquals("Staff allocation paused",q.getStatusReason());
   verify(audit).log(eq("ALLOCATION_STATUS"),eq("ProductStaffQuota"),eq("42"),contains("Staff allocation paused"));
  }
  @Test void staffCanHaveMultipleAllocations(){
@@ -99,5 +101,16 @@ class AllocationLifecycleTest {
   assertEquals(new BigDecimal("7"),check2.getRemainingQuantity());
 
   assertThrows(BusinessException.class,()->service.consumeStaffQuota(1L,7L,10L,new BigDecimal("8")));
+ }
+ @Test void groupedStatusUpdatePreservesBothRecordsAndTheirReasons(){
+  var first=quota("ACTIVE");
+  var second=ProductStaffQuota.builder().id(43L).product(product).user(user).allocatedQuantity(BigDecimal.TEN).allocationStatus("ACTIVE").isActive(true).build();
+  when(quotas.findByIdForUpdate(43L)).thenReturn(Optional.of(second));
+  var request=new AllocationStatusRequest();request.setIds(java.util.List.of(43L,42L));request.setStatus("INACTIVE");request.setStatusReason("Staff allocation paused");
+  var result=service.updateAllocationStatus(request);
+  assertEquals(java.util.List.of(42L,43L),result.stream().map(ProductStaffQuotaDto::getId).toList());
+  assertTrue(result.stream().allMatch(dto->"INACTIVE".equals(dto.getStatus()) && "Staff allocation paused".equals(dto.getStatusReason())));
+  assertFalse(first.getIsActive());assertFalse(second.getIsActive());
+  verify(quotas,times(2)).save(any());
  }
 }

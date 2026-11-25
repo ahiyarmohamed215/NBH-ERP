@@ -218,7 +218,7 @@ export default function AllocationWorkspace({
 
   return (
     <form
-      className="allocation-workspace purchase-document"
+      className="allocation-workspace purchase-document inventory-allocation-workspace"
       aria-label={editing ? 'Edit inventory allocation' : 'New inventory allocation'}
       onSubmit={handleSubmit}
       noValidate

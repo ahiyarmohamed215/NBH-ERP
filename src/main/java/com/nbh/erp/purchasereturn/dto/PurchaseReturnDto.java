@@ -29,6 +29,7 @@ public class PurchaseReturnDto {
     private String warehouseCode;
     private String warehouseName;
     private String status;
+    private String statusReason;
     private BigDecimal totalAmount;
     private LocalDate returnDate;
     private String reason;
@@ -50,6 +51,7 @@ public class PurchaseReturnDto {
                 .warehouseCode(prn.getItems().stream().map(item -> item.getReturnWarehouse().getId()).distinct().count() <= 1 ? prn.getWarehouse().getCode() : null)
                 .warehouseName(prn.getItems().stream().map(item -> item.getReturnWarehouse().getName()).distinct().collect(Collectors.joining(", ")))
                 .status(prn.getStatus())
+                .statusReason(prn.getStatusReason())
                 .totalAmount(prn.getTotalAmount())
                 .returnDate(prn.getReturnDate())
                 .reason(prn.getReason() != null ? prn.getReason() : prn.getItems().stream().map(PurchaseReturnItem::getReason).filter(java.util.Objects::nonNull).distinct().collect(Collectors.joining(", ")))

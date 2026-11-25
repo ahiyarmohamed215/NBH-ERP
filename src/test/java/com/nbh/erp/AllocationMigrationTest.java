@@ -30,4 +30,18 @@ class AllocationMigrationTest {
    }
   }
  }
+ @Test void statusReasonMigrationRestoresLatestAuditReason() throws Exception {
+  String url="jdbc:h2:mem:allocation-status-reason;MODE=MySQL;DB_CLOSE_DELAY=-1";
+  try(var connection=DriverManager.getConnection(url,"sa","");var sql=connection.createStatement()){
+   sql.execute("create table product_staff_quotas(id bigint primary key)");
+   sql.execute("insert into product_staff_quotas values(42),(43)");
+   sql.execute("create table audit_logs(id bigint primary key,action varchar(50),entity_name varchar(100),entity_id varchar(100),details varchar(2000))");
+   sql.execute("insert into audit_logs values(1,'ALLOCATION_STATUS','ProductStaffQuota','42','ACTIVE -> INACTIVE: Old reason'),(2,'ALLOCATION_STATUS','ProductStaffQuota','42','INACTIVE -> ACTIVE: Approved: stock arrived'),(3,'OTHER','ProductStaffQuota','42','Unrelated audit')");
+  }
+  var flyway=Flyway.configure().locations("classpath:db/migration").dataSource(url,"sa","").baselineOnMigrate(true).baselineVersion("80").target("81").load();
+  assertEquals(1,flyway.migrate().migrationsExecuted);assertEquals(0,flyway.migrate().migrationsExecuted);
+  try(var connection=DriverManager.getConnection(url,"sa","");var sql=connection.createStatement();var rows=sql.executeQuery("select status_reason from product_staff_quotas order by id")){
+   assertTrue(rows.next());assertEquals("Approved: stock arrived",rows.getString(1));assertTrue(rows.next());assertNull(rows.getString(1));
+  }
+ }
 }

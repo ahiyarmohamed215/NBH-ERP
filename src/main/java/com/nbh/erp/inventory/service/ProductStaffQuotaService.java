@@ -139,8 +139,18 @@ public class ProductStaffQuotaService {
         // Deactivating does not require stock. Activation and active quantity edits do.
         if (!"INACTIVE".equals(target) && (!previous.equals(target) || request.getAllocatedQuantity() != null || "DRAFT".equals(target))) validateAllocation(quota,target);
         quota.setAllocationStatus(target);quota.setIsActive("ACTIVE".equals(target));
+        if (!previous.equals(target)) quota.setStatusReason(request.getStatusReason().trim());
         if (!previous.equals(target)) audit.log("ALLOCATION_STATUS", "ProductStaffQuota", String.valueOf(id), previous + " → " + target + ": " + request.getStatusReason().trim());
         return allocationDto(quotaRepository.save(quota));
+    }
+
+    @Transactional
+    public List<ProductStaffQuotaDto> updateAllocationStatus(AllocationStatusRequest request) {
+        var update = UpdateProductStaffQuotaRequest.builder()
+                .status(request.getStatus()).statusReason(request.getStatusReason()).build();
+        // Lock in a consistent order and commit the entire allocation together.
+        return request.getIds().stream().distinct().sorted()
+                .map(id -> updateQuota(id, update)).toList();
     }
 
     private void validateAllocation(ProductStaffQuota quota,String target) {

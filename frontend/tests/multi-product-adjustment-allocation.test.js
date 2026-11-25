@@ -145,13 +145,18 @@ test('multi-product stock adjustment and inventory allocation in GRN style with 
     };
 
     const createdQuotas = [];
-    apis.staffQuotaApi.search = async () => ({
-      data: {
-        content: [
-          { id: 42, productId: 1, productSku: 'SKU-001', productName: 'Product Alpha', productUnit: 'PCS', userId: 7, userFullName: 'Cashier One', username: 'cashier1', userEmployeeCode: 'EMP-007', totalStockAvailable: 50, allocatedQuantity: 5, createdAt: '2026-10-16T10:00:00Z', isActive: true },
-        ],
-      },
-    });
+    let allocationRows = [
+      { id: 42, productId: 1, productSku: 'SKU-001', productName: 'Product Alpha', productUnit: 'PCS', userId: 7, userFullName: 'Cashier One', username: 'cashier1', userEmployeeCode: 'EMP-007', totalStockAvailable: 50, allocatedQuantity: 5, createdAt: '2026-10-16T10:00:00Z', status: 'ACTIVE', isActive: true },
+      { id: 41, productId: 2, productSku: 'SKU-002', productName: 'Product Beta', productUnit: 'BOX', userId: 7, userFullName: 'Cashier One', username: 'cashier1', totalStockAvailable: 30, allocatedQuantity: 3, createdAt: '2026-10-16T10:00:00Z', status: 'ACTIVE', isActive: true },
+    ];
+    apis.staffQuotaApi.search = async () => ({data:{content:allocationRows}});
+    let statusPayload;
+    apis.staffQuotaApi.updateStatus = async payload => {
+      statusPayload=payload;
+      allocationRows=allocationRows.map(row=>payload.ids.includes(row.id)?{...row,status:payload.status,statusReason:payload.statusReason,isActive:payload.status==='ACTIVE'}:row);
+      return {data:{data:allocationRows}};
+    };
+    apis.staffQuotaApi.update = async () => {throw new Error('A grouped allocation must update every product together');};
     apis.staffQuotaApi.create = async (payload) => {
       createdQuotas.push(payload);
       return { data: { id: 43, ...payload } };
@@ -238,6 +243,15 @@ test('multi-product stock adjustment and inventory allocation in GRN style with 
     assert.ok(allocPopup.querySelector('.purchase-inspection-table-search input'), 'Allocation popup must include table search bar');
     assert.ok(allocPopup.querySelector('.purchase-inspection-table-print'), 'Allocation popup must include table print button');
     assert.ok(allocPopup.querySelector('.purchase-inspection-detail-actions'), 'Allocation details actions must be in details card');
+    await click(allocPopup.querySelector('[aria-label="Deactivate Allocation"]'));
+    const reason=document.querySelector('[aria-label="Status change reason"]');
+    await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(reason,'Staff allocation paused');reason.dispatchEvent(new window.Event('input',{bubbles:true}));});
+    await click(document.querySelector('.supplier-status-confirm'));
+    assert.deepEqual(statusPayload,{ids:[42,41],status:'INACTIVE',statusReason:'Staff allocation paused'});
+    assert.equal(host.querySelectorAll('.allocation-list-table tbody tr').length,1,'Changing status keeps both products in the same allocation row');
+    assert.ok(allocationRows.every(row=>row.status==='INACTIVE'));
+    assert.ok(allocPopup.textContent.includes('Staff allocation paused'));
+    assert.equal(allocPopup.querySelectorAll('.purchase-inspection-table tbody tr').length,2,'Both product details remain visible');
     const closeAllocPopupBtn = [...allocPopup.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Close' || b.getAttribute('aria-label')?.includes('Close') || b.title === 'Close');
     assert.ok(closeAllocPopupBtn);
     await click(closeAllocPopupBtn);
@@ -317,7 +331,7 @@ test('multi-product stock adjustment and inventory allocation in GRN style with 
     const adjThs = [...host.querySelectorAll('.adjustment-table th')];
     assert.ok(adjThs.length > 0);
     const adjHeaders = adjThs.map((th) => th.textContent.trim());
-    assert.deepEqual(adjHeaders, ['Adjustment code', 'Type', 'Total products', 'Date', 'Status', 'Adjusted through', 'Reason', 'Actions']);
+    assert.deepEqual(adjHeaders, ['Adjustment code', 'Type', 'Total products', 'Date', 'Status', 'Adjusted through', 'Remarks', 'Actions']);
 
     // Check row display
     const firstAdjRow = host.querySelector('.adjustment-table tbody tr');

@@ -203,7 +203,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
           sourceGrnId: first.sourceGrnId,
           quantity: Number(first.differenceQuantity || 0),
           reason: first.reason || adj.reason,
-          remarks: first.reason && adj.reason?.startsWith(first.reason + ': ') ? adj.reason.slice(first.reason.length + 2) : (adj.reason || ''),
+          remarks: adj.reason === first.reason ? '' : first.reason && adj.reason?.startsWith(first.reason + ': ') ? adj.reason.slice(first.reason.length + 2) : (adj.reason || ''),
           status: adj.status || 'DRAFT',
           cancelReason: adj.cancelReason,
           cancellationReason: adj.cancelReason,
@@ -523,9 +523,15 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
     setSavingQuota(true);
     try{
       const {quota,target}=quotaStatusChange;
-      const response=await staffQuotaApi.update(quota.id,{status:target,statusReason:quotaStatusReason.trim()});
-      const updated=response.data?.data || response.data;
-      if(viewingQuota?.id===quota.id)setViewingQuota(updated?.id?updated:{...quota,status:target,isActive:target==='ACTIVE'});
+      const items=quota.items?.length ? quota.items : [quota];
+      const payload={status:target,statusReason:quotaStatusReason.trim()};
+      const response=items.length>1
+        ? await staffQuotaApi.updateStatus({...payload,ids:items.map(item=>item.id)})
+        : await staffQuotaApi.update(quota.id,payload);
+      const data=response.data?.data || response.data;
+      const records=Array.isArray(data)?data:data?.id?[data]:[];
+      const updatedItems=items.map(item=>({...item,...payload,isActive:target==='ACTIVE',...records.find(record=>record.id===item.id)}));
+      if(viewingQuota?.id===quota.id)setViewingQuota({...quota,...updatedItems.find(item=>item.id===quota.id),items:updatedItems});
       invalidateInventoryQueries();
       setQuotaStatusChange(null);await loadQuotas();addToast('Allocation status updated.','success');
     }catch(error){addToast(error.response?.data?.message || error.message || 'Unable to change allocation status.','error');}
@@ -944,7 +950,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
         warehouseId: whId,
         adjustmentType: createForm.type === 'Reduction' ? 'REDUCTION' : 'ADDITION',
         adjustmentDate: editingRecord?.status === 'DRAFT' ? editingRecord.date : formatBusinessDate(),
-        reason: (createForm.reason || itemsPayload[0]?.reason || '') + (createForm.remarks ? `: ${createForm.remarks}` : ''),
+        reason: (itemsPayload[0]?.reason || createForm.reason || '') + (createForm.remarks ? `: ${createForm.remarks}` : ''),
         items: itemsPayload,
       };
 
@@ -1535,10 +1541,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
               {/* Refresh Records - Icon only */}
               <button
                 type="button"
-                onClick={async () => {
-                  await loadAdjustments(true);
-                  addToast('Stock adjustments refreshed', 'info');
-                }}
+                onClick={() => loadAdjustments(true)}
                 disabled={adjustmentsLoading}
                 style={{
                   height: '38px',
@@ -1576,7 +1579,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
             </div>
           </div>
 
-          <AdjustmentTable rows={filteredAdjustments} loading={adjustmentsLoading} canEdit={canEditInventory} onView={setViewingRecord} onEdit={handleOpenEditRecord} onCancel={(rec) => requestAdjustmentTransition(rec, 'CANCELLED')} totalCount={adjustmentRecords.length}/>
+          <AdjustmentTable rows={filteredAdjustments} loading={adjustmentsLoading} canEdit={canEditInventory} onView={setViewingRecord} onEdit={handleOpenEditRecord} totalCount={adjustmentRecords.length}/>
         </div>
       )}
       {/* ------------------------------------------------------------- */}

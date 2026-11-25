@@ -68,6 +68,9 @@ public class ProductStaffQuota extends com.nbh.erp.common.entity.RecyclableEntit
     @Column(length = 255)
     private String notes;
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     @Transient
     public BigDecimal getRemainingQuantity() {
         BigDecimal alloc = allocatedQuantity != null ? allocatedQuantity : BigDecimal.ZERO;

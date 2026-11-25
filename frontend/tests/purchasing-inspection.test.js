@@ -23,14 +23,14 @@ test('Purchasing popups share compact details, table controls and status workflo
     apis.inventoryApi.getWarehouseStock=async()=>({data:[{productId:1,quantity:0,reservedQuantity:0}]});
     const item = { id: 1, productId: 1, productSku: 'TEST-1', sku: 'TEST-1', productName: 'Test product', quantityTransferred: 2, quantityReturned: 2, quantity: 2, unitCost: 5, sellingPrice: 125, totalCost: 10 };
     const docs = {
-      GTN: { id: 1, dispatchDate:'2026-10-10', gtnNumber: 'GTN-1', sourceWarehouseId:1,destinationWarehouseId:2, sourceWarehouseName: 'North', destinationWarehouseName: 'South', status: 'TRANSFERRED', responsibleStaffId: 5, responsibleStaffName:'Transfer staff', items: [item] },
+      GTN: { id: 1, dispatchDate:'2026-10-10', gtnNumber: 'GTN-1', sourceWarehouseId:1,destinationWarehouseId:2, sourceWarehouseName: 'North', destinationWarehouseName: 'South', status: 'PENDING', responsibleStaffId: 5, responsibleStaffName:'Transfer staff', items: [item] },
       PRN: { id: 2, prnNumber: 'PRN-2', supplierId:7,warehouseId:1,sourceGrnId:10,supplierName: 'Supplier', warehouseName: 'North', returnDate: '2026-10-10', createdAt:'2026-10-11T09:00:00', remarks:'Supplier requested return', status: 'PROCESSED', totalAmount: 10, items: [{...item,sourceGrnId:10,originalGrnNumber:'GRN-10',supplierId:7,supplierName:'Supplier',warehouseId:1,warehouseName:'North',reason:'Damaged'}] },
       PO: { id: 3, poNumber: 'PO-3', supplierName: 'Supplier', warehouseName: 'North', orderDate: '2026-09-01', createdAt:'2026-10-10T09:00:00', status: 'DRAFT', totalAmount: 10, items: [item] },
     };
     for (const [name, api] of [['GTN', apis.gtnApi], ['PRN', apis.prnApi], ['PO', apis.purchaseOrderApi]]) {
       api.search = async () => ({ data: { content: [docs[name],{...docs[name],id:40,poNumber:'PO-OLDER',gtnNumber:'GTN-OLDER',prnNumber:'PRN-OLDER',orderDate:'2026-10-10',dispatchDate:'2026-10-09',returnDate:'2026-10-09',createdAt:'2026-10-09T09:00:00'}] } });
       api.getById = async () => ({ data: docs[name] });
-      api.cancel = async (id,reason) => { if(name!=='GTN') assert.equal(reason,'Warehouse correction');docs[name]={...docs[name],status:'CANCELLED'};return {data:docs[name]}; };
+      api.cancel = async (id,reason) => { if(name!=='GTN') assert.equal(reason,'Warehouse correction');docs[name]={...docs[name],status:'CANCELLED',statusReason:reason};return {data:docs[name]}; };
       const process=async(id,reason)=>{if(name!=='GTN') assert.equal(reason,'Warehouse correction');docs[name]={...docs[name],status:name==='GTN'?'TRANSFERRED':name==='PRN'?'PROCESSED':'APPROVED'};return {data:docs[name]};};
       if(name==='GTN') { api.transfer=process;api.dispatch=async()=>{docs[name]={...docs[name],status:'PENDING',responsibleStaffId:5};return {data:docs[name]};};api.getResponsibleStaff=async()=>({data:[{id:5,fullName:'Transfer staff'}]}); }
       else if(name==='PRN') api.process=process;
@@ -79,7 +79,8 @@ test('Purchasing popups share compact details, table controls and status workflo
 
         assert.equal([...host.querySelectorAll('tbody tr')].filter(row=>row.textContent.includes(type+'-')).length,1);
       }
-      if(type==='PRN') assert.deepEqual([...host.querySelectorAll('thead th')].map(cell=>cell.textContent.trim()),['PRN NUMBER','SUPPLIER','WAREHOUSE','TOTAL PRODUCTS','DATE','STATUS','REMARKS','ACTIONS']);
+      if(type==='GTN') {const labels=[...host.querySelectorAll('thead th')].map(cell=>cell.textContent.trim());assert.ok(labels.includes('RESPONSIBLE STAFF'));assert.equal(labels.includes('WAREHOUSE'),false);}
+      if(type==='PRN') assert.deepEqual([...host.querySelectorAll('thead th')].map(cell=>cell.textContent.trim()),['PRN NUMBER','SUPPLIER','TOTAL VALUE','TOTAL PRODUCTS','DATE','STATUS','REMARKS','ACTIONS']);
       printed = '';
       await act(async () => printList.click());
       assert.ok(printed.includes(type + '-'), `${type}: list printing includes the visible record`);assert.ok(!printed.includes(type+'-OLDER'),'Date-filtered printing excludes older documents');
@@ -88,7 +89,7 @@ test('Purchasing popups share compact details, table controls and status workflo
       assert.equal(host.querySelector('[title="Execute Transfer"], [title="Process Return to Supplier"]'), null);
       const row = [...host.querySelectorAll('tbody tr')].find((row) => row.textContent.includes(type + '-'));
       assert.ok(row, `${type} record is visible`);
-      if(type==='PRN') {assert.ok(host.querySelector('thead').textContent.includes('TOTAL PRODUCTS'));assert.ok(!host.querySelector('thead').textContent.includes('TOTAL VALUE'));assert.equal(row.children[3].textContent.trim(),'1');}
+      if(type==='PRN') {assert.ok(host.querySelector('thead').textContent.includes('TOTAL PRODUCTS'));assert.ok(host.querySelector('thead').textContent.includes('TOTAL VALUE'));assert.equal(row.children[2].textContent.trim(),'LKR 250.00');assert.equal(row.children[3].textContent.trim(),'1');}
       if(type==='PRN') {
         assert.equal(row.children[4].textContent.trim(),'2026-10-10');
         assert.equal(row.children[6].textContent.trim(),'Supplier requested return','Remarks show the saved notes instead of the record date');
@@ -129,7 +130,8 @@ test('Purchasing popups share compact details, table controls and status workflo
       if(type==='PO') assert.equal(popup.querySelector('.purchase-inspection-detail-actions button').textContent.trim(),'Edit PO');
       if(type==='PRN') assert.ok(popup.querySelector('.purchase-inspection-details').textContent.includes('Total valueLKR 250.00'));
       assert.ok(popup.querySelector('.grn-inspection-symbol'));
-      assert.ok([...popup.querySelectorAll('th')].some(cell => cell.textContent === 'Product name'));
+      assert.ok([...popup.querySelectorAll('th')].some(cell => cell.textContent === (type==='PRN' ? 'Product' : 'Product name')));
+      if(type==='PRN') {const labels=[...popup.querySelectorAll('.purchase-inspection-details dt')].map(dt=>dt.textContent);assert.equal(labels.includes('Supplier name'),false);assert.equal(labels.includes('Dispatch warehouse'),false);const productCell=popup.querySelector('tbody tr td');assert.ok(productCell.textContent.includes('TEST-1'));assert.ok(productCell.textContent.includes('Test product'));}
       assert.equal(popup.querySelectorAll(`[title="Print ${type}"]`).length, 1);
       assert.ok(!popup.textContent.includes('PDF'));
       assert.equal(popup.querySelector('footer'), null);
@@ -157,14 +159,13 @@ test('Purchasing popups share compact details, table controls and status workflo
           if(status==='TRANSFERRED') { assert.equal(submit.disabled,true);await act(async()=>dialog.querySelector('input[type="checkbox"]').click()); }
           assert.equal(submit.disabled,false);await act(async()=>submit.click());
           assert.equal(host.querySelector('[aria-label="Change GTN status"]'),null);
-          assert.ok(host.querySelector('.purchase-inspection-header').textContent.includes(status));
+          assert.ok(host.querySelector(`.purchase-inspection-header [data-status="${status}"]`));
           assert.ok(host.querySelector('.purchase-inspection-details').textContent.includes('Warehouse correction'));
         };
-        assert.ok(actionByText('Mark Pending'));
-        await transition('Mark Pending','PENDING');
         assert.equal(actionByText('Mark Pending'),undefined);
         await transition('Mark Transferred','TRANSFERRED');
-        assert.ok(actionByText('Mark Pending'));
+        assert.equal(actionByText('Mark Pending'),undefined);
+        assert.equal(actionByText('Edit GTN'),undefined);
         await transition('Cancel GTN','CANCELLED');
         assert.equal(actionByText('Edit GTN'),undefined);
         assert.equal(actionByText('Mark Transferred'),undefined);assert.equal(actionByText('Change to Pending'),undefined);
@@ -199,7 +200,8 @@ test('Purchasing popups share compact details, table controls and status workflo
           assert.equal(host.querySelector('[role="dialog"]'),null);continue;
         }
         await changeStatus(`Cancel ${type}`);
-        assert.ok(host.querySelector('.purchase-inspection-header').textContent.includes('CANCELLED'));
+        assert.ok(host.querySelector('.purchase-inspection-header [data-status="CANCELLED"]'));
+        if(type==='PRN') {const details=host.querySelector('.purchase-inspection-details');assert.ok(details.textContent.includes('Status change reason'));assert.ok(details.textContent.includes('Warehouse correction'));}
         assert.equal(actionByText(`Cancel ${type}`),undefined);
         if(type==='PRN') assert.equal(actionByText('Edit PRN'),undefined,'Cancelled PRNs are locked in the popup');
         assert.equal(actionByText(`Reprocess ${type}`),undefined);
@@ -213,30 +215,25 @@ test('Purchasing popups share compact details, table controls and status workflo
       await act(async()=>host.querySelector('[aria-label="Refresh records"]').click());
       await act(async()=>[...host.querySelectorAll('tbody tr')].find(row=>row.textContent.includes(type+'-')).click());
       if(type==='GTN') {
-        await act(async()=>actionByText('Edit GTN').click());
-        assert.equal(host.querySelector('.purchase-inspection'),null);
-        assert.ok(host.querySelector('.gtn-intake [aria-label="Responsible staff"]'),'Staff assignment can be changed through Edit');
-        assert.ok(host.querySelector('.purchase-entry-fields input'),'Transferred quantities can be edited');
-        await act(async()=>host.querySelector('[aria-label="Edit item 1"]').click());
-        assert.equal((host.querySelector('.gtn-available-quantity strong') || host.querySelector('.prn-return-card-metrics b')).textContent,'2','Transferred edit includes the original quantity when source stock is zero');
-        assert.equal(host.querySelector('.purchase-entry > button').disabled,false);
-        await act(async()=>host.querySelector('.purchase-entry > button').click());
-        assert.equal(host.querySelector('.purchase-items tbody tr .purchase-number').textContent,'2');
-        const back=[...host.querySelectorAll('.purchase-form-actions button')].find(button=>button.textContent==='Back to list');
-        await act(async()=>back.click());
+        assert.equal(actionByText('Edit GTN'),undefined,'Transferred GTNs offer no edit action');
+        assert.equal(actionByText('Mark Pending'),undefined,'Transferred GTNs cannot return to pending');
+        assert.ok(actionByText('Cancel GTN'));
+        const details=host.querySelector('.purchase-inspection-details');
+        assert.equal(details.textContent.includes('Source warehouses'),false);assert.equal(details.textContent.includes('Destination warehouses'),false);
+        await act(async()=>host.querySelector('[aria-label="Close GTN details"]').click());
         continue;
       }
       if(type==='PRN') {
         await act(async()=>actionByText('Edit PRN').click());
         assert.equal(host.querySelector('.purchase-inspection'),null);
-        assert.ok(host.textContent.includes('Save Changes'));assert.ok(!host.textContent.includes('Save Draft'),'Processed edits stay processed');
+        assert.ok(host.textContent.includes('Process Return'));assert.ok(!host.textContent.includes('Save Draft'),'Processed edits stay processed');
         await act(async()=>host.querySelector('[aria-label="Edit item 1"]').click());
         const card=host.querySelector('.prn-return-card');assert.equal(card.querySelector('strong').textContent,'2','Existing return quantities are editable when live stock is zero');
         assert.ok(card.textContent.includes('Supplier'));assert.ok(card.textContent.includes('North'));assert.ok(card.textContent.includes('GRN-10'));
         assert.equal(host.querySelector('.purchase-entry > button').disabled,false);
         await act(async()=>host.querySelector('.purchase-entry > button').click());
         assert.equal(host.querySelector('.purchase-items tbody tr .purchase-number').textContent,'2');
-        const back=[...host.querySelectorAll('.purchase-form-actions button')].find(button=>button.textContent==='Back to list');await act(async()=>back.click());
+        const back=[...host.querySelectorAll('.purchase-form-actions button')].find(button=>button.textContent.trim()==='Cancel');await act(async()=>back.click());
         continue;
       }
       await act(async () => host.querySelector(`[aria-label="Close ${type} details"]`).click());

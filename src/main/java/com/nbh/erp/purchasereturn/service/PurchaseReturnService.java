@@ -136,7 +136,10 @@ public class PurchaseReturnService {
         applyRequest(prn, request);
         purchaseReturnRepository.saveAndFlush(prn);
         var result = processed || autoProcess ? processPurchaseReturnInternal(prn) : PurchaseReturnDto.from(prn);
-        if (!previousStatus.equals(result.getStatus())) audit.log("PRN_STATUS", "PURCHASING", "PurchaseReturn", prn.getPrnNumber(), previousStatus + " -> " + result.getStatus() + ": " + statusReason);
+        if (!previousStatus.equals(result.getStatus())) {
+            prn.setStatusReason(statusReason);result.setStatusReason(statusReason);
+            audit.log("PRN_STATUS", "PURCHASING", "PurchaseReturn", prn.getPrnNumber(), previousStatus + " -> " + result.getStatus() + ": " + statusReason);
+        }
         return result;
     }
 
@@ -202,8 +205,10 @@ public class PurchaseReturnService {
     @Transactional
     public PurchaseReturnDto processPurchaseReturn(Long id, String reason) {
         reason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
-        String previous = purchaseReturnRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Purchase Return", "id", id)).getStatus();
-        var result = processPurchaseReturn(id);
+        var document = purchaseReturnRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Purchase Return", "id", id));
+        String previous = document.getStatus();
+        var result = processPurchaseReturnInternal(document);
+        document.setStatusReason(reason);result.setStatusReason(reason);
         audit.log("PRN_STATUS", "PURCHASING", "PurchaseReturn", result.getPrnNumber(), previous + " -> " + result.getStatus() + ": " + reason);
         return result;
     }
@@ -213,7 +218,10 @@ public class PurchaseReturnService {
         var document = purchaseReturnRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Purchase Return", "id", id));
         String previous = document.getStatus();
         var result = cancelPurchaseReturn(id);
-        if (!previous.equals(result.getStatus())) audit.log("PRN_STATUS", "PURCHASING", "PurchaseReturn", result.getPrnNumber(), previous + " -> " + result.getStatus() + ": " + reason);
+        if (!previous.equals(result.getStatus())) {
+            document.setStatusReason(reason);result.setStatusReason(reason);
+            audit.log("PRN_STATUS", "PURCHASING", "PurchaseReturn", result.getPrnNumber(), previous + " -> " + result.getStatus() + ": " + reason);
+        }
         return result;
     }
     private PurchaseReturnDto processPurchaseReturnInternal(PurchaseReturn prn) {

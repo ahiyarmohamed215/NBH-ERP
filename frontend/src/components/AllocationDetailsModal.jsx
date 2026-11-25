@@ -125,6 +125,7 @@ export default function AllocationDetailsModal({ allocation: q, status, canManag
         { label: 'Staff code', value: staffCd, icon: ShieldCheck },
         { label: 'Allocation date', value: q.createdAt?.slice(0, 10) || '—', icon: Calendar },
         { label: 'Remarks', value: q.notes || q.remarks, wide: true, icon: MessageSquare },
+        { label: 'Status change reason', value: q.statusReason || '—', wide: true, icon: ShieldCheck },
       ]}
       columns={[
         { label: 'Product code', value: (item) => item.productSku || item.sku || '—' },

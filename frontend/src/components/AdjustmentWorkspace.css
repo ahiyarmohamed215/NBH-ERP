@@ -159,14 +159,25 @@
   font-weight: 600;
 }
 .adjustment-change-type {
-  background: transparent;
-  border: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #bae6fd;
+  border-radius: 6px;
+  background: #f0f9ff;
   text-align: left;
-  padding: 0;
-  color: #2563eb;
-  font-size: 0.8rem;
+  color: #075985;
+  font-family: inherit;
+  font-size: var(--erp-text-small);
   cursor: pointer;
 }
+.adjustment-change-type > span { margin-left: auto; }
+.adjustment-change-type > svg { flex-shrink: 0; }
+.adjustment-change-type:hover:not(:disabled) { background: #e0f2fe; border-color: #7dd3fc; }
+.adjustment-change-type:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+.adjustment-change-type:disabled { opacity: .6; cursor: not-allowed; }
 .adjustment-error {
   color: #b91c1c;
   font-size: 0.8rem;
@@ -209,5 +220,51 @@
   border: 1px solid #dbeafe;
   border-radius: 10px;
   padding: 12px;
+  box-sizing: border-box;
+}
+
+.adjustment-workspace .adjustment-line-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.adjustment-workspace .adjustment-line-fields > label {
+  min-width: 0;
+}
+.adjustment-workspace .adjustment-line-fields input.erp-field,
+.adjustment-workspace .adjustment-line-fields .modern-select-field {
+  width: 100%;
+  height: 38px !important;
+  min-height: 38px !important;
+  max-height: 38px;
+  padding: 0 12px !important;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font-size: var(--erp-text-field);
+  font-weight: 400;
+}
+.adjustment-workspace textarea[aria-label="Remarks"] {
+  height: 0.7in !important;
+  min-height: 0.7in !important;
+  box-sizing: border-box;
+}
+@media (max-width: 480px) {
+  .adjustment-workspace .adjustment-line-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.adjustment-workspace .adjustment-common-remarks {
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+  box-sizing: border-box;
+}
+.adjustment-workspace .adjustment-common-remarks > label,
+.adjustment-workspace .adjustment-common-remarks textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
 }

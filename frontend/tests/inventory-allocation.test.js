@@ -65,7 +65,7 @@ test('inventory allocations create and edit inline with direct save and stock va
   await act(async()=>confirmBtn().click());
   assert.equal(updated.status,'INACTIVE');assert.equal(updated.statusReason,'Assigned in error');assert.ok(host.querySelector('tbody tr').textContent.includes('INACTIVE'));
   assert.ok(host.querySelector('[title="Edit Allocation"]'),'Inactive allocations can still be edited');
-  view=host.querySelector('[aria-label="Inventory allocation details"]');await act(async()=>(view.querySelector('.purchase-inspection-close') || [...view.querySelectorAll('button')].find(button=>button.textContent.trim()==='Close')).click());
+  view=host.querySelector('[aria-label="Inventory allocation details"]');assert.ok(view.textContent.includes('Status change reason'));assert.ok(view.textContent.includes('Assigned in error'));await act(async()=>(view.querySelector('.purchase-inspection-close') || [...view.querySelectorAll('button')].find(button=>button.textContent.trim()==='Close')).click());
   rows=[];
   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.includes('New Allocation')).click());
   workspace=host.querySelector('.allocation-workspace');

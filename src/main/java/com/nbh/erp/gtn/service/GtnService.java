@@ -63,6 +63,7 @@ public class GtnService {
     @Transactional(readOnly = true)
     public java.util.List<ResponsibleStaff> getResponsibleStaff() {
         return staff.findAll(org.springframework.data.domain.Sort.by("fullName")).stream()
+                .filter(this::canAssignStaff)
                 .map(user -> new ResponsibleStaff(user.getId(), user.getFullName(), user.getUsername(), user.getEmployeeCode(), user.getPhone(),
                         user.getRoles().stream().map(role -> role.getName()).sorted().toList())).toList();
     }
@@ -101,9 +102,14 @@ public class GtnService {
         return GtnDto.from(gtnRepository.save(gtn));
     }
 
+    private boolean canAssignStaff(com.nbh.erp.user.entity.User user) {
+        return Boolean.TRUE.equals(user.getIsActive()) && !user.isDeleted() && "APPROVED".equals(user.getApprovalStatus());
+    }
+
     private void assignStaff(Gtn gtn, Long staffId) {
         if (staffId == null) { gtn.setResponsibleStaff(null); return; }
         var user = staff.findById(staffId).orElseThrow(() -> new BusinessException("Unknown responsible staff member"));
+        if (!canAssignStaff(user)) throw new BusinessException("Assign an active, approved employee to this GTN");
         gtn.setResponsibleStaff(user);
     }
 
@@ -188,6 +194,7 @@ public class GtnService {
         var gtn = gtnRepository.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("GTN", "id", id));
         String previous = "RECEIVED".equals(gtn.getStatus()) ? "TRANSFERRED" : gtn.getStatus();
         if (previous.equals(target)) return GtnDto.from(gtn);
+        if ("TRANSFERRED".equals(previous) && !"CANCELLED".equals(target)) throw new BusinessException("A transferred GTN can only be cancelled");
         if (!java.util.Set.of("DRAFT", "PENDING", "TRANSFERRED", "CANCELLED").contains(previous)) throw new BusinessException("Invalid GTN transition");
         if ("TRANSFERRED".equals(target)) {
             if ("DRAFT".equals(previous)) throw new BusinessException("Send this draft GTN to pending before confirming transfer");

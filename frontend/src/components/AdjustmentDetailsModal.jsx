@@ -1,12 +1,11 @@
 import React from 'react';
 import { Edit2, RotateCcw, CheckCircle, Calendar, MessageSquare } from 'lucide-react';
 import PurchaseInspectionModal from './PurchaseInspectionModal';
-import { adjustmentStatus, adjustmentQuantity, printStockAdjustment } from '../utils/stockAdjustmentPresentation';
+import { adjustmentStatus, printStockAdjustment } from '../utils/stockAdjustmentPresentation';
 import './PurchaseInspectionModal.css';
 
 export default function AdjustmentDetailsModal({ record, onClose, onEdit, onCancel, onAdjust, busy, canManage }) {
   const status = adjustmentStatus(record);
-  const signedQuantity = adjustmentQuantity(record);
   const items = record.items && record.items.length > 0 ? record.items : [record];
 
   const actions = [];
@@ -39,10 +38,9 @@ export default function AdjustmentDetailsModal({ record, onClose, onEdit, onCanc
       showHeaderClose
       closeLabel="Close"
       details={[
-        { label: 'Quantity adjusted', value: signedQuantity },
         { label: 'Adjustment type', value: record.type || (Number(record.quantity || 0) >= 0 ? 'Addition' : 'Reduction') },
         { label: 'Date', value: record.date || '—', icon: Calendar },
-        { label: 'Source document', value: record.sourceHeldBillNumber ? `Onhold Bill ${record.sourceHeldBillNumber}` : record.sourceGrnNumber || '—' },
+        { label: 'Adjusted through', value: record.sourceHeldBillNumber ? `Onhold Bill ${record.sourceHeldBillNumber}` : 'Manual adjustment' },
         ...(status === 'CANCELLED' ? [{
           label: 'Cancellation reason',
           value: record.cancelReason || record.cancellationReason || (record.reason?.startsWith('Cancellation: ') ? record.reason.slice(14) : null) || '—',

@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
-test('AdjustmentTable displays Edit and Cancel buttons for active adjustments and hides them when cancelled', async () => {
+test('AdjustmentTable shows edit and print actions without a cancel icon and retains cancellation in details', async () => {
   const server = await createServer({
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',
@@ -51,9 +51,9 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
       })
     );
 
-    // Active adjustment must have Edit and Cancel buttons in action column
+    // Active adjustment exposes edit and print in the action column.
     assert.match(htmlActive, /title="Edit Adjustment"/);
-    assert.match(htmlActive, /title="Cancel Adjustment"/);
+    assert.doesNotMatch(htmlActive, /title="Cancel Adjustment"/);
     assert.match(htmlActive, /title="Print Adjustment"/);
 
     const htmlCancelled = renderToStaticMarkup(
@@ -83,6 +83,9 @@ test('AdjustmentTable displays Edit and Cancel buttons for active adjustments an
       })
     );
 
+    assert.doesNotMatch(htmlModalActive, /Quantity adjusted|Source document/);
+    assert.match(htmlModalActive, /Linked GRN/);
+    assert.match(htmlModalActive, /Qty adjusted/);
     assert.match(htmlModalActive, /Edit Adjustment/);
     assert.match(htmlModalActive, /Cancel adjustment/);
 

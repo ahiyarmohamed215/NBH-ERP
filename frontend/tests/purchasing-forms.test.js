@@ -38,7 +38,12 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
     for (const name of ['GrnView','GtnView','PrnView','PurchaseOrdersView']) {
       const originalProducts = apis.productApi.getProducts, originalInventory = apis.inventoryApi.getBalances, originalSources=apis.prnApi.getReturnSources;
       if(name==='PurchaseOrdersView') {
-        apis.productApi.getProducts=async params=>{assert.equal(params.activeOnly,false);const response=await originalProducts();return {data:{content:[...response.data.content,...Array.from({length:55},(_,index)=>({id:index+4,sku:`CAT-${index+4}`,name:`Catalogue product ${index+4}`,costPrice:3,defaultWarehouseId:1}))]}};};
+        apis.productApi.getProducts=async params=>{
+          assert.equal(params.activeOnly,true,'PO requests only active catalogue products');
+          const response=await originalProducts();
+          const rows=params.page===0 ? [...response.data.content,{id:900,sku:'INACTIVE',name:'Inactive product',isActive:false},{id:901,sku:'DRAFT',name:'Draft product',status:'DRAFT'}] : Array.from({length:55},(_,index)=>({id:index+4,sku:`CAT-${index+4}`,name:`Catalogue product ${index+4}`,costPrice:3,defaultWarehouseId:1}));
+          return {data:{content:rows,totalPages:2}};
+        };
       }
       if (name === 'PrnView') {
         const extraProducts = Array.from({length:55},(_,index)=>({id:index+4,sku:`STOCK-${index+4}`,name:`Stocked product ${index+4}`,costPrice:5}));
@@ -65,7 +70,7 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
         assert.ok(form.querySelector('.purchase-entry .purchase-fields'), `${name}: common fields belong to the intake panel`);
         assert.ok(form.querySelector('.purchase-entry textarea'), `${name}: remarks belong to the intake panel`);
         assert.ok(form.querySelector('.purchase-lines > .purchase-form-actions'), `${name}: buttons have a fixed grid area`);
-        assert.ok([...form.querySelectorAll('th')].some(cell => cell.textContent === 'Product name'));
+        assert.ok([...form.querySelectorAll('th')].some(cell => cell.textContent === (['GtnView','PrnView'].includes(name) ? 'Product' : 'Product name')));
         assert.equal(form.querySelectorAll('.purchase-entry > label select').length,0,`${name}: no separate product selector`);
         const productSearch=form.querySelector('[role="combobox"]');
         await act(async()=>{productSearch.focus();});
@@ -95,7 +100,7 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
           productSearch.dispatchEvent(new window.Event('input',{bubbles:true}));
         });
         const allResults=form.querySelector('[role="listbox"]').textContent;
-        if(name==='PurchaseOrdersView') {assert.equal(form.querySelectorAll('[role="option"]').length,58,'PO search shows every catalogue product beyond inventory rows and 50 results');assert.ok(allResults.includes('Catalogue product 58'));}
+        if(name==='PurchaseOrdersView') {assert.equal(form.querySelectorAll('[role="option"]').length,58,'PO search shows every catalogue product beyond inventory rows and 50 results');assert.ok(allResults.includes('Catalogue product 58'));assert.equal(allResults.includes('Inactive product'),false);assert.equal(allResults.includes('Draft product'),false);}
         assert.equal(allResults.includes('Zero stock product'),name === 'PurchaseOrdersView');
         assert.equal(allResults.includes('Fully reserved product'),name === 'PurchaseOrdersView');
         if(name === 'PrnView') {
@@ -137,10 +142,10 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
           assert.ok(form.querySelector('.purchase-stock-details').textContent.includes('90'));
           const intake=form.querySelector('.gtn-intake');
           const sections=[...intake.children];
-          const order=['.purchase-product-search','.gtn-available-quantity','.gtn-warehouse-fields','.gtn-staff-search','.purchase-entry-fields','.purchase-fields:has(.purchase-remarks)','.btn'];
+          const order=['.purchase-product-search','.gtn-available-quantity','.purchase-entry-fields','.gtn-staff-search','.btn','.gtn-common-remarks'];
           const positions=order.map(selector=>sections.findIndex(section=>section.matches(selector)));
           assert.ok(positions.every((position,index)=>position>=0 && (!index || position>positions[index-1])),'GTN intake follows the handover entry order');
-          assert.equal(intake.lastElementChild.textContent,'Add item');
+          assert.ok(intake.lastElementChild.classList.contains('gtn-common-remarks'));
           assert.equal(form.querySelector('.purchase-fields select option[value="2"]'),null);
         }
         assert.ok(productSearch.value.includes('TEST-1'));
@@ -210,7 +215,7 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
           const saveDraft=[...form.querySelectorAll('button')].find(button=>button.textContent.trim()==='Save Draft');
           await act(async()=>saveDraft.click());
           assert.ok(savedPrnPayload.returnDate);assert.equal(savedPrnPayload.items.length,2);
-          assert.equal(savedPrnPayload.items[0].sourceGrnId,10);assert.equal(savedPrnPayload.items[0].warehouseId,2);assert.equal(savedPrnPayload.items[0].unitCost,6);assert.equal(savedPrnPayload.items[0].remarks,'Box torn');assert.equal(savedPrnPayload.items[0].quantityReturned,4);
+          assert.equal(savedPrnPayload.items[0].sourceGrnId,10);assert.equal(savedPrnPayload.items[0].warehouseId,2);assert.equal(savedPrnPayload.items[0].unitCost,6);assert.equal(savedPrnPayload.remarks,'Box torn');assert.equal(savedPrnPayload.items[0].remarks,undefined);assert.equal(savedPrnPayload.items[0].quantityReturned,4);
           assert.equal(savedPrnPayload.items[1].sourceGrnId,11);assert.equal(savedPrnPayload.items[1].warehouseId,1);assert.equal(savedPrnPayload.items[1].reason,'Quality issue');
           await act(async()=>host.querySelector('[aria-label="Close PRN details"]').click());
           apis.productApi.getProducts=originalProducts;apis.inventoryApi.getBalances=originalInventory;apis.prnApi.getReturnSources=originalSources;
@@ -227,20 +232,20 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
           await chooseField(secondDestination,'2');
           await changeInput(quantityInput,'20');await act(async()=>add.click());
           const rows=form.querySelectorAll('.purchase-items tbody tr');assert.equal(rows.length,2);
-          assert.equal(rows[0].children[2].textContent,'Product warehouse');assert.equal(rows[0].children[3].textContent,'Main warehouse');
-          assert.equal(rows[1].children[2].textContent,'Main warehouse');assert.equal(rows[1].children[3].textContent,'Product warehouse');
+          assert.equal(rows[0].children[1].textContent,'Product warehouse');assert.equal(rows[0].children[2].textContent,'Main warehouse');
+          assert.equal(rows[1].children[1].textContent,'Main warehouse');assert.equal(rows[1].children[2].textContent,'Product warehouse');
           const createPending=[...form.querySelectorAll('button')].find(button=>button.textContent.includes('Create Pending & Print'));
           await act(async()=>createPending.click());
           assert.equal(savedGtnPayload,null,'Pending GTN requires responsible staff');
           const staffSearch=form.querySelector('[aria-label="Responsible staff"]');
           await act(async()=>staffSearch.focus());
-          assert.equal(form.querySelector('[aria-label="Staff search results"]').querySelectorAll('[role="option"]').length,2,'Staff search initially shows all staff');
-          assert.ok(form.querySelector('[aria-label="Staff search results"]').textContent.includes('Warehouse Staff'));
-          assert.ok(form.querySelector('[aria-label="Staff search results"]').textContent.includes('0771234567'));
+          assert.equal(document.querySelector('[aria-label="Staff search results"]').querySelectorAll('[role="option"]').length,2,'Staff search initially shows all staff');
+          assert.equal(document.querySelector('[aria-label="Staff search results"]').textContent.includes('Warehouse Staff'),false);
+          assert.equal(document.querySelector('[aria-label="Staff search results"]').textContent.includes('0771234567'),false);
           await changeInput(staffSearch,'0771234567');
-          assert.equal(form.querySelector('[aria-label="Staff search results"]').querySelectorAll('[role="option"]').length,1);
+          assert.equal(document.querySelector('[aria-label="Staff search results"]').querySelectorAll('[role="option"]').length,1);
           await changeInput(staffSearch,'STAFF-5');
-          assert.equal(form.querySelector('[aria-label="Staff search results"]').querySelectorAll('[role="option"]').length,1);
+          assert.equal(document.querySelector('[aria-label="Staff search results"]').querySelectorAll('[role="option"]').length,1);
           await act(async()=>staffSearch.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
           assert.equal(staffSearch.value,'Transfer staff');
           await act(async()=>createPending.click());
@@ -251,7 +256,7 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
           assert.equal(autoPrintedGtn,9,'New pending GTN automatically prints the dispatch document');
           assert.equal(focused,false);assert.ok(host.querySelector('.purchase-inspection-header').textContent.includes('PENDING'));
           await act(async()=>host.querySelector('[aria-label="Close GTN details"]').click());
-          assert.ok(host.textContent.includes('2 sources · 2 destinations'));
+          assert.ok(host.querySelector('thead').textContent.includes('RESPONSIBLE STAFF'));assert.equal(host.querySelector('thead').textContent.includes('WAREHOUSE'),false);
           assert.ok(!host.textContent.includes('ROUTE (FROM'));
           await act(async()=>host.querySelector('.modern-filter-trigger').click());
           assert.deepEqual([...document.querySelectorAll('.modern-filter-options [role="option"]')].map(option=>option.textContent),['All Statuses','Draft','Pending','Transferred','Cancelled']);
@@ -264,7 +269,7 @@ test('all purchasing creation forms use inline workspaces and report focus mode'
         await fillDeletionReason(window);await act(async()=>document.querySelector('.purchase-remove-confirm').click());
         assert.equal(form.querySelectorAll('tbody tr').length,0);
       }
-      const back=[...form.querySelectorAll('button')].find(button=>/Back to/.test(button.textContent));
+      const back=[...form.querySelectorAll('button')].find(button=>['PrnView','PurchaseOrdersView'].includes(name) ? button.textContent.trim()==='Cancel' : /Back to/.test(button.textContent));
       assert.ok(back,`${name} should have a back action`);
       await act(async()=>back.click());
       assert.equal(focused,false);

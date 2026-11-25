@@ -20,6 +20,7 @@ import { supplierApi, warehouseApi, productApi, purchaseOrderApi } from '../api/
 import { useToast } from '../context/ToastContext';
 import {
   ShoppingBag,
+  Plus,
   Search,
   CheckCircle,
   RefreshCw,
@@ -82,6 +83,20 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
     loadData();
   }, []);
 
+  const loadActiveProducts = async config => {
+    const items=[];
+    let page=0,totalPages=1;
+    do {
+      const response=await productApi.getProducts({page,size:300,activeOnly:true},config);
+      const data=response.data || [],rows=Array.isArray(data)?data:data.content || [];
+      items.push(...rows);
+      totalPages=Array.isArray(data)?1:Number(data.totalPages || 1);
+      page++;
+      if(!rows.length)break;
+    } while(page<totalPages);
+    return {data:items};
+  };
+
   const loadData = async ({force=false} = {}) => {
     const generation = ++loadGeneration.current;
     const config = force ? {skipCache:true,skipDedupe:true} : {};
@@ -93,7 +108,7 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
       ['purchase orders', () => purchaseOrderApi.search({},config), response => setPurchaseOrders(response.data?.content || (Array.isArray(response.data) ? response.data : []))],
       ['suppliers', () => supplierApi.getActive(config), response => setSuppliers(response.data || [])],
       ['warehouses', () => warehouseApi.getActive(config), response => setWarehouses(response.data || [])],
-      ['products', () => productApi.getProducts({size:300,activeOnly:false},config), response => setProducts(response.data?.content || response.data || [])],
+      ['products', () => loadActiveProducts(config), response => setProducts(response.data?.content || response.data || [])],
       ['stock quantities', () => loadPurchaseInventory(config), rows => {setInventory(rows);setInventoryLoaded(true);}],
     ];
     const results = await Promise.allSettled(requests.map(([,fetch,update]) => Promise.resolve().then(fetch).then(apply(update))));
@@ -153,12 +168,13 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
   const productWarehouse=product=>product?.defaultWarehouseId || product?.warehouseId;
   const productWarehouseName=product=>warehouses.find(warehouse=>String(warehouse.id)===String(productWarehouse(product)))?.name || product?.defaultWarehouseName || product?.warehouseName;
   const stockQuantity=product=>inventory.filter(stock=>String(stock.productId)===String(product.id)).reduce((sum,stock)=>sum+availableStock(stock),0);
-  const orderSearchProducts=products.map(product=>({...product,warehouseName:productWarehouseName(product)}));
+  const activeOrderProduct=product=>product && product.isActive!==false && product.active!==false && !product.deletedAt && (!product.status || product.status==='ACTIVE');
+  const orderSearchProducts=products.filter(activeOrderProduct).map(product=>({...product,warehouseName:productWarehouseName(product)}));
   const selectOrderProduct=(product,item)=>{
     setIntakeProduct(product ? item ? {...product,...item,defaultWarehouseId:item.warehouseId,id:item.productId} : product : null);
     if(item) setFormData(previous=>({...previous,supplierId:item.supplierId || ''}));
   };
-  const canOrderProduct=product=>product && product.isActive!==false && product.active!==false && warehouses.some(warehouse=>String(warehouse.id)===String(productWarehouse(product)));
+  const canOrderProduct=product=>activeOrderProduct(product) && warehouses.some(warehouse=>String(warehouse.id)===String(productWarehouse(product)));
   const validateOrderItem=(product,quantity,editing)=>{
     if(!canOrderProduct(intakeProduct)) {addToast('Select an active product with an active delivery warehouse configured in Inventory.','error');return false;}
     if(!formData.supplierId) {addToast('Select a supplier for this product.','error');return false;}
@@ -219,63 +235,87 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
           flexShrink: 0,
         }}
       >
-        {/* Left Search Input */}
-        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-          <Search
-            size={17}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '11px',
-              color: '#94a3b8',
-              pointerEvents: 'none',
-            }}
-          />
-          <input className="erp-field"
-            type="text"
-            placeholder="Search Purchase Orders by #, supplier, warehouse, notes..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              width: '100%',
-              height: '38px',
-              padding: '0 32px 0 38px',
-              border: '1px solid #cbd5e1',
-              outline: 'none',
-              backgroundColor: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
-              boxShadow: 'none',
-              transition: 'border-color 0.15s ease',
-            }}
-            onFocus={(e) => {
-              e.currentTarget.style.borderColor = '#0284c7';
-              e.currentTarget.style.boxShadow = 'none';
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.borderColor = '#cbd5e1';
-              e.currentTarget.style.boxShadow = 'none';
-            }}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
+        {/* Left Search Input and New Purchase Order button beside it */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+            <Search
+              size={17}
               style={{
                 position: 'absolute',
-                right: '10px',
-                top: '10px',
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
+                left: '12px',
+                top: '11px',
                 color: '#94a3b8',
-                padding: '2px',
+                pointerEvents: 'none',
               }}
-              title="Clear search text"
-            >
-              <X size={15} />
-            </button>
-          )}
+            />
+            <input className="erp-field"
+              type="text"
+              placeholder="Search Purchase Orders by #, supplier, warehouse, notes..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{
+                width: '100%',
+                height: '38px',
+                padding: '0 32px 0 38px',
+                border: '1px solid #cbd5e1',
+                outline: 'none',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+                boxShadow: 'none',
+                transition: 'border-color 0.15s ease',
+              }}
+              onFocus={(e) => {
+                e.currentTarget.style.borderColor = '#0284c7';
+                e.currentTarget.style.boxShadow = 'none';
+              }}
+              onBlur={(e) => {
+                e.currentTarget.style.borderColor = '#cbd5e1';
+                e.currentTarget.style.boxShadow = 'none';
+              }}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '10px',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#94a3b8',
+                  padding: '2px',
+                }}
+                title="Clear search text"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <button
+            disabled={!canManage}
+            type="button"
+            onClick={() => {
+              resetForm();
+              setShowCreateForm(true);
+            }}
+            className="btn btn-primary erp-button erp-button-primary"
+            style={{
+              height: '38px',
+              padding: '0 16px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={17} /> New Purchase Order
+          </button>
         </div>
 
         {/* Right Controls: Filter, Reset, Print, Refresh */}
@@ -598,7 +638,7 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
                 addHint={intakeProduct && !canOrderProduct(intakeProduct) ? 'Ordering needs an active product with a delivery warehouse set in Inventory.' : undefined}
                 buildItemData={()=>({warehouseName:productWarehouseName(intakeProduct),supplierId:Number(formData.supplierId),supplierName:suppliers.find(supplier=>String(supplier.id)===String(formData.supplierId))?.name})} onItemAdded={()=>{setIntakeProduct(null);setFormData(previous=>({...previous,supplierId:''}));}}
                 extraColumns={[{label:'Supplier name',value:item=>item.supplierName || '—'}]}
-                onChange={items=>setFormData(previous=>({...previous,items}))} documentFields={<div className="purchase-fields"><label className="purchase-remarks">Remarks / notes<textarea className="erp-field" maxLength={5000} rows={3} value={formData.notes || ''} onChange={event=>setFormData(previous=>({...previous,notes:event.target.value}))}/></label></div>}
+                onChange={items=>setFormData(previous=>({...previous,items}))} afterAddFields={<div className="purchase-fields po-common-remarks"><label className="purchase-remarks">Remarks / notes<textarea className="erp-field" maxLength={5000} rows={3} value={formData.notes || ''} onChange={event=>setFormData(previous=>({...previous,notes:event.target.value}))}/></label></div>}
                 actions={              <div style={{ display: 'flex', gap: '10px' }}>
                 <button className="erp-button"
                   type="button"
@@ -611,7 +651,7 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
                     cursor: 'pointer',
                   }}
                 >
-                  Back to list
+                  Cancel
                 </button>
                 <button
                   type="button"
@@ -659,7 +699,6 @@ const PurchaseOrdersView = React.forwardRef(function PurchaseOrdersView(props, r
         details={[
           { label: 'Supplier name', value: selectedPo.supplierName },
           { label: 'Created date', value: purchaseOrderDate(selectedPo) },
-          { label: 'Delivery warehouse', value: selectedPo.warehouseName },
           { label: 'Remarks', value: selectedPo.notes, wide: true },
         ]}
         onClose={() => setSelectedPo(null)}

@@ -33,11 +33,11 @@ export default function PurchasingStatusDialog({pending,reason,onReasonChange,bu
   const error=!reason.trim()?'Enter a reason for this status change.':reason.trim().length>maxReasonLength?`Reason must be ${maxReasonLength} characters or fewer.`:'';
   const title=customTitle || (supplier?`${pending.target==='INACTIVE'?'Deactivate':'Activate'} supplier`:`Change ${pending.type} status`);
   return <div className="modal-backdrop purchasing-no-shadows purchasing-status-backdrop" style={{padding:12,zIndex:zIndex || 2000}} onClick={(e)=>{if(e.target===e.currentTarget && !busy){setTouched(false);onClose();}}}>
-    <div className={`glass-modal supplier-status-dialog ${toneClass}`} role="dialog" aria-modal="true" aria-label={`Change ${pending.type} status`} onClick={(e)=>e.stopPropagation()}>
+    <div className={`glass-modal supplier-status-dialog ${toneClass}`} data-record-type={pending.type} role="dialog" aria-modal="true" aria-label={`Change ${pending.type} status`} onClick={(e)=>e.stopPropagation()}>
       <header><div className="purchasing-status-symbol"><Icon size={19}/></div><h3>{title}</h3><button type="button" aria-label="Close status change" disabled={busy} onClick={()=>{setTouched(false);onClose();}}><X size={18}/></button></header>
       <div className="purchasing-status-body">
         <div className="supplier-status-summary">
-          <div className="purchasing-status-record"><small>{pending.type==='Vehicle'?'Plate number':supplier?'Supplier':pending.type==='Role'?'Role name':pending.type==='Employee'?'Employee name':`${pending.type} number`}</small><strong>{pending.number}</strong></div>
+          <div className="purchasing-status-record"><small>{pending.type==='Vehicle'?'Plate number':supplier?'Supplier':pending.type==='Role'?'Role name':pending.type==='Employee'?'Employee name':pending.type==='Customer'?'Customer name':pending.type==='Customer Group'?'Group name':`${pending.type} number`}</small><strong>{pending.number}</strong></div>
           <div className="purchasing-status-transition" aria-label="Status transition">
             <div><small>Current status</small><StatusBadge status={pending.current}/></div>
             <ArrowRight size={16} aria-hidden="true"/>

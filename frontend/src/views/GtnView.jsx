@@ -25,7 +25,6 @@ import {
   Search,
   CheckCircle,
   RefreshCw,
-  RotateCcw,
   Edit2,
   X,
   Package,
@@ -341,63 +340,87 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
           flexShrink: 0,
             }}
           >
-            {/* Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '200px' }}>
-              <Search
-                size={17}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '11px',
-                  color: '#94a3b8',
-                  pointerEvents: 'none',
-                }}
-              />
-              <input className="erp-field"
-                type="text"
-                placeholder="Search GTNs by #, source, destination, remarks..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
-                  boxShadow: 'none',
-                  transition: 'border-color 0.15s ease',
-                }}
-                onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#0284c7';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-                onBlur={(e) => {
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
+            {/* Search Input and New Stock Transfer button beside it */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+                <Search
+                  size={17}
                   style={{
                     position: 'absolute',
-                    right: '10px',
-                    top: '10px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
+                    left: '12px',
+                    top: '11px',
                     color: '#94a3b8',
-                    padding: '2px',
+                    pointerEvents: 'none',
                   }}
-                  title="Clear search"
-                >
-                  <X size={15} />
-                </button>
-              )}
+                />
+                <input className="erp-field"
+                  type="text"
+                  placeholder="Search GTNs by #, source, destination, remarks..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  style={{
+                    width: '100%',
+                    height: '38px',
+                    padding: '0 32px 0 38px',
+                    border: '1px solid #cbd5e1',
+                    outline: 'none',
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    boxSizing: 'border-box',
+                    boxShadow: 'none',
+                    transition: 'border-color 0.15s ease',
+                  }}
+                  onFocus={(e) => {
+                    e.currentTarget.style.borderColor = '#0284c7';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
+                  onBlur={(e) => {
+                    e.currentTarget.style.borderColor = '#cbd5e1';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '10px',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: '#94a3b8',
+                      padding: '2px',
+                    }}
+                    title="Clear search"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+
+              <button
+                disabled={!canManage}
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setShowCreateForm(true);
+                }}
+                className="btn btn-primary erp-button erp-button-primary"
+                style={{
+                  height: '38px',
+                  padding: '0 16px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                <ArrowRightLeft size={16} /> New Stock Transfer
+              </button>
             </div>
 
             {/* Right Controls: Filter, Reset, Print, Refresh */}
@@ -548,7 +571,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                       GTN NUMBER
                     </th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                      WAREHOUSE
+                      RESPONSIBLE STAFF
                     </th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       TOTAL PRODUCTS
@@ -604,9 +627,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                           </span>
                         </td>
                         <td className="erp-table-cell">
-                          <div title={`Sources: ${gtnWarehouseSummary(g).sources.join(', ')}; Destinations: ${gtnWarehouseSummary(g).destinations.join(', ')}`}>
-                            <strong style={{ fontSize: 'var(--erp-text-body)', color:'#334155' }}>{gtnWarehouseSummary(g).text}</strong>
-                          </div>
+                          {g.responsibleStaffName || staff.find(member=>String(member.id)===String(g.responsibleStaffId))?.fullName || '—'}
                         </td>
                         <td className="erp-table-cell" style={{ fontWeight: 600, color: '#334155' }}>
                           {new Set((g.items || []).map(item=>item.productId)).size}
@@ -622,7 +643,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                         </td>
                         <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
                           <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end' }}>
-                            {['DRAFT', 'PENDING', 'TRANSFERRED'].includes(g.status) && (<button disabled={!canManage} aria-label="Edit GTN Transfer" className="erp-table-icon-action"
+                            {['DRAFT', 'PENDING'].includes(g.status) && (<button disabled={!canManage} aria-label="Edit GTN Transfer" className="erp-table-icon-action"
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -685,7 +706,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
 
       </>}
       {showCreateForm && (
-        <div className="purchase-document">
+        <div className="purchase-document gtn-document">
           <div className="purchase-document-content">
             {/* Modal Header */}
             <div
@@ -724,23 +745,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => resetForm()}
-                  style={{
-                    height: '34px',
-                    padding: '0 12px',
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #cbd5e1',
-                    color: '#475569',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <RotateCcw size={14} /> Reset
-                </button>
+
                 <button
                   type="button"
                   onClick={() => setShowCreateForm(false)}
@@ -763,7 +768,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
             </div>
 
             <div className="purchase-body">
-              <PurchaseLines products={products} items={formData.items} quantityField="quantityTransferred" withCost={false} intakeLayout="gtn" searchPriceField="sellingPrice"
+              <PurchaseLines products={products} items={formData.items} quantityField="quantityTransferred" withCost={false} intakeLayout="gtn" inlineIntakeFields combineProductColumn searchPriceField="sellingPrice"
                 onProductSelect={selectTransferProduct}
                 onItemAdded={()=>{setIntakeProduct(null);setFormData(previous=>({...previous,sourceWarehouseId:''}));}}
                 buildItemData={product=>({sourceWarehouseId:productWarehouse(product),sourceWarehouseName:warehouses.find(warehouse=>String(warehouse.id)===String(productWarehouse(product)))?.name || product.warehouseName,
@@ -788,7 +793,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                     </div>
                   );
                 }}
-                onChange={items=>setFormData(previous=>({...previous,items}))} intakeFields={<><div className="purchase-fields gtn-warehouse-fields gtn-destination-line" style={{ display: 'flex', flexDirection: 'column', width: '100%', padding: 0, border: 0 }}><input type="text" readOnly className="erp-field" style={{ display: 'none' }} value={warehouses.find(w=>String(w.id)===String(formData.sourceWarehouseId))?.name || 'Select a product to fill automatically'} /><label style={{ width: '100%' }}>Destination warehouse *<FilterSelect variant="field" aria-label="Destination warehouse" value={formData.destinationWarehouseId} onChange={e=>setFormData({...formData, destinationWarehouseId:e.target.value})}><option value="">Select destination warehouse</option>{warehouses.filter(w=>String(w.id)!==String(formData.sourceWarehouseId)).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</FilterSelect></label></div><StaffSearch staff={staff} value={formData.responsibleStaffId} onChange={responsibleStaffId=>setFormData(previous=>({...previous,responsibleStaffId}))}/></>} documentFields={<div className="purchase-fields"><label className="purchase-remarks">Remarks / transfer reason<textarea className="erp-field" maxLength={5000} rows={3} value={formData.remarks || ''} onChange={e=>setFormData({...formData, remarks:e.target.value})}/></label></div>}
+                onChange={items=>setFormData(previous=>({...previous,items}))} intakeFields={<div className="purchase-fields gtn-warehouse-fields gtn-destination-line" style={{ display: 'flex', flexDirection: 'column', width: '100%', padding: 0, border: 0 }}><input type="text" readOnly className="erp-field" style={{ display: 'none' }} value={warehouses.find(w=>String(w.id)===String(formData.sourceWarehouseId))?.name || 'Select a product to fill automatically'} /><label style={{ width: '100%' }}>Destination warehouse *<FilterSelect variant="field" aria-label="Destination warehouse" value={formData.destinationWarehouseId} onChange={e=>setFormData({...formData, destinationWarehouseId:e.target.value})}><option value="">Select destination warehouse</option>{warehouses.filter(w=>String(w.id)!==String(formData.sourceWarehouseId)).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</FilterSelect></label></div>} documentFields={<StaffSearch portal codePosition="right" showDetails={false} showRoles={false} staff={staff} value={formData.responsibleStaffId} onChange={responsibleStaffId=>setFormData(previous=>({...previous,responsibleStaffId}))}/>} afterAddFields={<div className="purchase-fields gtn-common-remarks"><label className="purchase-remarks">Remarks / transfer reason<textarea className="erp-field" maxLength={5000} rows={3} value={formData.remarks || ''} onChange={e=>setFormData({...formData, remarks:e.target.value})}/></label></div>}
                 actions={              <div style={{ display: 'flex', gap: '10px' }}>
                 <button className="erp-button"
                   type="button"
@@ -801,7 +806,7 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                     cursor: 'pointer',
                   }}
                 >
-                  Back to list
+                  Cancel
                 </button>
                 <button
                   type="button"
@@ -836,7 +841,6 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
                     boxShadow: 'none',
                   }}
                 >
-                  <CheckCircle size={16} style={{ display: 'inline', marginRight: '6px' }} />
                   {saving ? 'Saving...' : editingGtnId ? 'Save Pending & Print' : 'Create Pending & Print'}
                 </button>)}
               </div>} />
@@ -848,8 +852,6 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
       {/* GTN Inspection Drawer / Modal */}
       {selectedGtn && <PurchaseInspectionModal tableToolbar type="GTN" number={selectedGtn.gtnNumber} status={selectedGtn.status} rows={selectedGtn.items || []}
         details={[
-          { label: 'Source warehouses', value: gtnWarehouseSummary(selectedGtn).sources.join(', ') },
-          { label: 'Destination warehouses', value: gtnWarehouseSummary(selectedGtn).destinations.join(', ') },
           { label: 'Responsible staff', value: selectedGtn.responsibleStaffName || staff.find(member=>String(member.id)===String(selectedGtn.responsibleStaffId))?.fullName },
           { label: 'Dispatch date', value: selectedGtn.dispatchDate || (selectedGtn.transferredAt || selectedGtn.createdAt)?.slice(0, 10) },
           ...(selectedGtn.receiveDate ? [{ label: 'Confirmed received', value: selectedGtn.receiveDate }] : []),
@@ -858,9 +860,8 @@ const GtnView = React.forwardRef(function GtnView(props, ref) {
         ]}
         onClose={() => setSelectedGtn(null)} onPrint={() => pdfApi.printGtn(selectedGtn.id)}
         actions={canManage ? ([
-          ...(['DRAFT','PENDING','TRANSFERRED'].includes(selectedGtn.status) ? [{ label: 'Edit GTN', icon: Edit2, disabled: saving, onClick:()=>handleEditGtn(selectedGtn) }] : []),
+          ...(['DRAFT','PENDING'].includes(selectedGtn.status) ? [{ label: 'Edit GTN', icon: Edit2, disabled: saving, onClick:()=>handleEditGtn(selectedGtn) }] : []),
           ...(selectedGtn.status === 'PENDING' ? [{ label: 'Mark Transferred', icon: CheckCircle, tone: 'success', disabled: saving, onClick:()=>openStatusChange('TRANSFERRED') }] : []),
-          ...(selectedGtn.status === 'TRANSFERRED' ? [{ label: 'Mark Pending', icon: RotateCw, disabled: saving, onClick:()=>openStatusChange('PENDING') }] : []),
           ...(selectedGtn.status !== 'CANCELLED' ? [{ label: 'Cancel GTN', icon: Ban, tone: 'danger', disabled: saving, onClick:()=>openStatusChange('CANCELLED') }] : []),
         ]) : []}
         columns={[

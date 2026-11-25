@@ -102,6 +102,13 @@ public class ProductStaffQuotaController {
         return ResponseEntity.ok(ApiResponse.ok("POS Staff quota updated successfully", updated));
     }
 
+    @PutMapping("/status")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('INVENTORY_MANAGE')")
+    public ResponseEntity<ApiResponse<java.util.List<ProductStaffQuotaDto>>> updateAllocationStatus(
+            @Valid @RequestBody AllocationStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(quotaService.updateAllocationStatus(request)));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('INVENTORY_MANAGE')")
     @Operation(summary = "Delete a staff quota allocation")

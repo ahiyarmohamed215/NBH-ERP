@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import { Search, Printer, X, FileCheck, ArrowLeftRight, RotateCcw, ClipboardList, UserRound, Calendar, MessageSquare, Warehouse, Boxes, Truck, Navigation, ShieldCheck, SlidersHorizontal, FileText, Shield } from 'lucide-react';
+import { Search, Printer, X, FileCheck, ArrowLeftRight, RotateCcw, ClipboardList, UserRound, Users, Calendar, MessageSquare, Warehouse, Boxes, Truck, Navigation, ShieldCheck, SlidersHorizontal, FileText, Shield } from 'lucide-react';
 import { printA4Report } from '../utils/printReport';
 import './PurchaseInspectionModal.css';
 import StatusBadge from './StatusBadge';
@@ -13,8 +13,8 @@ export default function PurchaseInspectionModal({ type, number, status, rows = [
   const cardActions=unifiedDetails ? [...detailActions,...headerActions,...actions] : detailActions;
   const managementActions=unifiedDetails ? [] : headerActions;
   const footerActions=unifiedDetails ? [] : actions;
-  const DocumentIcon = { GRN: FileCheck, GTN: ArrowLeftRight, PRN: RotateCcw, PO: ClipboardList, Inventory: Boxes, Allocation: ShieldCheck, Adjustment: SlidersHorizontal, Delivery: Truck, Fleet: Truck, Route: Navigation, QUOTATION: FileText, Quotation: FileText, Role: Shield, ROLE: Shield }[type] || FileCheck;
-  const documentTitle = { GRN: 'Goods received note', GTN: 'Goods transfer note', PRN: 'Purchase return note', PO: 'Purchase order', Inventory: 'Inventory stock', Allocation: 'Inventory allocation', Adjustment: 'Stock adjustment', Delivery: 'Delivery trip', Fleet: 'Fleet vehicle', Route: 'Delivery route', QUOTATION: 'Customer quotation', Quotation: 'Customer quotation', Role: 'Employee role', ROLE: 'Employee role' }[type] || type;
+  const DocumentIcon = { GRN: FileCheck, GTN: ArrowLeftRight, PRN: RotateCcw, PO: ClipboardList, Inventory: Boxes, Allocation: ShieldCheck, Adjustment: SlidersHorizontal, Delivery: Truck, Fleet: Truck, Route: Navigation, QUOTATION: FileText, Quotation: FileText, Role: Shield, ROLE: Shield, CustomerGroup: Users }[type] || FileCheck;
+  const documentTitle = { GRN: 'Goods received note', GTN: 'Goods transfer note', PRN: 'Purchase return note', PO: 'Purchase order', Inventory: 'Inventory stock', Allocation: 'Inventory allocation', Adjustment: 'Stock adjustment', Delivery: 'Delivery trip', Fleet: 'Fleet vehicle', Route: 'Delivery route', QUOTATION: 'Customer quotation', Quotation: 'Customer quotation', Role: 'Employee role', ROLE: 'Employee role', CustomerGroup: 'Customer group' }[type] || type;
   const printDocument = () => {
     if (onPrint) { onPrint(); return; }
     const escapeText = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({

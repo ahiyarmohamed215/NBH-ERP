@@ -22,7 +22,6 @@ import { useToast } from '../context/ToastContext';
 import {
   RotateCcw,
   Search,
-  CheckCircle,
   RefreshCw,
   Edit2,
   Printer,
@@ -98,7 +97,9 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
     });
   };
 
-  useDataSync(() => loadData({preserveEditor:true}), ['erp:purchasing_updated','erp:inventory_updated'], [], ['prn','grn','suppliers','inventory']);
+  useEffect(()=>{if(showCreateForm && !editingPrnId)loadData({preserveEditor:true});},[showCreateForm,editingPrnId]);
+
+  useDataSync(() => loadData({preserveEditor:true}), ['erp:purchasing_updated','erp:inventory_updated'], [], ['prn','grn','gtn','suppliers','inventory']);
   const loadData = async ({preserveEditor=false} = {}) => {
     try {
       setLoading(true);
@@ -106,8 +107,8 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
         prnApi.search({ size: 100 }),
         warehouseApi.getActive(),
         productApi.getProducts({ size: 250, activeOnly: false }),
-        loadPurchaseInventory(),
-        prnApi.getReturnSources(),
+        loadPurchaseInventory({skipCache:true,skipDedupe:true}),
+        prnApi.getReturnSources({skipCache:true,skipDedupe:true}),
       ]);
 
       const pList = prnRes.data?.content || prnRes.data || [];
@@ -141,13 +142,16 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
     return Math.min(stockRemaining, receiptRemaining);
   };
   const returnSearchProducts = inventory.flatMap(stock => {
-    const product = products.find(product => String(product.id) === String(stock.productId));
-    if (!product) return [];
+    if (availableStock(stock) + (originalStockCredit[`${stock.warehouseId}:${stock.productId}`] || 0) <= 0) return [];
+    const product = products.find(product => String(product.id) === String(stock.productId)) || {
+      id:stock.productId,sku:stock.productSku,name:stock.productName,barcode:stock.productBarcode,
+      costPrice:stock.costPrice,sellingPrice:stock.sellingPrice,unitOfMeasure:stock.unitOfMeasure,
+    };
     const result = { ...product, warehouseId: stock.warehouseId, defaultWarehouseId: stock.warehouseId,
       warehouseName: stock.warehouseName || warehouses.find(warehouse => String(warehouse.id) === String(stock.warehouseId))?.name,
       searchKey: `${stock.productId}:${stock.warehouseId}` };
-    const sources = returnSources.filter(source=>String(source.productId) === String(stock.productId) && String(source.warehouseId) === String(stock.warehouseId));
-    const choices = sources.length ? sources.map(source=>({...result,...source,id:source.productId,defaultWarehouseId:source.warehouseId,searchKey:`${stock.productId}:${stock.warehouseId}:${source.sourceGrnId}`})) : [result];
+    const sources = returnSources.filter(source=>source.sourceGrnId && Number(source.returnableQuantity)>0 && String(source.productId) === String(stock.productId) && String(source.warehouseId) === String(stock.warehouseId));
+    const choices = sources.map(source=>({...result,...source,id:source.productId,defaultWarehouseId:source.warehouseId,searchKey:`${stock.productId}:${stock.warehouseId}:${source.sourceGrnId}`}));
     return choices.filter(choice=>returnAvailable(choice)>0);
   });
   const selectReturnProduct = (product, item) => {
@@ -155,7 +159,7 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
     const selected = item ? {...product,...item,id:item.productId,defaultWarehouseId:item.warehouseId,
       returnableQuantity:returnSources.find(source=>String(source.productId) === String(item.productId) && String(source.sourceGrnId) === String(item.sourceGrnId) && String(source.warehouseId) === String(item.warehouseId))?.returnableQuantity || 0} : product;
     setIntakeProduct(selected);
-    setFormData(previous => ({ ...previous, supplierId:selected.supplierId || '', warehouseId:selected.warehouseId || '', sourceGrnId:selected.sourceGrnId || '', originalGrnNumber:selected.originalGrnNumber || '', reason:item?.reason || '', remarks:item?.remarks || '' }));
+    setFormData(previous => ({ ...previous, supplierId:selected.supplierId || '', warehouseId:selected.warehouseId || '', sourceGrnId:selected.sourceGrnId || '', originalGrnNumber:selected.originalGrnNumber || '', reason:item?.reason || '' }));
   };
   const validateReturnItem = (product, quantity, editing) => {
     if (!intakeProduct?.sourceGrnId) { addToast('This stock has no eligible original GRN to return against.', 'error');return false; }
@@ -186,12 +190,13 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
       setSaving(true);
       const payload = {
         statusReason,
+        remarks: formData.remarks.trim() || null,
         returnDate: formData.returnDate || (()=>{const date=new Date();return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;})(),
         items: formData.items.map((it) => ({
           productId: Number(it.productId),
           quantityReturned: Number(it.quantityReturned),
           unitCost: Number(it.unitCost),
-          sourceGrnId:Number(it.sourceGrnId),warehouseId:Number(it.warehouseId),reason:it.reason,remarks:it.remarks || null,
+          sourceGrnId:Number(it.sourceGrnId),warehouseId:Number(it.warehouseId),reason:it.reason,
         })),
       };
 
@@ -348,63 +353,87 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
           flexShrink: 0,
         }}
       >
-        {/* Search Input */}
-        <div style={{ position: 'relative', flex: 1, minWidth: '200px' }}>
-          <Search
-            size={17}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '11px',
-              color: '#94a3b8',
-              pointerEvents: 'none',
-            }}
-          />
-          <input className="erp-field"
-            type="text"
-            placeholder="Search PRNs by #, supplier, warehouse, reason..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              width: '100%',
-              height: '38px',
-              padding: '0 32px 0 38px',
-              border: '1px solid #cbd5e1',
-              outline: 'none',
-              backgroundColor: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
-              boxShadow: 'none',
-              transition: 'border-color 0.15s ease',
-            }}
-            onFocus={(e) => {
-              e.currentTarget.style.borderColor = '#0284c7';
-              e.currentTarget.style.boxShadow = 'none';
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.borderColor = '#cbd5e1';
-              e.currentTarget.style.boxShadow = 'none';
-            }}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
+        {/* Search Input and New Purchase Return button beside it */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+            <Search
+              size={17}
               style={{
                 position: 'absolute',
-                right: '10px',
-                top: '10px',
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
+                left: '12px',
+                top: '11px',
                 color: '#94a3b8',
-                padding: '2px',
+                pointerEvents: 'none',
               }}
-              title="Clear search"
-            >
-              <X size={15} />
-            </button>
-          )}
+            />
+            <input className="erp-field"
+              type="text"
+              placeholder="Search PRNs by #, supplier, warehouse, reason..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{
+                width: '100%',
+                height: '38px',
+                padding: '0 32px 0 38px',
+                border: '1px solid #cbd5e1',
+                outline: 'none',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+                boxShadow: 'none',
+                transition: 'border-color 0.15s ease',
+              }}
+              onFocus={(e) => {
+                e.currentTarget.style.borderColor = '#0284c7';
+                e.currentTarget.style.boxShadow = 'none';
+              }}
+              onBlur={(e) => {
+                e.currentTarget.style.borderColor = '#cbd5e1';
+                e.currentTarget.style.boxShadow = 'none';
+              }}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '10px',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#94a3b8',
+                  padding: '2px',
+                }}
+                title="Clear search"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <button
+            disabled={!canManage}
+            type="button"
+            onClick={() => {
+              resetForm();
+              setShowCreateForm(true);
+            }}
+            className="btn btn-primary erp-button erp-button-primary"
+            style={{
+              height: '38px',
+              padding: '0 16px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <RotateCcw size={16} /> New Purchase Return
+          </button>
         </div>
 
         {/* Right Controls: Filter, Reset, Print, Refresh */}
@@ -555,8 +584,8 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       SUPPLIER
                     </th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                      WAREHOUSE
+                    <th className="erp-table-heading erp-table-number" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0', textAlign: 'right' }}>
+                      TOTAL VALUE
                     </th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0', textAlign: 'right' }}>
                       TOTAL PRODUCTS
@@ -614,8 +643,8 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                         <td className="erp-table-cell" style={{ fontWeight: 600, color: '#0f172a' }}>
                           {p.supplierName}
                         </td>
-                        <td className="erp-table-cell" style={{ color: '#334155' }}>
-                          {p.warehouseName}
+                        <td className="erp-table-cell erp-table-number" style={{ color: '#334155', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          LKR {(p.items || []).reduce((sum,item)=>sum+Number(item.quantityReturned || 0)*purchaseSellingPrice(item,products),0).toFixed(2)}
                         </td>
                         <td className="erp-table-cell" style={{ fontWeight: 700, color: '#0f172a', textAlign: 'right' }}>
                           {new Set((p.items || []).map(item=>item.productId)).size}
@@ -733,23 +762,7 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => { resetForm();loadData(); }}
-                  style={{
-                    height: '34px',
-                    padding: '0 12px',
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #cbd5e1',
-                    color: '#475569',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <RotateCcw size={14} /> Reset
-                </button>
+
                 <button
                   type="button"
                   onClick={() => { setShowCreateForm(false);resetForm();loadData(); }}
@@ -772,7 +785,7 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
             </div>
 
             <div className="purchase-body">
-              <PurchaseLines key={editingPrnId || 'new'} products={products} items={formData.items} quantityField="quantityReturned" withCost={true}
+              <PurchaseLines key={editingPrnId || 'new'} products={products} items={formData.items} quantityField="quantityReturned" withCost={true} combineProductColumn
                 costReadOnly showCostField={false} initialQuantity="" intakeLayout="gtn" searchPriceField="sellingPrice" showSellingPrice quantityLabel="Return quantity"
                 quantityDetails={(product,editing)=><div className="prn-return-card">
                   <h4 title={product && intakeProduct?.warehouseName || undefined}>{product && intakeProduct?.warehouseName || 'Stocked warehouse'}</h4>
@@ -793,14 +806,16 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                 ]}
                 buildItemData={()=>({sourceGrnId:intakeProduct.sourceGrnId,originalGrnNumber:intakeProduct.originalGrnNumber,
                   supplierId:intakeProduct.supplierId,supplierName:intakeProduct.supplierName,warehouseName:intakeProduct.warehouseName,
-                  reason:formData.reason.trim(),remarks:formData.remarks.trim()})}
-                onItemAdded={()=>{setIntakeProduct(null);setFormData(previous=>({...previous,supplierId:'',warehouseId:'',sourceGrnId:'',originalGrnNumber:'',reason:'',remarks:''}));}}
-                addDisabled={!intakeProduct?.sourceGrnId || !formData.reason.trim()}
+                  reason:formData.reason.trim()})}
+                onItemAdded={()=>{setIntakeProduct(null);setFormData(previous=>({...previous,supplierId:'',warehouseId:'',sourceGrnId:'',originalGrnNumber:'',reason:''}));}}
+                addDisabled={loading || !intakeProduct?.sourceGrnId || !formData.reason.trim()}
                 addHint={intakeProduct && !intakeProduct.sourceGrnId ? 'No eligible original GRN is available for this stock.' : undefined}
-                searchProducts={returnSearchProducts} searchResultLimit={Infinity} resultQuantity={product=>returnAvailable(product)}
+                searchProducts={loading ? [] : returnSearchProducts} searchResultLimit={Infinity} resultQuantity={product=>returnAvailable(product)}
                 onProductSelect={selectReturnProduct} validateItem={validateReturnItem} searchEmptyMessage="No matching inventory items with available stock."
                 onChange={items=>setFormData(previous=>({...previous,items}))} documentFields={<div className="purchase-fields">
                   <label className="purchase-remarks">Return reason *<input className="erp-field" type="text" maxLength={255} value={formData.reason} placeholder="Enter the reason for this return" onChange={event=>setFormData(previous=>({...previous,reason:event.target.value}))}/></label>
+
+                </div>} afterAddFields={<div className="purchase-fields prn-common-remarks">
                   <label className="purchase-remarks">Remarks / notes<textarea className="erp-field" maxLength={5000} rows={3} value={formData.remarks || ''} onChange={event=>setFormData(previous=>({...previous,remarks:event.target.value}))}/></label>
                 </div>}
                 actions={              <div style={{ display: 'flex', gap: '10px' }}>
@@ -815,7 +830,7 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                     cursor: 'pointer',
                   }}
                 >
-                  Back to list
+                  Cancel
                 </button>
                 {editingPrnStatus !== 'PROCESSED' && <button className="erp-button"
                   type="button"
@@ -847,8 +862,7 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
                     boxShadow: 'none',
                   }}
                 >
-                  <CheckCircle size={16} style={{ display: 'inline', marginRight: '6px' }} />
-                  {saving ? 'Saving...' : editingPrnStatus === 'PROCESSED' ? 'Save Changes' : 'Process Return & Debit Stock'}
+                  {saving ? 'Saving...' : 'Process Return'}
                 </button>
               </div>} />
             </div>
@@ -860,11 +874,10 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
       {selectedPrn && <PurchaseInspectionModal tableToolbar type="PRN" number={selectedPrn.prnNumber} status={selectedPrn.status} rows={selectedPrn.items || []}
         onPrint={()=>printPrnDocument(selectedPrn)}
         details={[
-          { label: 'Supplier name', value: selectedPrn.supplierName },
           { label: 'Return date', value: selectedPrn.returnDate || selectedPrn.createdAt?.slice(0, 10) },
-          { label: 'Dispatch warehouse', value: selectedPrn.warehouseName },
           { label: 'Total value', value: 'LKR ' + (selectedPrn.items || []).reduce((sum,item)=>sum+Number(item.quantityReturned || 0)*purchaseSellingPrice(item,products),0).toFixed(2) },
           { label: 'Remarks', value: selectedPrn.notes || selectedPrn.remarks, wide: true },
+          { label: 'Status change reason', value: selectedPrn.statusReason || '—', wide: true },
         ]}
         onClose={() => setSelectedPrn(null)}
         actions={canManage ? ([
@@ -872,15 +885,14 @@ const PrnView = React.forwardRef(function PrnView(props, ref) {
           ...(selectedPrn.status !== 'CANCELLED' ? [{ label: 'Cancel PRN', icon: Ban, tone: 'danger', disabled: saving, onClick: ()=>handleCancelPRN() }] : []),
         ]) : []}
         columns={[
-          { label: 'Product code', value: item => item.productSku || '—' },
-          { label: 'Product name', value: item => item.productName },
+          { label: 'Product', value: item => `${item.productName || '—'} (${item.productSku || item.sku || '—'})`,
+            render: item => <div><strong>{item.productName || '—'}</strong><div className="erp-table-code">{item.productSku || item.sku || '—'}</div></div> },
           { label: 'Supplier', value: item => item.supplierName || selectedPrn.supplierName },
           { label: 'Warehouse', value: item => item.warehouseName || selectedPrn.warehouseName },
           { label: 'Original GRN', value: item => item.originalGrnNumber || selectedPrn.originalGrnNumber || '—' },
           { label: 'Qty returned', numeric: true, value: item => item.quantityReturned },
           { label: 'Selling price', numeric: true, value: item => 'LKR ' + purchaseSellingPrice(item,products).toFixed(2) },
           { label: 'Reason', value: item => item.reason || selectedPrn.reason },
-          { label: 'Remarks', value: item => item.remarks || '—' },
         ]} />}
 
       {statusChangeDialog}

@@ -53,6 +53,9 @@ public class PurchaseReturn extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String remarks;
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     @OneToMany(mappedBy = "purchaseReturn", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<PurchaseReturnItem> items = new ArrayList<>();

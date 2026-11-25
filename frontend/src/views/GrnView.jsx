@@ -1317,6 +1317,7 @@ const GrnView = React.forwardRef(function GrnView(props, ref) {
               label="Supplier *"
               ariaLabel="Supplier"
               placeholder="Search supplier..."
+              showContact={false}
             />
             <DatePicker
               value={formData.grnDate}

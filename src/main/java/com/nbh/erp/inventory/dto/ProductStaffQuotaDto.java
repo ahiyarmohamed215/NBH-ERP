@@ -49,6 +49,7 @@ public class ProductStaffQuotaDto {
     private LocalDate validFrom;
     private LocalDate validTo;
     private String notes;
+    private String statusReason;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -98,6 +99,7 @@ public class ProductStaffQuotaDto {
                 .validFrom(q.getValidFrom())
                 .validTo(q.getValidTo())
                 .notes(q.getNotes())
+                .statusReason(q.getStatusReason())
                 .createdAt(q.getCreatedAt())
                 .updatedAt(q.getUpdatedAt())
                 .build();
