@@ -33,6 +33,9 @@ public class Category extends com.nbh.erp.common.entity.RecyclableEntity {
     @Column(name = "category_status", length = 20)
     private String status;
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     public String getStatus() {
         return status != null ? status : Boolean.TRUE.equals(isActive) ? "ACTIVE" : "INACTIVE";
     }

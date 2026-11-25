@@ -23,6 +23,7 @@ public class WarehouseDto {
     private String contactPerson;
     private Boolean isActive;
     private String status;
+    private String statusReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -42,6 +43,7 @@ public class WarehouseDto {
                 .contactPerson(w.getContactPerson())
                 .isActive(w.getIsActive())
                 .status(w.getStatus())
+                .statusReason(w.getStatusReason())
                 .createdAt(w.getCreatedAt())
                 .updatedAt(w.getUpdatedAt())
                 .build();

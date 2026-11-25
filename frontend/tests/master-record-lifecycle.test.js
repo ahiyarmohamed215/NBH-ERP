@@ -21,7 +21,7 @@ test('all four master directories save partial drafts, filter them and require r
    const api=apis[key];api[type==='products'?'getProducts':'getAll']=async()=>({data:type==='products'?{content:lists[type]}:lists[type]});
    api.create=async payload=>{const row={...payload,id:99,code:payload.code || 'DRAFT-99',sku:payload.sku || 'DRAFT-99',isActive:payload.status==='ACTIVE'};lists[type].push(row);return {data:row};};
    api.update=async(id,payload)=>{const row=lists[type].find(row=>row.id===id);Object.assign(row,payload);return {data:row};};
-   api.changeStatus=async(id,status,reason)=>{assert.ok(reason);changes.push({type,status,reason});const row=lists[type].find(row=>row.id===id);Object.assign(row,{status,isActive:status==='ACTIVE'});return {data:row};};
+   api.changeStatus=async(id,status,reason)=>{assert.ok(reason);changes.push({type,status,reason});const row=lists[type].find(row=>row.id===id);Object.assign(row,{status,statusReason:reason,isActive:status==='ACTIVE'});return {data:row};};
   }
   const {default:Masters}=await server.ssrLoadModule('/src/views/MastersView.jsx');const {AuthProvider}=await server.ssrLoadModule('/src/context/AuthContext.jsx');const {ToastProvider}=await server.ssrLoadModule('/src/context/ToastContext.jsx');
   const click=async button=>{assert.ok(button);await act(async()=>button.click());};
@@ -36,7 +36,7 @@ test('all four master directories save partial drafts, filter them and require r
    assert.ok(form.querySelector('.allocation-receipt-notes').textContent.includes('Complete record later'));
    await click(findButton('Save draft',form));assert.equal(lists[type].find(row=>row.id===99).status,'DRAFT');assert.equal(lists[type].find(row=>row.id===99)[type==='warehouses'?'remarks':'description'],'Complete record later');assert.equal(host.querySelector('.master-workspace'),null);
    assert.ok(host.querySelector('tbody tr').textContent.includes('DRAFT-99'),'New drafts appear first');
-   let row=[...host.querySelectorAll('tbody tr')].find(row=>row.textContent.includes('DRAFT-99'));assert.ok(row);assert.ok(row.querySelector(`[aria-label="Print ${name}"]`),'Draft table rows have print actions');assert.equal(row.querySelector('.erp-status-badge').textContent.trim(),'DRAFT');
+   let row=[...host.querySelectorAll('tbody tr')].find(row=>row.textContent.includes('DRAFT-99'));assert.ok(row);assert.ok(row.querySelector(`[aria-label="Print ${name}"]`),'Draft table rows have print actions');assert.ok(['DRAFT','Draft'].includes(row.querySelector('.erp-status-badge').textContent.trim()));
    const filter=host.querySelector('[title="Filter records by status"]');assert.ok(filter);await click(filter);await click([...document.querySelectorAll('[role="option"]')].find(option=>option.textContent.trim()==='Draft'));
    assert.equal(host.querySelectorAll('tbody tr').length,1);
    await click(row.querySelector(`[title="Edit ${name}"]`));await enter(host.querySelector('[name="name"]'),`Completed ${name}`);
@@ -59,6 +59,9 @@ test('all four master directories save partial drafts, filter them and require r
     const confirm=dialog.querySelector('[aria-label="Confirm status change"]');assert.equal(confirm.disabled,true);
     await enter(dialog.querySelector('textarea'),'Details reviewed');assert.equal(confirm.disabled,false);await click(confirm);
     assert.equal(changes.at(-1).target ?? changes.at(-1).status,target);assert.equal(lists[type].find(row=>row.id===99).status,target);
+    const reasonItem=[...host.querySelectorAll('.master-details-grid>div')].find(div=>div.querySelector('dt')?.textContent.trim()==='Status change reason');
+    assert.ok(reasonItem,`Popup shows Status change reason for ${name}`);
+    assert.equal(reasonItem.querySelector('dd')?.textContent.trim(),'Details reviewed');
    }
    assert.equal(findButton('Return to draft'),undefined);await click(findButton('Close'));
    await click(host.querySelector('[title="Filter records by status"]'));await click(document.querySelector('[role="option"][data-value="ALL"]'));
@@ -72,6 +75,5 @@ test('all four master directories save partial drafts, filter them and require r
   await act(async()=>root.unmount());
   await server.close();
   await window.happyDOM.close();
-  for(const key of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];
  }
 });

@@ -24,6 +24,7 @@ public class SupplierDto {
     private String remarks;
     private Boolean isActive;
     private String status;
+    private String statusReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private LocalDateTime deletedAt;
@@ -45,6 +46,7 @@ public class SupplierDto {
                 .remarks(s.getRemarks())
                 .isActive(s.getIsActive())
                 .status(s.getStatus())
+                .statusReason(s.getStatusReason())
                 .createdAt(s.getCreatedAt())
                 .updatedAt(s.getUpdatedAt())
                 .deletedAt(s.getDeletedAt())

@@ -29,6 +29,8 @@ class SupplierDraftTest {
    assertEquals("ACTIVE",service.changeStatus(1L,"ACTIVE","Details verified").getStatus());assertTrue(supplier.getIsActive());
    assertEquals("INACTIVE",service.changeStatus(1L,"INACTIVE","Account suspended").getStatus());assertFalse(supplier.getIsActive());
    assertEquals("DRAFT",service.changeStatus(1L,"DRAFT","Details under review").getStatus());
+   assertEquals("Details under review",supplier.getStatusReason());
+   assertEquals("Details under review",com.nbh.erp.supplier.dto.SupplierDto.from(supplier).getStatusReason());
    input.setStatus("ACTIVE");assertThrows(BusinessException.class,()->service.updateSupplier(1L,input));
    verify(audit).log("SUPPLIER_STATUS","PURCHASING","Supplier",supplier.getSupplierCode(),"DRAFT -> ACTIVE: Details verified");
   }
@@ -41,6 +43,20 @@ class SupplierDraftTest {
   var flyway=org.flywaydb.core.Flyway.configure().locations("classpath:db/migration").dataSource(url,"sa","").baselineOnMigrate(true).baselineVersion("22").target("23").load();assertEquals(1,flyway.migrate().migrationsExecuted);
   try(var connection=java.sql.DriverManager.getConnection(url,"sa","");var sql=connection.createStatement()) {
    sql.execute("insert into suppliers values(3,null,false,'DRAFT')");try(var rows=sql.executeQuery("select supplier_status from suppliers order by id")){for(String expected:java.util.List.of("ACTIVE","INACTIVE","DRAFT")){assertTrue(rows.next());assertEquals(expected,rows.getString(1));}}
+  }
+ }
+ @Test void statusReasonMigrationRestoresLatestSupplierReason() throws Exception {
+  String url="jdbc:h2:mem:supplier-status-reason;MODE=MySQL;DB_CLOSE_DELAY=-1";
+  try(var c=java.sql.DriverManager.getConnection(url,"sa","");var sql=c.createStatement()) {
+   sql.execute("create table suppliers(id bigint primary key,supplier_code varchar(50))");
+   sql.execute("insert into suppliers values(1,'SUP-001'),(2,'SUP-002')");
+   sql.execute("create table audit_logs(id bigint primary key,action varchar(50),entity_name varchar(100),entity_id varchar(100),details varchar(2000))");
+   sql.execute("insert into audit_logs values(1,'SUPPLIER_STATUS','Supplier','SUP-001','ACTIVE -> INACTIVE: Old reason'),(2,'SUPPLIER_STATUS','Supplier','SUP-001','INACTIVE -> ACTIVE: Verified: details complete'),(3,'OTHER','Supplier','SUP-001','Unrelated')");
+  }
+  var flyway=org.flywaydb.core.Flyway.configure().locations("classpath:db/migration").dataSource(url,"sa","").baselineOnMigrate(true).baselineVersion("81").target("82").load();
+  assertEquals(1,flyway.migrate().migrationsExecuted);assertEquals(0,flyway.migrate().migrationsExecuted);
+  try(var c=java.sql.DriverManager.getConnection(url,"sa","");var sql=c.createStatement();var rows=sql.executeQuery("select status_reason from suppliers order by id")) {
+   assertTrue(rows.next());assertEquals("Verified: details complete",rows.getString(1));assertTrue(rows.next());assertNull(rows.getString(1));
   }
  }
 }

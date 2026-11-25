@@ -68,3 +68,42 @@
   color: #fff !important;
   box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
 }
+
+.master-details-warehouses .master-details-grid dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Give product details room, with notes and status reason sharing a row. */
+.master-details-modal.master-details-products.purchase-inspection {
+  width: min(896px, calc(100vw - 24px));
+  max-width: 896px;
+  height: min(456px, calc(100dvh - 24px));
+}
+.master-details-products .master-details-body {
+  scrollbar-width: none;
+}
+.master-details-products .master-details-body::-webkit-scrollbar {
+  display: none;
+}
+.master-details-modal.master-details-products .master-details-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
+.master-details-modal.master-details-products .master-details-grid > .master-details-wide {
+  grid-column: span 2;
+}
+.master-details-products .master-details-grid dd {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .master-details-modal.master-details-products .master-details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .master-details-modal.master-details-products .master-details-grid > .master-details-wide {
+    grid-column: span 1;
+  }
+}
+@media (max-width: 480px) {
+  .master-details-modal.master-details-products .master-details-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

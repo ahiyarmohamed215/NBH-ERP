@@ -19,12 +19,16 @@ test('supplier workspace blocks invalid saves, focuses errors and validates corr
     }
     await act(async()=>root.render(React.createElement(Harness)));
     assert.equal(document.activeElement.name,'name');
-    const country=host.querySelector('[aria-label="Phone country"]');assert.equal(country.textContent.trim(),'+94');
-    await act(async()=>country.click());
-    const india=document.querySelector('[role="option"][data-value="IN"]');assert.ok(india.textContent.includes('India (+91)'));
-    await act(async()=>india.click());assert.equal(country.textContent.trim(),'+91');
-    await act(async()=>country.click());await act(async()=>document.querySelector('[role="option"][data-value="LK"]').click());
-    assert.equal(country.textContent.trim(),'+94');
+    const phonePrefix = host.querySelector('.employee-phone-prefix');
+    assert.ok(phonePrefix, 'Register-style country code prefix rendered');
+    assert.ok(phonePrefix.textContent.includes('+94'), 'Phone prefix displays Sri Lanka +94 country code');
+    const phoneInput = host.querySelector('input[name="phone"]');
+    assert.ok(phoneInput, 'Contact number input rendered');
+    assert.equal(phoneInput.maxLength, 9, 'Contact number input max length is 9 like register page');
+    assert.equal(phoneInput.placeholder, '771234567', 'Contact number input has placeholder 771234567');
+    const requiredSpan = host.querySelector('.supplier-required');
+    assert.ok(requiredSpan, 'Required label indicator rendered');
+    assert.ok(requiredSpan.textContent.includes('*'), 'Asterisk shown on supplier name label');
     const field=name=>host.querySelector(`[name="${name}"]`);
     const enter=async(name,value)=>act(async()=>{
       const input=field(name);

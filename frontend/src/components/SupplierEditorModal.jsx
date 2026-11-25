@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {X,LoaderCircle,Truck} from 'lucide-react';
-import InternationalPhoneInput from './InternationalPhoneInput';
+import {X,LoaderCircle,Truck,Phone} from 'lucide-react';
+import {signupPhoneInput} from '../utils/authValidation';
 import {supplierErrors,phoneCountry,MAX_NOTES} from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
 import './AllocationWorkspace.css';
@@ -47,15 +47,43 @@ export default function SupplierEditorModal({form,setForm,editing,saving,onClose
         {field('name','Supplier name',{required:!isDraft,minLength:2,maxLength:150,autoComplete:'organization',placeholder:'Supplier or company name'})}
         {field('contactPerson','Contact person',{maxLength:100,autoComplete:'name',placeholder:'Contact person name'})}
         {field('email','Email',{type:'email',maxLength:100,autoComplete:'email',placeholder:'name@example.com'})}
-        <div className="supplier-editor-field"><span>Contact number</span><InternationalPhoneInput value={form.phone} country={form.phoneCountry || phoneCountry(form.phone)} error={errors.phone} onBlur={()=>blur('phone')} onChange={value=>change('phone',value)} onCountryChange={value=>{
-          setForm(previous=>({...previous,phoneCountry:value}));
-          setErrors(previous=>({...previous,phone:supplierErrors({...form,phoneCountry:value}).phone || ''}));
-        }}/></div>
-        <label className="supplier-editor-field" htmlFor="supplier-address"><span>Address</span>
+        <label className="supplier-editor-field" htmlFor="supplier-phone">
+          <span>Contact number</span>
+          <div className="employee-registration-phone">
+            <span className="employee-phone-prefix" aria-hidden="true"><Phone size={15} /><span>+94</span></span>
+            <input
+              className="erp-field"
+              id="supplier-phone"
+              name="phone"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              aria-label="Contact number"
+              aria-invalid={Boolean(errors.phone)}
+              aria-describedby={errors.phone ? "supplier-error-phone" : undefined}
+              placeholder="771234567"
+              pattern="[0-9]{9}"
+              maxLength={9}
+              value={signupPhoneInput(form.phone || '')}
+              onBlur={() => blur('phone')}
+              onChange={(event) => {
+                setForm(previous => ({ ...previous, phoneCountry: 'LK' }));
+                change('phone', signupPhoneInput(event.target.value, signupPhoneInput(form.phone || '')));
+              }}
+              onPaste={(event) => {
+                event.preventDefault();
+                setForm(previous => ({ ...previous, phoneCountry: 'LK' }));
+                change('phone', signupPhoneInput(event.clipboardData.getData('text')));
+              }}
+            />
+          </div>
+          {errors.phone && <small id="supplier-error-phone" className="supplier-field-error" role="alert">{errors.phone}</small>}
+        </label>
+        <label className="supplier-editor-field supplier-editor-wide" htmlFor="supplier-address"><span>Address</span>
           <textarea className="erp-field" id="supplier-address" name="address" value={form.address || ''} autoComplete="street-address" maxLength={MAX_NOTES} rows={2} aria-invalid={Boolean(errors.address)} aria-describedby={errors.address?'supplier-error-address':undefined} onChange={event=>change('address',event.target.value)} onBlur={()=>blur('address')} placeholder="Street, town and country"/>
           {errors.address && <small id="supplier-error-address" className="supplier-field-error">{errors.address}</small>}
         </label>
-        <label className="supplier-editor-field" htmlFor="supplier-remarks"><span>Remarks</span>
+        <label className="supplier-editor-field supplier-editor-wide" htmlFor="supplier-remarks"><span>Remarks</span>
           <textarea className="erp-field" id="supplier-remarks" name="remarks" value={form.remarks || ''} maxLength={MAX_NOTES} rows={2} aria-invalid={Boolean(errors.remarks)} onChange={event=>change('remarks',event.target.value)} onBlur={()=>blur('remarks')} placeholder="Additional supplier notes"/>
           {errors.remarks && <small className="supplier-field-error">{errors.remarks}</small>}
         </label>
@@ -63,7 +91,7 @@ export default function SupplierEditorModal({form,setForm,editing,saving,onClose
       <aside className="allocation-receipt allocation-inline-review" aria-label="Supplier summary">
         <div className="allocation-receipt-heading"><span className="allocation-receipt-symbol"><Truck size={23}/></span><h3>Supplier summary</h3><p>Check the details before saving.</p></div>
         <div className="allocation-receipt-section"><h4>Supplier</h4><strong>{form.name || '—'}</strong><dl>{editing && <div><dt>Status</dt><dd><StatusBadge status={form.status || ((form.isActive ?? form.active)?'ACTIVE':'INACTIVE')}/></dd></div>}{editing && <div><dt>Supplier code</dt><dd>{form.code || form.supplierCode}</dd></div>}</dl></div>
-        <div className="allocation-receipt-section"><h4>Contact details</h4><dl>{[['Contact person',form.contactPerson],['Phone',form.phone],['Email',form.email]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></div>
+        <div className="allocation-receipt-section"><h4>Contact details</h4><dl>{[['Contact person',form.contactPerson],['Phone',form.phone ? (form.phone.startsWith('+') ? form.phone : `+94 ${signupPhoneInput(form.phone)}`) : '—'],['Email',form.email]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></div>
         <div className="allocation-receipt-notes"><h4>Address</h4><p>{form.address || 'No address entered'}</p></div>
         <div className="allocation-receipt-notes"><h4>Remarks</h4><p>{form.remarks || '—'}</p></div>
       </aside></div>

@@ -127,6 +127,7 @@ public class WarehouseService {
         MasterRecordLifecycle.validate("Warehouse", target, warehouse.getName(), warehouse.getCode());
         String previous = warehouse.getStatus();
         warehouse.setStatus(target);
+        warehouse.setStatusReason(reason);
         warehouse.setIsActive("ACTIVE".equals(target));
         Warehouse saved = warehouseRepository.save(warehouse);
         auditLogService.log("WAREHOUSE_STATUS", "INVENTORY", "Warehouse", warehouse.getCode(), previous + " -> " + target + ": " + reason);

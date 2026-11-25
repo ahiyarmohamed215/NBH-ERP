@@ -20,6 +20,7 @@ public class BrandDto {
     private String description;
     private Boolean isActive;
     private String status;
+    private String statusReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -32,6 +33,7 @@ public class BrandDto {
                 .description(brand.getDescription())
                 .isActive(brand.getIsActive())
                 .status(brand.getStatus())
+                .statusReason(brand.getStatusReason())
                 .createdAt(brand.getCreatedAt())
                 .updatedAt(brand.getUpdatedAt())
                 .build();

@@ -15,11 +15,17 @@ export default function MasterDetailsModal({record,type,brandName,warehouseName,
   ['MP% (Markup on cost)',`${Number(record.markupPercent ?? record.brandMarkupPercent ?? 0).toLocaleString()}%`],
   ['Minimum stock level',record.minStockLevel],['Cost price',money(record.costPrice)],['Selling price',money(record.sellingPrice)],
   ['Remarks',record.description,true],
+  ['Status change reason',record.statusReason || '—',true],
  ]:type==='warehouses'?[
-  ['Address',record.address,true],['Contact person',record.contactPerson],['Contact number',record.contactNumber || record.phone],['Remarks',record.remarks,true],
+  ['Contact number',record.contactNumber || record.phone],['Address',record.address],['Remarks',record.remarks],
+  ['Status change reason',record.statusReason || '—'],
  ]:type==='brands'?[
   ['Remarks',record.description,true],
- ]:[['Remarks',record.description,true]];
+  ['Status change reason',record.statusReason || '—',true],
+ ]:[
+  ['Remarks',record.description,true],
+  ['Status change reason',record.statusReason || '—',true],
+ ];
  const print=()=>printA4Report({title:`${name} Details`,metaItems:[{label:'Name',value:escapeText(record.name)},{label:'Code',value:escapeText(code)},{label:'Status',value:status}],columns:[{header:'Field',accessor:'field',width:'35%'},{header:'Details',accessor:'value'}],data:details.map(([field,value])=>({field,value:escapeText(value)}))});
  return <RecordDetailsModal label={`${name} details`} title={record.name || `${name} details`} subtitle={`${name} · ${code}`} status={status} details={details} onClose={onClose} onPrint={print} className={`master-details-${type} master-details-uniform`}
   actions={<RecordActions name={name} status={status} canManage={canManage} onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} className="master-details-management"/>}/>;

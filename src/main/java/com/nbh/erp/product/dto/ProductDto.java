@@ -40,6 +40,7 @@ public class ProductDto {
     private Integer minStockLevel;
     private Boolean isActive;
     private String status;
+    private String statusReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -81,6 +82,7 @@ public class ProductDto {
                 .minStockLevel(p.getMinStockLevel())
                 .isActive(p.getIsActive())
                 .status(p.getStatus())
+                .statusReason(p.getStatusReason())
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
                 .build();

@@ -29,3 +29,15 @@
 .supplier-status-confirm{border:1px solid var(--status-tone);background:var(--status-tone);color:#fff;cursor:pointer}.supplier-status-dialog button:disabled{opacity:.6;cursor:not-allowed}.supplier-status-dialog button:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
 @media(max-width:400px){.supplier-status-dialog header{padding:12px 14px;gap:8px}.purchasing-status-body{padding:14px;gap:12px}.supplier-status-dialog footer{padding:12px 14px}.supplier-status-dialog footer button{padding:8px 10px;font-size:var(--erp-text-caption)}.purchasing-status-transition{gap:10px}}
 @media(max-height:550px){.supplier-status-dialog header{padding-top:10px;padding-bottom:10px}.purchasing-status-body{gap:10px;padding-top:12px;padding-bottom:12px}.supplier-status-dialog textarea{height:64px}.supplier-status-dialog footer{padding-top:10px;padding-bottom:10px}}
+
+.supplier-status-dialog[data-record-type="Allocation"] textarea[aria-invalid="true"] {
+  border-color: #cbd5e1 !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+.supplier-status-dialog[data-record-type="Allocation"] textarea:focus {
+  border-color: #0284c7 !important;
+}
+.supplier-status-dialog[data-record-type="Allocation"] .purchasing-status-error {
+  color: #b91c1c;
+}

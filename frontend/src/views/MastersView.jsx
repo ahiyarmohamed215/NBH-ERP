@@ -331,8 +331,10 @@ const MastersView = React.forwardRef(function MastersView({
 
   const handleRefresh = async () => {
     await Promise.all([loadTabData(true), loadAllCounts()]);
-    const tabName = masterNames[activeTab] || (activeTab.charAt(0).toUpperCase() + activeTab.slice(1));
-    addToast(`${tabName} records refreshed`, 'info');
+    if (!['products', 'categories', 'brands', 'warehouses', 'suppliers'].includes(activeTab)) {
+      const tabName = masterNames[activeTab] || (activeTab.charAt(0).toUpperCase() + activeTab.slice(1));
+      addToast(`${tabName} records refreshed`, 'info');
+    }
   };
 
   const supplierStatus=item=>item?.status || (isItemActive(item)?'ACTIVE':'INACTIVE');
@@ -353,7 +355,8 @@ const MastersView = React.forwardRef(function MastersView({
     requestStatusChange({type:masterNames[type],number:record.name || record.sku || record.code,current:recordStatus(record),target,onConfirm:async reason=>{
       const api={products:productApi,warehouses:warehouseApi,brands:brandApi,categories:categoryApi}[type];
       const response=await api.changeStatus(record.id,target,reason);
-      setViewingItem(previous=>previous?.id===record.id && previous.type===type ? {...previous,...response.data,status:target,isActive:target==='ACTIVE'}:previous);
+      const updated=response.data?.data || response.data || {};
+      setViewingItem(previous=>previous?.id===record.id && previous.type===type ? {...previous,...updated,status:target,statusReason:updated.statusReason || reason,isActive:target==='ACTIVE'}:previous);
       await loadTabData();addToast('Status updated','success');
     }});
   };
@@ -850,7 +853,7 @@ const MastersView = React.forwardRef(function MastersView({
         minHeight: 0,
         display: 'flex',
         flexDirection: 'column',
-        gap: '16px',
+        gap: 0,
         padding: isStandalone ? '0' : '24px 32px',
         overflow: 'hidden',
       }}
@@ -874,27 +877,6 @@ const MastersView = React.forwardRef(function MastersView({
               {displaySubtitle}
             </p>
           </div>
-
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            style={{
-              backgroundColor: '#0284c7',
-              color: '#ffffff',
-              fontWeight: 600,
-              fontSize: 'var(--erp-text-button)',
-              padding: '9px 18px',
-              borderRadius: '8px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)',
-              border: 'none',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> {['products','brands','warehouses','categories'].includes(activeTab)?'New':'Add'} {masterNames[activeTab] || (activeTab === 'customers' ? 'Customer' : activeTab === 'suppliers' ? 'Supplier' : activeTab.slice(0, -1))}
-          </button>
         </div>
       )}
 
@@ -936,79 +918,101 @@ const MastersView = React.forwardRef(function MastersView({
           boxSizing: 'border-box',
           flexWrap: 'wrap',
           flexShrink: 0,
+          marginBottom: '16px',
         }}
       >
-        {/* Left Control: Search Input */}
-        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-          <Search
-            size={17}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              top: '11px',
-              color: '#94a3b8',
-              pointerEvents: 'none',
-            }}
-          />
-          <input className="erp-field"
-            type="text"
-            placeholder={
-              activeTab === 'products'
-                ? 'Search products by SKU, name, category...'
-                : activeTab === 'warehouses'
-                ? 'Search warehouses by code, name, address, contact...'
-                : activeTab === 'categories'
-                ? 'Search categories by code, name, remarks...'
-                : `Search ${activeTab} by name, code, contact...`
-            }
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setProductPage(0);
-            }}
-            style={{
-              width: '100%',
-              height: '38px',
-              padding: '0 32px 0 38px',
-              border: '1px solid #cbd5e1',
-              outline: 'none',
-              backgroundColor: '#ffffff',
-              color: '#0f172a',
-              boxSizing: 'border-box',
-              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
-              transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
-            }}
-            onFocus={(e) => {
-              e.currentTarget.style.borderColor = '#0284c7';
-              e.currentTarget.style.boxShadow = '0 0 0 2px rgba(2, 132, 199, 0.15)';
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.borderColor = '#cbd5e1';
-              e.currentTarget.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.02)';
-            }}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchTerm('');
+        {/* Left Control: Search Input and New button beside it */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+            <Search
+              size={17}
+              style={{
+                position: 'absolute',
+                left: '12px',
+                top: '11px',
+                color: '#94a3b8',
+                pointerEvents: 'none',
+              }}
+            />
+            <input className="erp-field"
+              type="text"
+              placeholder={
+                activeTab === 'products'
+                  ? 'Search products by SKU, name, category...'
+                  : activeTab === 'warehouses'
+                  ? 'Search warehouses by code, name, address, contact...'
+                  : activeTab === 'categories'
+                  ? 'Search categories by code, name, remarks...'
+                  : `Search ${activeTab} by name, code, contact...`
+              }
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
                 setProductPage(0);
               }}
               style={{
-                position: 'absolute',
-                right: '10px',
-                top: '10px',
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                color: '#94a3b8',
-                padding: '2px',
+                width: '100%',
+                height: '38px',
+                padding: '0 32px 0 38px',
+                border: '1px solid #cbd5e1',
+                outline: 'none',
+                backgroundColor: '#ffffff',
+                color: '#0f172a',
+                boxSizing: 'border-box',
+                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
+                transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
               }}
-              title="Clear search text"
-            >
-              <X size={15} />
-            </button>
-          )}
+              onFocus={(e) => {
+                e.currentTarget.style.borderColor = '#0284c7';
+                e.currentTarget.style.boxShadow = '0 0 0 2px rgba(2, 132, 199, 0.15)';
+              }}
+              onBlur={(e) => {
+                e.currentTarget.style.borderColor = '#cbd5e1';
+                e.currentTarget.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.02)';
+              }}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setProductPage(0);
+                }}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '10px',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#94a3b8',
+                  padding: '2px',
+                }}
+                title="Clear search text"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <button
+            disabled={!canEditCurrentTab}
+            type="button"
+            onClick={handleOpenAdd}
+            className="btn btn-primary erp-button erp-button-primary"
+            style={{
+              height: '38px',
+              padding: '0 16px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={17} /> {`New ${activeTab === 'suppliers' ? 'Supplier' : (masterNames[activeTab] || (activeTab === 'customers' ? 'Customer' : activeTab.slice(0, -1)))}`}
+          </button>
         </div>
 
         {/* Right Controls: Status Filter, Reset, Export CSV (icon only), & Refresh (icon only) */}
@@ -1271,8 +1275,7 @@ const MastersView = React.forwardRef(function MastersView({
                 <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                   <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>SUPPLIER CODE</th>
                   <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>SUPPLIER NAME</th>
-                  <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CONTACT PERSON</th>
-                  <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PHONE / EMAIL</th>
+                  <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CONTACT PERSON / PHONE</th>
                   <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ADDRESS</th>
                   <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
                   <th className="erp-table-heading">REMARKS</th>
@@ -1282,7 +1285,7 @@ const MastersView = React.forwardRef(function MastersView({
               <tbody>
                 {filteredSuppliers.length === 0 ? (
                   <SalesTableEmptyState
-                    colSpan="8"
+                    colSpan="7"
                     title={suppliers.length ? 'No Suppliers Match Your Filters' : 'No Suppliers Found'}
                     description={
                       suppliers.length
@@ -1309,12 +1312,11 @@ const MastersView = React.forwardRef(function MastersView({
                       >
                         <td className="erp-table-cell" style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>{code}</td>
                         <td className="erp-table-cell" style={{ fontWeight: 600, color: '#0f172a' }}>{s.name || '—'}</td>
-                        <td className="erp-table-cell" style={{ color: '#475569' }}>{s.contactPerson || '—'}</td>
                         <td className="erp-table-cell" style={{ color: '#475569' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxWidth: '250px' }}>
+                            {s.contactPerson && <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{s.contactPerson}</span>}
                             {s.phone && <span style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: 'var(--erp-text-body)', fontWeight: 500 }}><Phone size={12} aria-hidden="true" style={{ color: '#94a3b8', flexShrink: 0 }} />{s.phone}</span>}
-                            {s.email && <span style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: 'var(--erp-text-small)', color: '#64748b' }}><Mail size={12} aria-hidden="true" style={{ color: '#94a3b8', flexShrink: 0 }} /><span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{s.email}</span></span>}
-                            {!s.phone && !s.email && '—'}
+                            {!s.phone && !s.contactPerson && '—'}
                           </div>
                         </td>
                         <td className="erp-table-cell" style={{ color: '#64748b' }}>{s.address || '—'}</td>

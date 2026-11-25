@@ -146,6 +146,7 @@ public class SupplierService {
         var input=new CreateSupplierRequest();input.setName(supplier.getName());input.setContactPerson(supplier.getContactPerson());input.setPhone(supplier.getPhone());input.setEmail(supplier.getEmail());input.setAddress(supplier.getAddress());input.setRemarks(supplier.getRemarks());
         if(!"INACTIVE".equals(target))validateInput(input,target);
         supplier.setStatus(target);supplier.setIsActive("ACTIVE".equals(target));
+        if (!previous.equals(target)) supplier.setStatusReason(reason);
         Supplier saved=supplierRepository.save(supplier);
         auditLogService.log("SUPPLIER_STATUS","PURCHASING","Supplier",supplier.getSupplierCode(),previous+" -> "+target+": "+reason);
         return SupplierDto.from(saved);

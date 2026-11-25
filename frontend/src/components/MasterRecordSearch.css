@@ -1,0 +1,47 @@
+.master-record-search { display:flex;align-items:center;gap:8px;width:100%;height:38px;box-sizing:border-box;padding:0 10px 0 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;min-width:0; }
+.master-record-search:focus-within { border-color:#0284c7; }
+.master-record-search > svg { color:#64748b;flex-shrink:0; }
+.master-workspace[data-record-type="products"] .master-record-search input.erp-field { width:0;flex:1;min-width:0;height:100%!important;min-height:0!important;padding:0!important;border:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;margin:0; }
+.master-record-search > button { display:flex;align-items:center;justify-content:center;flex-shrink:0;width:22px;height:24px;min-height:0;padding:0;border:0;border-radius:4px;background:transparent;color:#64748b;cursor:pointer; }
+.master-record-search > button:hover { background:#f1f5f9;color:#0284c7; }
+.master-record-search > button:disabled { opacity:.5;cursor:not-allowed; }
+.master-record-options { position:fixed;z-index:1500;box-sizing:border-box;overflow-y:auto;padding:5px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;max-height:300px; }
+.master-record-options > button { display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:5px;background:#fff;color:#334155;text-align:left;font-family:inherit;font-size:var(--erp-text-body);cursor:pointer; }
+.master-record-options > button[data-active="true"],.master-record-options > button:hover { background:#f0f9ff; }
+.master-record-options > button[aria-selected="true"] { color:#0369a1;background:#e0f2fe; }
+.master-record-option-name { flex:1;min-width:0;overflow-wrap:anywhere; }
+.master-record-option-code { flex-shrink:0;color:#64748b;font-family:monospace;font-size:var(--erp-text-caption);text-align:right; }
+.master-record-options > p { margin:0;padding:14px 12px;color:#64748b;font-size:var(--erp-text-body); }
+
+/* Match the New Purchase Order supplier result rows. */
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) {
+  padding: 0;
+  border-color: #cbd5e1;
+}
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) > button {
+  align-items: flex-start;
+  justify-content: space-between;
+  box-sizing: border-box;
+  border-radius: 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) > button:last-child {
+  border-bottom: 0;
+}
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) > button:is(:hover, [data-active="true"], [aria-selected="true"]) {
+  background: #eff6ff;
+  color: #334155;
+}
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) .master-record-option-name {
+  font-weight: 600;
+}
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) .master-record-option-code {
+  margin-top: 1px;
+  color: var(--erp-accent, #0284c7);
+  font-family: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.master-record-options:is([data-field="brandId"], [data-field="categoryId"]) > button > svg {
+  display: none;
+}

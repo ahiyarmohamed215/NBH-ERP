@@ -41,6 +41,9 @@ public class Supplier extends BaseEntity {
     @Column(name = "supplier_status", length = 20)
     private String status;
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     private java.time.LocalDateTime deletedAt;
     private java.time.LocalDateTime purgedAt;
     @Column(length = 20)

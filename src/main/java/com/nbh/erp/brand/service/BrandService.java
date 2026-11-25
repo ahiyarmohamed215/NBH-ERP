@@ -125,6 +125,7 @@ public class BrandService {
         MasterRecordLifecycle.validate("Brand", target, brand.getName(), brand.getCode());
         String previous = brand.getStatus();
         brand.setStatus(target);
+        brand.setStatusReason(reason);
         brand.setIsActive("ACTIVE".equals(target));
         Brand saved = brandRepository.save(brand);
         auditLogService.log("BRAND_STATUS", "INVENTORY", "Brand", brand.getCode(), previous + " -> " + target + ": " + reason);

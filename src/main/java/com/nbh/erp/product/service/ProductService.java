@@ -286,6 +286,7 @@ public class ProductService {
             if (product.getCategory() == null) throw new BusinessException("Category is required before activation");
         }
         product.setStatus(target);
+        product.setStatusReason(reason);
         product.setIsActive("ACTIVE".equals(target));
         Product saved = productRepository.save(product);
         auditLogService.log("PRODUCT_STATUS", "INVENTORY", "Product", product.getSku(),

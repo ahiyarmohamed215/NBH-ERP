@@ -6,6 +6,55 @@
 .vehicle-workspace textarea[aria-label="Vehicle notes"]{height:.75in;min-height:.75in;resize:vertical}
 .master-workspace-hint{margin-top:-8px;font-size:var(--erp-text-caption);color:#64748b;line-height:1.4}
 .master-workspace .allocation-workspace-actions{padding:12px 18px}
+.warehouse-phone-container{position:relative;display:flex;align-items:center;width:100%}
+.warehouse-phone-prefix{position:absolute;left:12px;top:8px;bottom:8px;display:flex;align-items:center;gap:8px;padding-right:10px;border-right:1px solid var(--erp-field-border,#cbd5e1);color:var(--erp-text,#334155);font-size:var(--erp-text-field,.85rem);font-weight:600;pointer-events:none}
+.warehouse-phone-container input{padding-left:88px !important;width:100%}
 @media(max-height:720px){.master-workspace .allocation-workspace-header{padding:12px 18px}.master-workspace .allocation-workspace-body{padding:14px 18px}.master-workspace-inputs{gap:10px}.master-workspace input,.master-workspace .modern-select-field{height:34px}.master-workspace textarea{height:60px}}
 @media(max-width:700px){.master-workspace .allocation-workspace-body{grid-template-columns:1fr}.master-workspace .allocation-workspace-actions>span{display:none}}
 @media(max-width:480px){.master-workspace-pair{grid-template-columns:1fr}.master-workspace .allocation-workspace-header,.master-workspace .allocation-workspace-body{padding:12px}.master-workspace .allocation-workspace-title p{display:none}}
+
+/* Master-record errors use red messages instead of red fields. */
+.master-workspace:is([data-record-type="products"],[data-record-type="categories"],[data-record-type="brands"],[data-record-type="warehouses"]) .erp-field[aria-invalid="true"] {
+  border-color: #cbd5e1 !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+.master-workspace:is([data-record-type="products"],[data-record-type="categories"],[data-record-type="brands"],[data-record-type="warehouses"]) .erp-field[aria-invalid="true"]:focus {
+  border-color: #0284c7 !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+.master-workspace:is([data-record-type="products"],[data-record-type="categories"],[data-record-type="brands"],[data-record-type="warehouses"]) .allocation-field-error {
+  display: block;
+  color: #b91c1c;
+  font-size: var(--erp-text-caption);
+  line-height: 1.4;
+}
+
+.master-workspace[data-record-type="products"] .master-workspace-inputs input.erp-field,
+.master-workspace[data-record-type="products"] .master-workspace-inputs .modern-select-field {
+  width: 100%;
+  height: 38px !important;
+  min-height: 38px !important;
+  max-height: 38px;
+  padding: 0 12px !important;
+  box-sizing: border-box;
+  font-size: var(--erp-text-field);
+}
+.master-workspace[data-record-type="products"] textarea[aria-label="Remarks"] {
+  height: 0.8in !important;
+  min-height: 0.8in !important;
+  box-sizing: border-box;
+}
+.master-workspace[data-record-type="products"] .allocation-workspace-body {
+  align-items: start;
+  padding-block: 14px;
+}
+.master-workspace[data-record-type="products"] .master-workspace-inputs {
+  gap: 10px;
+  min-height: min-content;
+}
+.master-workspace[data-record-type="products"] .allocation-workspace-actions {
+  justify-content: flex-end;
+  padding-block: 8px;
+}

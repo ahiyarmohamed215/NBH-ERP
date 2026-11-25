@@ -6,14 +6,26 @@
 .supplier-editor form{display:flex;flex-direction:column;min-height:0}
 .supplier-editor .supplier-editor-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;min-width:0;margin:0;padding:16px 18px;border:0}
 .supplier-editor .supplier-editor-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:var(--erp-text-caption);font-weight:500;color:#475569}
-.supplier-editor-field>span{display:flex;align-items:center;gap:3px}.supplier-required{color:#0284c7}
-.supplier-editor input,.supplier-editor textarea{width:100%;min-width:0;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:5px;padding:7px 10px;font-family:inherit;font-size:var(--erp-text-body);font-weight:400;color:#334155;background:#fff;outline:none}
+.supplier-editor-field>span{display:flex;align-items:center;gap:3px}
+.supplier-editor .supplier-required{color:#dc2626!important;font-weight:600}
+.supplier-editor input,.supplier-editor textarea{width:100%;min-width:0;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:6px;padding:7px 10px;font-family:inherit;font-size:var(--erp-text-body);font-weight:400;color:#334155;background:#fff;outline:none}
 .supplier-editor input{height:36px}.supplier-editor textarea{height:56px;resize:none}
-.supplier-auto-code{display:flex;align-items:center;box-sizing:border-box;min-height:36px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:5px;background:#f8fafc;color:#64748b;font-size:var(--erp-text-small);font-weight:400}
-.supplier-editor input:focus,.supplier-editor textarea:focus{border-color:#93c5fd;background:#f8fbff;outline:none}
-.supplier-editor input[aria-invalid="true"],.supplier-editor textarea[aria-invalid="true"]{border-color:#93c5fd;background:#f8fbff}
-.supplier-editor input[aria-invalid="true"]:focus,.supplier-editor textarea[aria-invalid="true"]:focus{border-color:#60a5fa}
-.supplier-editor .modern-filter-trigger:focus-visible{border-color:#93c5fd;background:#f8fbff;outline:none}
+.supplier-auto-code{display:flex;align-items:center;box-sizing:border-box;min-height:36px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;color:#64748b;font-size:var(--erp-text-small);font-weight:400}
+.supplier-editor input.erp-field,
+.supplier-editor textarea.erp-field,
+.supplier-editor input[aria-invalid="true"],
+.supplier-editor textarea[aria-invalid="true"]{border-color:#cbd5e1!important;background:#fff!important;box-shadow:none!important}
+.supplier-editor input:focus,
+.supplier-editor textarea:focus,
+.supplier-editor input[aria-invalid="true"]:focus,
+.supplier-editor textarea[aria-invalid="true"]:focus{border-color:#0284c7!important;background:#ffffff!important;outline:none!important;box-shadow:none!important}
+.supplier-editor .employee-registration-phone{position:relative;display:flex;align-items:center;width:100%;min-width:0;height:36px;box-sizing:border-box}
+.supplier-editor .employee-phone-prefix{position:absolute;left:12px;top:8px;bottom:8px;transform:none;display:flex;align-items:center;gap:8px;padding-right:10px;border-right:1px solid var(--erp-field-border,#cbd5e1);color:var(--erp-text,#334155);font-size:var(--erp-text-field,13px);font-weight:600;pointer-events:none;z-index:2}
+.supplier-editor .employee-phone-prefix>span{display:flex;align-items:center;line-height:1}
+.supplier-editor .employee-phone-prefix>svg{display:block;flex-shrink:0}
+.supplier-editor .employee-registration-phone>input{line-height:normal!important;margin:0;min-height:36px;max-height:36px;width:100%!important;height:36px!important;box-sizing:border-box!important;padding:7px 10px 7px 88px!important;border:1px solid #cbd5e1!important;border-radius:6px!important;font-size:var(--erp-text-field,13px)!important;color:#334155!important;background:#ffffff!important;outline:none!important}
+.supplier-editor .employee-registration-phone>input:focus{border-color:#0284c7!important;outline:none!important}
+.supplier-editor .modern-filter-trigger:focus-visible{border-color:#0284c7;background:#f8fbff;outline:none}
 .supplier-editor-wide{grid-column:1 / -1}
 .supplier-editor footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;flex-shrink:0}
 .supplier-editor footer .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:5px;font-size:var(--erp-text-small)}

@@ -75,7 +75,7 @@ test('AdjustmentTable renders loading indicator when loading is true', async () 
   }
 });
 
-test('Brand, Category, Warehouse, and Adjustment refresh buttons trigger live reload with visual feedback and toasts', async () => {
+test('Brand, Category, Warehouse, and Adjustment refresh buttons trigger live reload with visual feedback without refresh toasts', async () => {
   const window = new Window();
   Object.assign(globalThis, {
     window,
@@ -169,10 +169,10 @@ test('Brand, Category, Warehouse, and Adjustment refresh buttons trigger live re
     // Wait for refresh to complete
     await act(async () => new Promise((res) => setTimeout(res, 350)));
 
-    // Verify toast feedback
+    // Refresh completes without a success notification
     assert.ok(
-      document.body.textContent.includes('Brand records refreshed'),
-      'Must display "Brand records refreshed" toast notification'
+      !document.body.textContent.includes('Brand records refreshed'),
+      'Must not display a refresh notification'
     );
   } finally {
     await act(async () => root.unmount());

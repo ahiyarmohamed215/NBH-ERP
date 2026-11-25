@@ -24,6 +24,7 @@ test('SupplierDetailsModal floating card renders readable layout and all interac
       id: 1,
       name: 'Acme Industrial Solutions',
       code: 'SUP-001',
+      statusReason: 'Supplier details verified',
       contactPerson: 'Jane Doe',
       phone: '+94 77 123 4567',
       email: 'jane@acme.com',
@@ -76,6 +77,8 @@ test('SupplierDetailsModal floating card renders readable layout and all interac
     assert.ok(modal.textContent.includes('Deliveries before noon'));
 
     // Contact details are readable
+    assert.ok(modal.textContent.includes('Status change reason'));
+    assert.ok(modal.textContent.includes('Supplier details verified'));
     assert.ok(modal.textContent.includes('Jane Doe'));
     assert.ok(modal.textContent.includes('+94 77 123 4567'));
     assert.ok(modal.textContent.includes('jane@acme.com'));

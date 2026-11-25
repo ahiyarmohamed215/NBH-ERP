@@ -15,6 +15,7 @@ export default function SupplierSearch({
   required = false,
   entityLabel = 'Supplier',
   showAddress = false,
+  showContact = true,
   addressPosition = 'below',
   codeAppearance = 'code',
   selectOnFocus = false,
@@ -155,7 +156,7 @@ export default function SupplierSearch({
               <span className="purchase-result-product">
                 <span className="purchase-result-name" style={{ fontWeight: 600 }}>{supplier.name}</span>
                 {showAddress && addressPosition !== 'right' && supplier.address && <small className="purchase-result-details">{supplier.address}</small>}
-                {(supplier.contactPerson || supplier.phone) && (
+                {showContact && (supplier.contactPerson || supplier.phone) && (
                   <small style={{ display: 'flex', gap: '8px', color: '#64748b', fontSize: 'var(--erp-text-caption)' }}>
                     {supplier.contactPerson && <span>{supplier.contactPerson}</span>}
                     {supplier.phone && (

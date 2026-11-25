@@ -19,6 +19,7 @@ public class CategoryDto {
     private String description;
     private Boolean isActive;
     private String status;
+    private String statusReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -34,6 +35,7 @@ public class CategoryDto {
                 .description(c.getDescription())
                 .isActive(c.getIsActive())
                 .status(c.getStatus())
+                .statusReason(c.getStatusReason())
                 .createdAt(c.getCreatedAt())
                 .updatedAt(c.getUpdatedAt())
                 .build();

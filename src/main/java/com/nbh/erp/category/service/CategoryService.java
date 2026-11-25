@@ -115,6 +115,7 @@ public class CategoryService {
         MasterRecordLifecycle.validate("Category", target, category.getName(), category.getCode());
         String previous = category.getStatus();
         category.setStatus(target);
+        category.setStatusReason(reason);
         category.setIsActive("ACTIVE".equals(target));
         Category saved = categoryRepository.save(category);
         auditLogService.log("CATEGORY_STATUS", "INVENTORY", "Category", category.getCode(), previous + " -> " + target + ": " + reason);
