@@ -38,3 +38,10 @@ test('single workflow permissions grant their own actions without unrelated writ
  assert.equal(canAccessTab(staff(['INVENTORY_ADJUST']),'inventory','inventory-list'),true);
  assert.equal(canWriteTab(staff(['SALES_CREATE']),'invoicing','refunds'),false);
 });
+
+test('customer history is no longer an available customer tab', () => {
+  for (const user of [staff(['CUSTOMER_VIEW']), {roles:['ROLE_ADMIN'],permissions:[]}]) {
+    assert.equal(canAccessTab(user, 'customers', 'history'), false);
+    assert.equal(resolveModuleTab(user, 'customers', 'history', 'list'), 'list');
+  }
+});

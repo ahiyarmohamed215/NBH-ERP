@@ -18,6 +18,8 @@ import java.util.*;
 @Service @RequiredArgsConstructor
 public class RecycleBinService {
     private final EntityManager entities;
+    private final com.nbh.erp.customer.service.CustomerAssignmentPolicy customerAssignments;
+    private final com.nbh.erp.customer.repository.CustomerRepository customers;
     private final SupplierService suppliers;
     private final AuditLogService audit;
     private final StockService stock;
@@ -26,9 +28,10 @@ public class RecycleBinService {
         "BRAND",com.nbh.erp.brand.entity.Brand.class,"CATEGORY",com.nbh.erp.category.entity.Category.class,
         "WAREHOUSE",com.nbh.erp.warehouse.entity.Warehouse.class,"CUSTOMER",com.nbh.erp.customer.entity.Customer.class,
         "USER",User.class,"ALLOCATION",ProductStaffQuota.class,"PRODUCT",com.nbh.erp.product.entity.Product.class,
-        "VEHICLE",com.nbh.erp.delivery.entity.Vehicle.class,"DELIVERY_ROUTE",com.nbh.erp.delivery.entity.DeliveryRoute.class);
+        "VEHICLE",com.nbh.erp.delivery.entity.Vehicle.class,"DELIVERY_ROUTE",com.nbh.erp.delivery.entity.DeliveryRoute.class,
+        "CUSTOMER_GROUP",com.nbh.erp.customergroup.entity.CustomerGroup.class);
     public record Entry(String type,Long id,String code,String name,LocalDateTime deletedAt) {}
-    private String permission(String type) { return java.util.Set.of("VEHICLE","DELIVERY_ROUTE").contains(type)?"DELIVERY":"ALLOCATION".equals(type)?"INVENTORY":type; }
+    private String permission(String type) { if("CUSTOMER_GROUP".equals(type))return "CUSTOMER"; return java.util.Set.of("VEHICLE","DELIVERY_ROUTE").contains(type)?"DELIVERY":"ALLOCATION".equals(type)?"INVENTORY":type; }
     private void authorize(String type) { SecurityUtils.enforceCanEdit(permission(type),"Recycle bin: "+type); }
     private RecyclableEntity locked(String type,Long id) {
         authorize(type);Class<? extends RecyclableEntity> cls=TYPES.get(type);
@@ -51,6 +54,7 @@ public class RecycleBinService {
         String code=record instanceof User ? value(record,"getEmployeeCode") : "CUSTOMER".equals(type)?value(record,"getCustomerCode"):"PRODUCT".equals(type)?value(record,"getSku"):value(record,"getCode");
         if(record instanceof com.nbh.erp.delivery.entity.Vehicle vehicle){code=vehicle.getVehicleNumber();name=vehicle.getModel()!=null?vehicle.getModel():"Vehicle draft";}
         if(record instanceof com.nbh.erp.delivery.entity.DeliveryRoute route){code=route.getRouteCode();name=route.getRouteName();}
+        if(record instanceof com.nbh.erp.customergroup.entity.CustomerGroup group){code=group.getGroupCode();name=group.getGroupName();}
         return new Entry(type,record.getId(),code==null || "—".equals(code)?String.valueOf(record.getId()):code,name,record.getDeletedAt());
     }
     @Transactional(readOnly=true) public List<Entry> list() {
@@ -63,6 +67,7 @@ public class RecycleBinService {
     @Transactional public void delete(String type,Long id,String reason) {
         if("SUPPLIER".equals(type)){authorize(type);suppliers.deleteSupplier(id);return;}
         RecyclableEntity record=locked(type,id);record.requireNotDeleted();
+        if(record instanceof com.nbh.erp.customergroup.entity.CustomerGroup) reason=com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
         record.setActiveBeforeDelete(record.getIsActive());
         if(record instanceof com.nbh.erp.delivery.entity.Vehicle vehicle){
             record.setStatusBeforeDelete(vehicle.getStatus());
@@ -72,6 +77,8 @@ public class RecycleBinService {
                 vehicle.setNotes(existing+"[Deletion reason: "+reason.trim()+"]");
             }
         }
+        if(record instanceof com.nbh.erp.delivery.entity.DeliveryRoute route){record.setStatusBeforeDelete(route.getStatus());route.setStatus("INACTIVE");}
+        if(record instanceof com.nbh.erp.customergroup.entity.CustomerGroup group){record.setStatusBeforeDelete(group.getStatus());group.setStatus("INACTIVE");}
         if(record instanceof com.nbh.erp.product.entity.Product product){record.setStatusBeforeDelete(product.getStatus());product.setStatus("INACTIVE");}
         if(record instanceof com.nbh.erp.brand.entity.Brand brand){record.setStatusBeforeDelete(brand.getStatus());brand.setStatus("INACTIVE");}
         if(record instanceof com.nbh.erp.category.entity.Category category){record.setStatusBeforeDelete(category.getStatus());category.setStatus("INACTIVE");}
@@ -92,12 +99,19 @@ public class RecycleBinService {
             if(available==null)available=java.math.BigDecimal.ZERO;
             if(quota.getRemainingQuantity().compareTo(available)>0) throw new BusinessException("Not enough available stock to restore this active allocation");
         }
+        if(record instanceof com.nbh.erp.customergroup.entity.CustomerGroup group) {
+            var members=customerAssignments.lockCustomers(customers.findAllGroupMembers(group.getId()).stream().map(com.nbh.erp.customer.entity.Customer::getId).toList());
+            customerAssignments.validateGroup(group.getId(),group.getAssignedStaff()!=null?group.getAssignedStaff().getId():null,members);
+            if(Boolean.TRUE.equals(group.getActiveBeforeDelete()) && group.getAssignedStaff()!=null && !com.nbh.erp.customer.service.PosCustomerAccess.canUsePos(group.getAssignedStaff())) throw new BusinessException("Activate and approve the assigned POS staff member before restoring this customer group");
+        }
         record.setDeletedAt(null);record.setIsActive(Boolean.TRUE.equals(record.getActiveBeforeDelete()));
         if(record instanceof ProductStaffQuota quota) quota.setAllocationStatus(record.getStatusBeforeDelete());
         if(record instanceof com.nbh.erp.product.entity.Product product)product.setStatus(record.getStatusBeforeDelete());
         if(record instanceof com.nbh.erp.brand.entity.Brand brand)brand.setStatus(record.getStatusBeforeDelete());
         if(record instanceof com.nbh.erp.category.entity.Category category)category.setStatus(record.getStatusBeforeDelete());
         if(record instanceof com.nbh.erp.warehouse.entity.Warehouse warehouse)warehouse.setStatus(record.getStatusBeforeDelete());
+        if(record instanceof com.nbh.erp.delivery.entity.DeliveryRoute route)route.setStatus(record.getStatusBeforeDelete()!=null?record.getStatusBeforeDelete():(Boolean.TRUE.equals(record.getActiveBeforeDelete())?"ACTIVE":"INACTIVE"));
+        if(record instanceof com.nbh.erp.customergroup.entity.CustomerGroup group)group.setStatus(record.getStatusBeforeDelete()!=null?record.getStatusBeforeDelete():(Boolean.TRUE.equals(record.getActiveBeforeDelete())?"ACTIVE":"INACTIVE"));
         if(record instanceof com.nbh.erp.delivery.entity.Vehicle vehicle)vehicle.setStatus(record.getStatusBeforeDelete());
         record.setActiveBeforeDelete(null);record.setStatusBeforeDelete(null);
         if(record instanceof User user) user.setTokenVersion(user.getTokenVersion()+1);
@@ -110,6 +124,7 @@ public class RecycleBinService {
         record.setPurgedAt(LocalDateTime.now());record.setActiveBeforeDelete(null);record.setStatusBeforeDelete(null);
         if(record instanceof com.nbh.erp.delivery.entity.Vehicle vehicle)vehicle.setNotes(null);
         if(record instanceof com.nbh.erp.delivery.entity.DeliveryRoute route)route.setDescription(null);
+        if(record instanceof com.nbh.erp.customergroup.entity.CustomerGroup group){group.setDescription(null);group.setStatusReason(null);group.setAssignedStaff(null);}
         if(record instanceof com.nbh.erp.customer.entity.Customer customer){customer.setContactPerson(null);customer.setEmail(null);customer.setPhone(null);customer.setAddress(null);}
         if(record instanceof com.nbh.erp.warehouse.entity.Warehouse warehouse){warehouse.setContactPerson(null);warehouse.setPhone(null);warehouse.setAddress(null);warehouse.setRemarks(null);}
         if(record instanceof com.nbh.erp.brand.entity.Brand brand)brand.setDescription(null);

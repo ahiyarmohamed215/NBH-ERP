@@ -576,7 +576,8 @@ export const userApi = {
   completeDraft: (id, data) => api.post(`/users/${id}/complete`, data),
   getPasswordResetRequests: () => api.get('/users/password-reset-requests'),
   resetPassword: (id, password) => api.post(`/users/${id}/reset-password`, {password}),
-  cancelPasswordReset: (id) => api.post(`/users/${id}/cancel-password-reset`),
+  revealTemporaryPassword: (id, historyId) => api.post(`/users/${id}/password-reset-password/reveal`, {historyId}),
+  cancelPasswordReset: (id, reason) => api.post(`/users/${id}/cancel-password-reset`, { reason }),
   getStaffLookup: () => api.get('/users/lookup'),
   getAll: (params, config = {}) => fetchAllPages('/users', params, config),
   getPending: (params) => fetchAllPages('/users/pending', params),
@@ -590,7 +591,7 @@ export const userApi = {
     const payload = Array.isArray(dataOrRoles) ? { roles: dataOrRoles } : (dataOrRoles || {});
     return api.post(`/users/${id}/approve`, payload);
   },
-  reject: (id) => api.post(`/users/${id}/reject`),
+  reject: (id, reason) => api.post(`/users/${id}/reject`, {reason}),
   delete: (id) => api.delete(`/users/${id}`),
 };
 
@@ -664,6 +665,7 @@ export const customerApi = {
   create: (data) => api.post('/customers', data),
   update: (id, data) => api.put(`/customers/${id}`, data),
   toggleActive: (id) => api.patch(`/customers/${id}/toggle-active`),
+  changeStatus: (id, status, reason) => api.patch(`/customers/${id}/status`, {status, reason}),
   delete: (id) => api.delete(`/customers/${id}`),
 };
 
@@ -702,7 +704,7 @@ export const supplierApi = {
 export const salesmanApi = {
   getAll: () => api.get('/users/sales-reps'),
   getActive: () => api.get('/users/sales-reps'),
-  getPosStaff: () => api.get('/users/pos-staff'),
+  getPosStaff: (config = {}) => api.get('/users/pos-staff', config),
   create: (data) => api.post('/users', data),
   update: (id, data) => api.put(`/users/${id}`, data),
   toggleActive: (id) => api.patch(`/users/${id}/toggle-active`),
@@ -724,6 +726,7 @@ export const staffQuotaApi = {
   getProductStock: (productId, warehouseId) => api.get(`/inventory/staff-quotas/product-stock/${productId}`, { params: { warehouseId } }),
   create: (data) => api.post('/inventory/staff-quotas', data),
   update: (id, data) => api.put(`/inventory/staff-quotas/${id}`, data),
+  updateStatus: data => api.put(`/inventory/staff-quotas/status`, data),
   delete: (id) => api.delete(`/inventory/staff-quotas/${id}`),
 };
 
@@ -750,7 +753,7 @@ export const gtnApi = {
 };
 
 export const prnApi = {
-  getReturnSources: () => api.get('/purchase-returns/return-sources'),
+  getReturnSources: (config = {}) => api.get('/purchase-returns/return-sources', config),
   update: (id, data, process = false) => api.put(`/purchase-returns/${id}?process=${process}`, data),
   search: (params) => api.get('/purchase-returns', { params }),
   getById: (id) => api.get(`/purchase-returns/${id}`),
@@ -984,13 +987,14 @@ export const pdfApi = {
 };
 
 export const customerGroupApi = {
-  getAll: (includeInactive = true) => api.get('/customer-groups', { params: { includeInactive } }),
+  getAll: (includeInactive = true, config = {}) => api.get('/customer-groups', { ...config, params: { ...config.params, includeInactive } }),
   getActive: () => api.get('/customer-groups/active'),
   getById: (id) => api.get(`/customer-groups/${id}`),
   create: (data) => api.post('/customer-groups', data),
   update: (id, data) => api.put(`/customer-groups/${id}`, data),
   toggleActive: (id) => api.patch(`/customer-groups/${id}/toggle-active`),
-  delete: (id) => api.delete(`/customer-groups/${id}`),
+  changeStatus: (id, status, reason) => api.patch(`/customer-groups/${id}/status`, {status, reason}),
+  delete: (id, reason) => api.delete(`/customer-groups/${id}`, {params:{reason}}),
 };
 
 export const routeApi = customerGroupApi;

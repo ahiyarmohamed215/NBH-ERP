@@ -34,7 +34,7 @@ export const DEFAULT_MODULE_TABS={
 
 export const moduleTabs={
   dashboard:{'':['DASHBOARD_VIEW','REPORT_VIEW','INVENTORY_VIEW']},
-  customers:{list:['CUSTOMER_VIEW'],groups:['CUSTOMER_VIEW'],history:['CUSTOMER_VIEW'],targets:['CUSTOMER_TARGET_VIEW']},
+  customers:{list:['CUSTOMER_VIEW'],groups:['CUSTOMER_VIEW'],targets:['CUSTOMER_TARGET_VIEW']},
   employees:{list:['USER_VIEW'],'pending-approvals':['USER_MANAGE'],'password-resets':['USER_VIEW'],roles:['ROLE_VIEW']},
   inventory:{'inventory-list':['INVENTORY_VIEW'],adjustments:['INVENTORY_VIEW','INVENTORY_ADJUST'],'pos-quotas':['INVENTORY_VIEW'],products:['PRODUCT_VIEW'],warehouses:['WAREHOUSE_VIEW'],brands:['BRAND_VIEW','PRODUCT_VIEW'],categories:['CATEGORY_VIEW','PRODUCT_VIEW']},
   purchasing:{suppliers:['SUPPLIER_VIEW'],grn:['GRN_VIEW'],gtn:['GTN_VIEW'],prn:['PRN_VIEW'],'purchase-orders':['SUPPLIER_VIEW','SUPPLIER_MANAGE','PURCHASE_MANAGE']},

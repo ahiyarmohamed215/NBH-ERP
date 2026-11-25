@@ -89,6 +89,13 @@ public class CustomerController {
         return ResponseEntity.ok(ApiResponse.ok("Customer status updated", null));
     }
 
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    public ResponseEntity<ApiResponse<CustomerDto>> changeStatus(@PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.common.dto.RecordStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(customerService.changeStatus(id, request.status(), request.reason())));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
     @Operation(summary = "Delete a customer")

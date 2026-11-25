@@ -170,8 +170,9 @@ test('delivery routes share the group workspace without staff and preserve route
   await act(async()=>root.render(React.createElement(AuthProvider,null,React.createElement(ToastProvider,null,React.createElement(Customers,{activeSubTab:'groups'})))));
   await act(async()=>[...host.querySelectorAll('h3')].find(node=>node.textContent==='Reference group').click());
   const groupDialog=host.querySelector('[aria-label="Customer Group Details"]');
-  const groupSplit=groupDialog.querySelector('.customer-group-dialog-body');
-  assert.deepEqual({width:groupDialog.style.maxWidth,height:groupDialog.style.height,columns:groupSplit.style.gridTemplateColumns,headers:[...groupSplit.children[1].querySelectorAll('th')].map(cell=>cell.textContent)},{...routeLayout,columns:'minmax(280px, 340px) 1fr'},'Customer Group popup keeps its existing layout and table');
+  assert.ok(groupDialog.classList.contains('purchase-inspection') && groupDialog.classList.contains('allocation-inspection'),'Customer Group popup matches Inventory Allocation popup view layout');
+  assert.ok(groupDialog.querySelector('.purchase-inspection-details-card'));
+  assert.deepEqual([...groupDialog.querySelectorAll('.purchase-inspection-table th')].map(cell=>cell.textContent),['Customer code','Customer','Contact person','Phone','Status']);
 
  }finally{await act(async()=>new Promise(resolve=>setTimeout(resolve,5100)));await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });

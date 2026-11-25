@@ -171,7 +171,6 @@ function AppContent() {
         subItems: [
           { id: 'list', label: 'Customer List', permission: 'CUSTOMER_MANAGE' },
           { id: 'groups', label: 'Customer Groups', permission: 'CUSTOMER_MANAGE' },
-          { id: 'history', label: 'Customer History', permission: 'CUSTOMER_MANAGE' },
           { id: 'targets', label: 'Range & Targets', permission: 'CUSTOMER_MANAGE' },
         ],
       },
@@ -391,9 +390,6 @@ function AppContent() {
     } else if (view === 'customers') {
       targetView = 'customers';
       effectiveSub = sub || effectiveSub || 'list';
-    } else if (view === 'customer-history' || view === 'customer_history') {
-      targetView = 'customers';
-      effectiveSub = 'history';
     } else if (view === 'customer-groups' || view === 'routes') {
       targetView = 'customers';
       effectiveSub = 'groups';

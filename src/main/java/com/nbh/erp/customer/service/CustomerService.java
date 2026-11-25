@@ -78,12 +78,14 @@ public class CustomerService {
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "customerCode", idOrPublicId));
     }
 
+    @Transactional(readOnly = true)
     public CustomerDto getCustomerByIdOrPublicId(String idOrPublicId) {
         Customer customer = findEntityByIdOrPublicId(idOrPublicId);
-        CustomerRepository.requireActive(customer);
+        customer.requireNotDeleted();
         return accounts.enrich(CustomerDto.from(customer));
     }
 
+    @Transactional(readOnly = true)
     public CustomerDto getCustomerById(Long id) {
         Customer customer = customerRepository.findByIdAndIsActiveTrue(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", id));
@@ -191,6 +193,24 @@ public class CustomerService {
 
         auditLogService.log("CUSTOMER_STATUS", "CUSTOMERS", "Customer", customer.getCustomerCode(),
                 String.format("Set customer '%s' (Code: %s) active status to %s", customer.getName(), customer.getCustomerCode(), customer.getIsActive()));
+    }
+
+    @Transactional
+    public CustomerDto changeStatus(Long id, String target, String reason) {
+        reason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
+        if (!Set.of("ACTIVE", "INACTIVE").contains(target)) throw new BusinessException("Customer status must be ACTIVE or INACTIVE");
+        Customer customer = customerRepository.findAnyByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", id));
+        SecurityUtils.enforceCanEdit("CUSTOMER", "Customer: " + customer.getName());
+        customer.requireNotDeleted();
+        boolean active = "ACTIVE".equals(target);
+        if (Boolean.TRUE.equals(customer.getIsActive()) != active) customer.setStatusReason(reason);
+        customer.setIsActive(active);
+        if (active) customer.setDraft(false);
+        Customer saved = customerRepository.save(customer);
+        auditLogService.log("CUSTOMER_STATUS", "CUSTOMERS", "Customer", saved.getCustomerCode(),
+                "Set customer status to " + target + ": " + reason);
+        return accounts.enrich(CustomerDto.from(saved));
     }
 
     @Transactional

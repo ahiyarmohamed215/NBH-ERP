@@ -106,3 +106,18 @@
 .delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button):focus-visible{outline:2px solid #a16207;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.delivery-theme :is(.delivery-dispatch-button,.delivery-complete-button){transition:none}}
 
+
+.delivery-workspace .delivery-urgent-button {
+  background: #fee2e2 !important;
+  border: 1px solid #fecaca !important;
+  color: #991b1b !important;
+}
+.delivery-workspace .delivery-urgent-button:hover:not(:disabled) {
+  background: #fecaca !important;
+  border-color: #fca5a5 !important;
+  color: #7f1d1d !important;
+}
+.delivery-workspace .delivery-urgent-button:focus-visible {
+  outline: 2px solid #b91c1c;
+  outline-offset: 2px;
+}

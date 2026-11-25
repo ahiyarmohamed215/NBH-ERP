@@ -366,14 +366,6 @@ export const ROUTE_DEFINITIONS = [
     permission: 'CUSTOMER_VIEW',
   },
   {
-    path: '/customers/history',
-    view: 'customers',
-    tab: 'history',
-    title: 'Customer History',
-    moduleName: 'Customers',
-    permission: 'CUSTOMER_VIEW',
-  },
-  {
     path: '/customers/targets',
     view: 'customers',
     tab: 'targets',
@@ -634,9 +626,11 @@ export const ROUTE_DEFINITIONS = [
  */
 export function matchRoute(pathname) {
   // Normalize pathname: remove trailing slash (except root)
-  const normalized = pathname.length > 1 && pathname.endsWith('/')
+  const normalizedPath = pathname.length > 1 && pathname.endsWith('/')
     ? pathname.slice(0, -1)
     : (pathname || '/');
+  // Retired customer history bookmarks open the directory, not a customer detail lookup.
+  const normalized = normalizedPath === '/customers/history' ? '/customers' : normalizedPath;
 
   // Exact match first
   if (normalized === '/' || normalized === '') {
@@ -708,7 +702,6 @@ export function buildUrl(view, tab = '', params = {}) {
       return '/inventory/balances';
     case 'customers':
       if (tab === 'groups') return '/customers/groups';
-      if (tab === 'history') return '/customers/history';
       if (tab === 'targets') return '/customers/targets';
       return '/customers';
     case 'purchasing':
@@ -786,7 +779,6 @@ export function resolveLegacyHash(hash) {
     allocation: '/inventory/allocation',
     customers: '/customers',
     'customer-groups': '/customers/groups',
-    'customer-history': '/customers/history',
     targets: '/customers/targets',
     purchasing: '/purchasing/suppliers',
     suppliers: '/purchasing/suppliers',

@@ -36,7 +36,7 @@ test('Enterprise Route Table - All required routes are defined', () => {
   assert.ok(paths.includes('/customers'));
   assert.ok(paths.includes('/customers/:publicId'));
   assert.ok(paths.includes('/customers/groups'));
-  assert.ok(paths.includes('/customers/history'));
+  assert.ok(!paths.includes('/customers/history'));
   assert.ok(paths.includes('/customers/targets'));
 
   // Purchasing
@@ -228,4 +228,11 @@ test('Public ID Pilot - Matches only 26-character Base32 lowercase identifiers w
   const validCus = 'cus_abcdefghjkmnpq0123456789';
   const matchCus = matchRoute(`/customers/${validCus}`);
   assert.equal(matchCus.params.publicId, validCus);
+});
+
+test('retired customer history links resolve to customer directory', () => {
+  const match = matchRoute('/customers/history');
+  assert.equal(match.route.path, '/customers');
+  assert.deepEqual(match.params, {});
+  assert.equal(buildUrl('customers', 'history'), '/customers');
 });

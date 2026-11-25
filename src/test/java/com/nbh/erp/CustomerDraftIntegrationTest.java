@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CustomerDraftIntegrationTest {
     @Autowired CustomerService customers;
     @Autowired CustomerRepository repository;
+    @Autowired jakarta.persistence.EntityManager entityManager;
 
     private CreateCustomerRequest request(String name, boolean draft) {
         var request = new CreateCustomerRequest();
@@ -52,4 +53,48 @@ class CustomerDraftIntegrationTest {
         assertThrows(com.nbh.erp.common.exception.BusinessException.class,
             () -> customers.updateCustomer(created.getId(), request("Live customer", true)));
     }
+    @Test void statusChangeReasonPersistsAndIsReturnedInCustomerDetails() {
+        var created = customers.createCustomer(request("Reason customer", false));
+        var inactive = customers.changeStatus(created.getId(), "INACTIVE", "  Account temporarily closed  ");
+        assertEquals("INACTIVE", inactive.getStatus());
+        assertEquals("Account temporarily closed", inactive.getStatusReason());
+        repository.flush();
+        entityManager.clear();
+        assertEquals("Account temporarily closed", customers.getDirectoryCustomers().stream().filter(c -> c.getId().equals(created.getId())).findFirst().orElseThrow().getStatusReason());
+        var active = customers.changeStatus(created.getId(), "ACTIVE", "Account reopened");
+        assertEquals("ACTIVE", active.getStatus());
+        assertEquals("Account reopened", active.getStatusReason());
+        assertEquals("Account reopened", customers.getDirectoryCustomers().stream().filter(c -> c.getId().equals(created.getId())).findFirst().orElseThrow().getStatusReason());
+    }
+
+    @Test void statusChangesRequireValidTargetAndReason() {
+        var created = customers.createCustomer(request("Validated status customer", false));
+        for (String reason : new String[]{"", "   ", "x".repeat(1001)}) {
+            assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> customers.changeStatus(created.getId(), "INACTIVE", reason));
+        }
+        assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> customers.changeStatus(created.getId(), "DRAFT", "Invalid transition"));
+        assertEquals("ACTIVE", customers.getCustomerById(created.getId()).getStatus());
+    }
+
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void customerPopupResolvesActiveAndInactiveDetailsWithoutAnOuterTransaction() {
+        var created = customers.createCustomer(request("Popup details customer", false));
+        try {
+            assertEquals(created.getId(), customers.getCustomerByIdOrPublicId(created.getPublicId()).getId());
+            customers.changeStatus(created.getId(), "INACTIVE", "Customer account on hold");
+            var details = customers.getCustomerByIdOrPublicId(created.getPublicId());
+            assertEquals("INACTIVE", details.getStatus());
+            assertEquals("Customer account on hold", details.getStatusReason());
+            assertEquals(created.getId(), customers.getCustomerByIdOrPublicId(created.getId().toString()).getId());
+            var deleted = repository.findById(created.getId()).orElseThrow();
+            deleted.setDeletedAt(java.time.LocalDateTime.now());
+            repository.saveAndFlush(deleted);
+            assertThrows(com.nbh.erp.common.exception.BusinessException.class,
+                    () -> customers.getCustomerByIdOrPublicId(created.getPublicId()));
+        } finally {
+            repository.deleteById(created.getId());
+        }
+    }
+
 }

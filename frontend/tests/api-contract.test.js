@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import axios from 'axios';
-import api, { fetchAllPages } from '../src/api/apiClient.js';
+import api, { fetchAllPages, customerGroupApi, salesmanApi, clearApiCache } from '../src/api/apiClient.js';
 import { invoiceTotal, formatBusinessDate } from '../src/utils/invoiceMapping.js';
 const values = new Map();
 globalThis.localStorage = { getItem:k=>values.get(k)||null, setItem:(k,v)=>values.set(k,v), removeItem:k=>values.delete(k) };
@@ -22,4 +22,43 @@ test('bearer authorization and retry key are attached',async()=>{
  values.set('nbh_token','test-token');
  api.defaults.adapter=async config=>{assert.equal(config.headers.Authorization,'Bearer test-token');assert.ok(config.headers['Idempotency-Key']);return {status:200,headers:{},config,data:{data:{id:1}}};};
  await api.post('/invoices',{});values.clear();
+});
+
+test('customer group and staff refreshes bypass stale in-flight directory requests', async () => {
+ const originalAdapter = api.defaults.adapter;
+ const calls = [];
+ let releasePrevious, timeout, previousRead;
+ let markStarted;
+ const started = new Promise(resolve => {markStarted=resolve;});
+ api.defaults.adapter = async config => {
+  calls.push(config);
+  const response = name => ({status:200,headers:{},config,data:{success:true,data:[{id:1,name}]}});
+  if (config.url === '/customer-groups' && !config.force) {
+   return new Promise(resolve => {releasePrevious=()=>resolve(response('old'));markStarted();});
+  }
+  return response(config.url === '/customer-groups' ? 'fresh' : 'fresh staff');
+ };
+ try {
+  clearApiCache();
+  previousRead = customerGroupApi.getAll(true);
+  await started;
+  const refresh = {force:true,skipCache:true,skipDedupe:true};
+  const fresh = await Promise.race([
+   customerGroupApi.getAll(true, refresh),
+   new Promise((resolve,reject) => {timeout=setTimeout(()=>reject(new Error('Refresh reused the pending old request')),5000);})
+  ]);
+  clearTimeout(timeout);
+  assert.equal(fresh.data[0].name, 'fresh');
+  assert.equal(calls.length, 2, 'Manual refresh reaches the backend before an older request completes');
+  assert.equal(calls[1].params.includeInactive, true);
+  assert.equal(calls[1].skipCache, true);
+  assert.equal(calls[1].skipDedupe, true);
+  releasePrevious();
+  assert.equal((await previousRead).data[0].name, 'old');
+  assert.equal((await salesmanApi.getPosStaff(refresh)).data[0].name, 'fresh staff');
+  assert.equal(calls.at(-1).force, true, 'Staff lookup also supports manual refresh');
+ } finally {
+  clearTimeout(timeout);releasePrevious?.();await previousRead;
+  api.defaults.adapter=originalAdapter;clearApiCache();
+ }
 });

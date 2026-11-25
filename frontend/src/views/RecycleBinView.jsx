@@ -35,6 +35,7 @@ const labels = {
   ALLOCATION: 'Inventory allocation',
   USER: 'Employee',
   CUSTOMER: 'Customer',
+  CUSTOMER_GROUP: 'Customer group',
 };
 
 const entityIcons = {
@@ -48,6 +49,7 @@ const entityIcons = {
   ALLOCATION: ShieldCheck,
   USER: Users,
   CUSTOMER: Users,
+  CUSTOMER_GROUP: Users,
 };
 
 export default function RecycleBinView() {

@@ -30,6 +30,7 @@ public class CustomerDto {
     private BigDecimal currentBalance;
     private BigDecimal advanceBalance;
     private Boolean isActive;
+    private String statusReason;
     private Boolean draft;
 
     public String getStatus() {
@@ -95,6 +96,7 @@ public class CustomerDto {
                 .creditLimit(c.getCreditLimit())
                 .currentBalance(c.getCurrentBalance())
                 .isActive(c.getIsActive())
+                .statusReason(c.getStatusReason())
                 .draft(c.getDraft())
                 .customerGroupId(groupId)
                 .customerGroupName(groupName)

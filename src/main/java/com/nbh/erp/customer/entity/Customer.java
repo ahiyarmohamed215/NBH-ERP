@@ -66,6 +66,9 @@ public class Customer extends com.nbh.erp.common.entity.RecyclableEntity impleme
     @Builder.Default
     private Boolean isActive = true;
 
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
     @Column(nullable = false)
     @Builder.Default
     private Boolean draft = false;

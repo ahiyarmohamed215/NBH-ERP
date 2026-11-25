@@ -32,6 +32,7 @@ const entityIcons = {
   ALLOCATION: ShieldCheck,
   USER: Users,
   CUSTOMER: Users,
+  CUSTOMER_GROUP: Users,
 };
 
 export function formatRecycleBinDate(isoString) {

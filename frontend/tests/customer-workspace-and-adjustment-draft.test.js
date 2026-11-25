@@ -1,24 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { createServer } from 'vite';
+import { Window } from 'happy-dom';
 
 test('Draft-only adjustment buttons, Employee workspace fix, and 2-column CustomerEditorModal', async () => {
+  const window = new Window();
+  const document = window.document;
+
+  globalThis.window = window;
+  globalThis.document = document;
+  globalThis.localStorage = window.localStorage;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const { createRoot } = await import('react-dom/client');
   const server = await createServer({
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, hmr: false },
     appType: 'custom',
+    optimizeDeps: { noDiscovery: true, include: [] },
   });
 
   try {
-    const { Window } = await import('happy-dom');
-    const window = new Window({ url: 'http://localhost:3000' });
-    const document = window.document;
-
-    globalThis.window = window;
-    globalThis.document = document;
-    globalThis.localStorage = window.localStorage;
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
     // Load components
     const { default: AdjustmentTable } = await server.ssrLoadModule('/src/components/AdjustmentTable.jsx');
@@ -56,7 +58,7 @@ test('Draft-only adjustment buttons, Employee workspace fix, and 2-column Custom
     const draftRowEditBtn = rows[0].querySelector('button[aria-label="Edit Adjustment"]');
     const draftRowCancelBtn = rows[0].querySelector('button[aria-label="Cancel Adjustment"]');
     assert.ok(draftRowEditBtn, 'DRAFT record must have Edit button in table');
-    assert.ok(draftRowCancelBtn, 'DRAFT record must have Cancel button in table');
+    assert.equal(draftRowCancelBtn, null, 'Cancel is available from details rather than the table');
 
     // Row 1 (COMPLETED): Must NOT have Edit or Cancel buttons
     const completedRowEditBtn = rows[1].querySelector('button[aria-label="Edit Adjustment"]');
@@ -135,9 +137,9 @@ test('Draft-only adjustment buttons, Employee workspace fix, and 2-column Custom
       );
     });
 
-    // Check workspace shell & 2-column structure
-    const customerWorkspace = host.querySelector('.supplier-workspace-shell .allocation-workspace.supplier-editor');
-    assert.ok(customerWorkspace, 'CustomerEditorModal must use supplier-workspace-shell and allocation-workspace layout');
+    // Check workspace shell & 2-column structure matching EmployeeEditorModal spacing
+    const customerWorkspace = host.querySelector('.supplier-workspace-shell.customer-workspace-shell .allocation-workspace.supplier-editor.customer-editor');
+    assert.ok(customerWorkspace, 'CustomerEditorModal must use customer-workspace-shell and customer-editor layout classes');
 
     // Left side: User input fields
     const fields = customerWorkspace.querySelector('fieldset.supplier-editor-fields');
@@ -174,6 +176,7 @@ test('Draft-only adjustment buttons, Employee workspace fix, and 2-column Custom
     assert.equal(closed, true, 'Cancel button triggers onClose');
 
   } finally {
+    await act(async () => root.unmount());
     await server.close();
     if (globalThis.window?.happyDOM) {
       await globalThis.window.happyDOM.close();

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Save, LoaderCircle, Users } from 'lucide-react';
+import { X, Save, LoaderCircle, Users, Phone } from 'lucide-react';
 import StatusBadge from './StatusBadge';
-import InternationalPhoneInput from './InternationalPhoneInput';
+import { signupPhoneInput } from '../utils/authValidation';
 import { phoneCountry, phoneError } from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
 import './AllocationWorkspace.css';
+import '../views/CustomersHub.css';
 
 export default function CustomerEditorModal({
   form,
@@ -86,9 +87,9 @@ export default function CustomerEditorModal({
   const displayCode = editing?.code || editing?.customerCode || form.code || 'Generated automatically';
 
   return (
-    <div className="supplier-workspace-shell purchasing-no-shadows">
+    <div className="supplier-workspace-shell purchasing-no-shadows customer-workspace-shell">
       <div
-        className="allocation-workspace supplier-editor supplier-workspace"
+        className="allocation-workspace supplier-editor supplier-workspace customer-editor"
         aria-labelledby="customer-editor-title"
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !event.defaultPrevented && !saving) {
@@ -169,23 +170,38 @@ export default function CustomerEditorModal({
                 />
               </label>
 
-              <div className="supplier-editor-field">
+              <label className="supplier-editor-field" htmlFor="customer-phone">
                 <span>Contact Number</span>
-                <InternationalPhoneInput
-                  value={form.phone}
-                  country={form.phoneCountry || phoneCountry(form.phone)}
-                  error={errors.phone}
-                  onBlur={() => blur('phone')}
-                  onChange={(value) => change('phone', value)}
-                  onCountryChange={(value) => {
-                    setForm((prev) => ({ ...prev, phoneCountry: value }));
-                    setErrors((prev) => ({
-                      ...prev,
-                      phone: phoneError(form.phone, value),
-                    }));
-                  }}
-                />
-              </div>
+                <div className="employee-registration-phone">
+                  <span className="employee-phone-prefix" aria-hidden="true"><Phone size={15} /><span>+94</span></span>
+                  <input
+                    className="erp-field"
+                    id="customer-phone"
+                    name="phone"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    aria-label="Contact number"
+                    aria-invalid={Boolean(errors.phone)}
+                    aria-describedby={errors.phone ? "customer-error-phone" : undefined}
+                    placeholder="771234567"
+                    pattern="[0-9]{9}"
+                    maxLength={9}
+                    value={signupPhoneInput(form.phone || '')}
+                    onBlur={() => blur('phone')}
+                    onChange={(event) => {
+                      setForm(previous => ({ ...previous, phoneCountry: 'LK' }));
+                      change('phone', signupPhoneInput(event.target.value, signupPhoneInput(form.phone || '')));
+                    }}
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      setForm(previous => ({ ...previous, phoneCountry: 'LK' }));
+                      change('phone', signupPhoneInput(event.clipboardData.getData('text')));
+                    }}
+                  />
+                </div>
+                {errors.phone && <small id="customer-error-phone" className="supplier-field-error" role="alert">{errors.phone}</small>}
+              </label>
 
               <label className="supplier-editor-field" htmlFor="customer-email">
                 <span>Email Address</span>
@@ -248,22 +264,12 @@ export default function CustomerEditorModal({
                 <h4>Customer Profile</h4>
                 <strong>{form.name || '—'}</strong>
                 <dl>
-                  <div>
+                  {editing && <div>
                     <dt>Status</dt>
                     <dd>
-                      <StatusBadge
-                        status={
-                          editing?.draft || (!editing && isDraft)
-                            ? 'DRAFT'
-                            : editing
-                            ? (editing.isActive ?? editing.active) !== false
-                              ? 'ACTIVE'
-                              : 'INACTIVE'
-                            : 'ACTIVE'
-                        }
-                      />
+                      <StatusBadge status={editing.draft ? 'DRAFT' : (editing.isActive ?? editing.active) !== false ? 'ACTIVE' : 'INACTIVE'} />
                     </dd>
-                  </div>
+                  </div>}
                   <div>
                     <dt>Customer code</dt>
                     <dd>{displayCode}</dd>
@@ -276,7 +282,7 @@ export default function CustomerEditorModal({
                 <dl>
                   {[
                     ['Contact person', form.contactPerson],
-                    ['Phone', form.phone],
+                    ['Phone', form.phone ? (form.phone.startsWith('+') ? form.phone : `+94 ${signupPhoneInput(form.phone)}`) : '—'],
                     ['Email', form.email],
                   ].map(([label, value]) => (
                     <div key={label}>
