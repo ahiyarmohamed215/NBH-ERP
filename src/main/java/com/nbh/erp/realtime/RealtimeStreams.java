@@ -150,7 +150,6 @@ public class RealtimeStreams {
             case "quotations" -> SecurityUtils.canRead("QUOTATION");
             case "delivery" -> SecurityUtils.canRead("DELIVERY");
             case "dashboard" -> SecurityUtils.canRead("DASHBOARD");
-            case "reports" -> SecurityUtils.canRead("REPORT");
             case "audit" -> SecurityUtils.canRead("AUDIT");
             // All signed-in users must reconcile their own profile after access changes. No user/role data is sent.
             case "users", "roles" -> true;

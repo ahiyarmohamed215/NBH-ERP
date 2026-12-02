@@ -107,7 +107,7 @@ public class CustomerService {
         }
 
         List<Long> groupIds = request.getEffectiveCustomerGroupIds();
-        Set<com.nbh.erp.customergroup.entity.CustomerGroup> groups = new HashSet<>();
+        Set<com.nbh.erp.customergroup.entity.CustomerGroup> groups = new java.util.LinkedHashSet<>();
         if (groupIds != null && !groupIds.isEmpty()) {
             groups.addAll(assignmentPolicy.customerGroups(groupIds));
         }
@@ -138,11 +138,19 @@ public class CustomerService {
 
     @Transactional
     public CustomerDto updateCustomer(Long id, CreateCustomerRequest request) {
+        boolean hasGroupUpdate = request.getCustomerGroupIds() != null
+                || request.getCustomerGroupId() != null
+                || request.getRouteIds() != null
+                || request.getRouteId() != null;
+        List<com.nbh.erp.customergroup.entity.CustomerGroup> requestedGroups = hasGroupUpdate
+                ? assignmentPolicy.customerGroups(request.getEffectiveCustomerGroupIds())
+                : null;
+
         Customer customer = customerRepository.findAnyByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", id));
+        customer.requireNotDeleted();
 
         if (!Boolean.TRUE.equals(customer.getDraft())) {
-            CustomerRepository.requireActive(customer);
             if (Boolean.TRUE.equals(request.getDraft())) throw new BusinessException("An existing customer cannot be changed to a draft");
         }
 
@@ -171,6 +179,14 @@ public class CustomerService {
         if (request.getCreditLimit() != null) {
             customer.setCreditLimit(request.getCreditLimit());
         }
+        if (requestedGroups != null) {
+            Set<com.nbh.erp.customergroup.entity.CustomerGroup> nextGroups = new java.util.LinkedHashSet<>(requestedGroups);
+            com.nbh.erp.customergroup.entity.CustomerGroup primaryGroup = requestedGroups.isEmpty() ? null : requestedGroups.get(0);
+            customer.setCustomerGroup(null);
+            customer.getCustomerGroups().clear();
+            customer.getCustomerGroups().addAll(nextGroups);
+            customer.setCustomerGroup(primaryGroup);
+        }
 
         Customer saved = customerRepository.save(customer);
 
@@ -186,9 +202,11 @@ public class CustomerService {
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", id));
 
         SecurityUtils.enforceCanEdit("CUSTOMER", "Customer: " + customer.getName());
+        if (Boolean.TRUE.equals(customer.getDraft())) {
+            throw new BusinessException("Continue and save the draft customer in Edit before changing status");
+        }
 
         customer.setIsActive(!customer.getIsActive());
-        if (Boolean.TRUE.equals(customer.getIsActive())) customer.setDraft(false);
         customerRepository.save(customer);
 
         auditLogService.log("CUSTOMER_STATUS", "CUSTOMERS", "Customer", customer.getCustomerCode(),
@@ -203,10 +221,12 @@ public class CustomerService {
                 .orElseThrow(() -> new ResourceNotFoundException("Customer", "id", id));
         SecurityUtils.enforceCanEdit("CUSTOMER", "Customer: " + customer.getName());
         customer.requireNotDeleted();
+        if (Boolean.TRUE.equals(customer.getDraft())) {
+            throw new BusinessException("Continue and save the draft customer in Edit before changing status");
+        }
         boolean active = "ACTIVE".equals(target);
         if (Boolean.TRUE.equals(customer.getIsActive()) != active) customer.setStatusReason(reason);
         customer.setIsActive(active);
-        if (active) customer.setDraft(false);
         Customer saved = customerRepository.save(customer);
         auditLogService.log("CUSTOMER_STATUS", "CUSTOMERS", "Customer", saved.getCustomerCode(),
                 "Set customer status to " + target + ": " + reason);

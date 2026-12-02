@@ -20,10 +20,28 @@
   flex-shrink:0;
   box-sizing:border-box;
 }
+.customers-page .customers-reset:hover:not(:disabled) {
+  background:#e2e8f0;
+  border-color:#cbd5e1;
+  color:#475569;
+}
+/* Reduce customer popup width by 2 inches from 1280px and align sections evenly. */
+.customer-details-modal.master-details-modal.purchase-inspection {
+  width: min(1088px, 96vw);
+  max-width: 1088px;
+}
+.customer-details-modal .purchase-inspection-header {
+  padding: 18px 24px;
+  border-bottom: 1px solid #edf0f4;
+}
+.customer-details-modal.master-details-modal .master-details-management {
+  margin-inline: 24px;
+  padding: 14px 0;
+}
 .customer-details-modal.master-details-modal .master-details-management .btn { padding:8px 16px !important; }
-/* Align customer details in three columns, with a full-width status reason. */
+/* Align customer details in three columns with natural height and full-width status reason. */
 .customer-details-modal.master-details-modal.master-details-uniform {
-  height: min(calc(492px - 1cm), calc(100dvh - 24px));
+  height: auto;
   min-height: 0;
   max-height: calc(100dvh - 24px);
 }
@@ -36,14 +54,21 @@
 .customer-details-modal.master-details-modal.record-details-compact .master-details-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 14px 24px;
+  gap: 16px 24px;
+  padding: 20px 24px;
 }
 .customer-details-modal.master-details-modal .master-details-grid > div { grid-column: span 1; min-width: 0; align-self: start; }
-.customer-details-modal.master-details-modal .master-details-grid > .master-details-wide { grid-column: 1 / -1; }
+.customer-details-modal.master-details-modal .master-details-grid > .master-details-wide {
+  grid-column: 1 / -1;
+  padding-top: 14px;
+  border-top: 1px solid #edf0f4;
+}
 .customer-details-modal.master-details-modal .master-details-grid dt { margin: 0 0 4px; line-height: 18px; }
 .customer-details-modal.master-details-modal .master-details-grid dd { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-@media (max-width: 600px) {
-  .customer-details-modal.master-details-modal.record-details-compact .master-details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+@media (max-width: 720px) {
+  .customer-details-modal.master-details-modal.record-details-compact .master-details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 16px; }
+  .customer-details-modal .purchase-inspection-header { padding: 16px; }
+  .customer-details-modal.master-details-modal .master-details-management { margin-inline: 16px; }
 }
 @media (max-width: 420px) {
   .customer-details-modal.master-details-modal.record-details-compact .master-details-grid { grid-template-columns: minmax(0, 1fr); }
@@ -120,13 +145,13 @@
 .route-view-notes dd{font-weight:400;white-space:pre-wrap}
 .route-view-fields>div:last-child{grid-column:1/-1}
 @media(max-width:480px){.route-view-notes,.route-view-fields{grid-template-columns:minmax(0,1fr);gap:16px}}
-.customer-group-dialog:is([aria-label="Delivery Route Details"],[aria-label="Customer Group Details"]){height:auto!important;max-height:calc(100dvh - 24px);overflow-y:auto!important;box-sizing:border-box;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}
-.customer-group-dialog:is([aria-label="Delivery Route Details"],[aria-label="Customer Group Details"])::-webkit-scrollbar{display:none;width:0;height:0}
-.customer-group-dialog:is([aria-label="Delivery Route Details"],[aria-label="Customer Group Details"]) .customer-group-dialog-body{flex:0 0 auto!important;overflow:visible!important;align-items:stretch}
-.customer-group-dialog:is([aria-label="Delivery Route Details"],[aria-label="Customer Group Details"]) :is([aria-label="Route details"],[aria-label="Customer group details"]){overflow:visible!important;min-width:0}
-.customer-group-dialog:is([aria-label="Delivery Route Details"],[aria-label="Customer Group Details"]) :is([aria-label="Assigned customers"],.customer-group-view-members) .erp-table-frame{max-height:400px;min-height:180px}
+.customer-group-dialog[aria-label="Delivery Route Details"]{height:auto!important;max-height:calc(100dvh - 24px);overflow-y:auto!important;box-sizing:border-box;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}
+.customer-group-dialog[aria-label="Delivery Route Details"]::-webkit-scrollbar{display:none;width:0;height:0}
+.customer-group-dialog[aria-label="Delivery Route Details"] .customer-group-dialog-body{flex:0 0 auto!important;overflow:visible!important;align-items:stretch}
+.customer-group-dialog[aria-label="Delivery Route Details"] [aria-label="Route details"]{overflow:visible!important;min-width:0}
+.customer-group-dialog[aria-label="Delivery Route Details"] :is([aria-label="Assigned customers"],.customer-group-view-members) .erp-table-frame{max-height:400px;min-height:180px}
 @media(max-height:700px){
- .customer-group-dialog:is([aria-label="Delivery Route Details"],[aria-label="Customer Group Details"]) .customer-group-dialog-body{padding:12px 22px!important}
+ .customer-group-dialog[aria-label="Delivery Route Details"] .customer-group-dialog-body{padding:12px 22px!important}
  .route-view-heading{margin-bottom:12px}
  .route-view-notes{padding-bottom:14px;margin-bottom:14px}
  .route-view-fields{gap:14px 24px}
@@ -175,6 +200,65 @@
   padding: 0 !important;
 }
 
+.customer-editor.supplier-workspace .supplier-editor-fields {
+  grid-template-rows: auto auto auto auto minmax(80px, 1fr);
+  align-content: stretch;
+  align-self: stretch;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.customer-editor.range-tier-editor.supplier-workspace .supplier-editor-fields {
+  grid-template-rows: auto auto minmax(80px, 1fr);
+}
+
+.customer-editor.supplier-workspace .customer-address-field {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.customer-editor.supplier-workspace .customer-address-field > textarea {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 80px;
+  resize: vertical;
+}
+
+.customer-editor .allocation-inline-review .allocation-receipt-heading {
+  padding-bottom: 12px;
+}
+
+.customer-editor .allocation-inline-review .allocation-receipt-heading p {
+  display: block;
+}
+
+.customer-editor .allocation-inline-review .allocation-receipt-notes {
+  padding: 10px 0 0;
+}
+
+@media (max-height: 720px) {
+  .customer-editor .allocation-inline-review .allocation-receipt-heading {
+    padding-bottom: 9px;
+  }
+  .customer-editor .allocation-inline-review .allocation-receipt-section {
+    padding: 8px 0;
+  }
+  .customer-editor .allocation-inline-review .allocation-receipt-notes {
+    padding: 8px 0 0;
+  }
+}
+
+.customer-editor .allocation-inline-review .customer-summary-groups-row {
+  align-items: center;
+}
+
+.customer-summary-group-chips {
+  margin-top: 0;
+  justify-content: flex-end;
+}
+
 .customer-editor .supplier-editor-field {
   gap: 4px !important;
 }
@@ -204,6 +288,14 @@
 @media (max-width: 700px) {
   .customer-editor .allocation-workspace-body {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .customer-editor.supplier-workspace .supplier-editor-fields {
+    grid-template-rows: auto;
+    min-height: 0;
+  }
+  .customer-editor.supplier-workspace .customer-address-field > textarea {
+    flex: 0 0 auto;
+    height: 80px;
   }
 }
 
@@ -402,6 +494,7 @@
   color: #0f172a;
 }
 .customer-group-card-code {
+  display: inline-block;
   font-size: var(--erp-text-caption);
   color: #64748b;
   font-family: monospace;
@@ -463,51 +556,4 @@
   flex-shrink: 0;
 }
 
-.customers-nav-chevron {
-  transition: transform 0.15s ease;
-}
-.erp-tab[aria-expanded="true"] .customers-nav-chevron {
-  transform: rotate(180deg);
-}
-.customers-range-nav-menu {
-  position: fixed;
-  z-index: 1200;
-  background: #ffffff;
-  border: 1px solid var(--erp-field-border, #cbd5e1);
-  border-radius: 8px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 190px;
-  box-sizing: border-box;
-}
-.customers-range-nav-menu [role="menuitem"] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--erp-text, #334155);
-  font-family: var(--font-sans, inherit);
-  font-size: var(--erp-text-body, 0.84rem);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-.customers-range-nav-menu [role="menuitem"]:hover,
-.customers-range-nav-menu [role="menuitem"]:focus-visible {
-  background: #f0f9ff;
-  color: var(--erp-accent, #0284c7);
-  outline: none;
-}
-.customers-range-nav-menu [role="menuitem"][data-selected="true"] {
-  background: #f0f9ff;
-  color: var(--erp-accent, #0284c7);
-  font-weight: 600;
-}
 .customer-group-view-footer {display:flex;justify-content:flex-end;padding:12px 22px;border-top:1px solid #e2e8f0;flex-shrink:0;}

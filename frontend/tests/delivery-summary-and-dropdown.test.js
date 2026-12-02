@@ -139,19 +139,19 @@ test('delivery workspace removes summary details, route filter has draft/active/
 
     // Verify order of inputs:
     // Line 1: Delivery route and Vehicle
-    // Line 2: Scheduled date and Planned departure
+    // Line 2: Planned departure and Planned arrival
     // Line 3: Driver and Delivery assistant
     // Line 4: Remarks / notes
     const routeSelect = host.querySelector('[aria-label="Delivery route"]');
     const vehicleSelect = host.querySelector('[aria-label="Vehicle"]');
-    const dateInput = host.querySelector('[aria-label="Scheduled date"]');
     const departureInput = host.querySelector('[aria-label="Planned departure"]');
+    const arrivalInput = host.querySelector('[aria-label="Planned arrival"]');
     const driverSelect = host.querySelector('[aria-label="Driver"]');
     const assistantSelect = host.querySelector('[aria-label="Delivery assistant"]');
     const notesArea = host.querySelector('[aria-label="Delivery notes"]');
 
     assert.ok(routeSelect && vehicleSelect, 'Line 1 must contain delivery route and vehicle');
-    assert.ok(dateInput && departureInput, 'Line 2 must contain scheduled date and planned departure');
+    assert.ok(departureInput && arrivalInput, 'Line 2 must contain planned departure and planned arrival');
     assert.ok(driverSelect && assistantSelect, 'Line 3 must contain driver and delivery assistant');
     assert.ok(notesArea, 'Line 4 must contain remarks/notes');
 

@@ -32,12 +32,14 @@ class DeliveryPickupTest {
     private DeliveryService service;
     private Invoice invoice;
 
+    private DocumentSequenceService sequence;
+
     @BeforeEach void setup() {
         deliveries=mock(DeliveryRepository.class);invoices=mock(InvoiceRepository.class);
         vehicles=mock(VehicleRepository.class);users=mock(UserRepository.class);routes=mock(DeliveryRouteRepository.class);
-        var idempotency=mock(IdempotencyService.class);var sequence=mock(DocumentSequenceService.class);
+        var idempotency=mock(IdempotencyService.class);sequence=mock(DocumentSequenceService.class);
         when(idempotency.complete(any(),any(),any())).thenAnswer(call->call.getArgument(2));
-        when(sequence.getNextNumber("DEL")).thenReturn("DEL-PICKUP-001");
+        when(sequence.getNextNumber("PKP")).thenReturn("PKP-2026-000001");
         when(deliveries.save(any())).thenAnswer(call->{Delivery delivery=call.getArgument(0);delivery.setId(12L);return delivery;});
         service=new DeliveryService(idempotency,deliveries, mock(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class), mock(com.nbh.erp.salesreturn.service.CreditNoteService.class), mock(com.nbh.erp.customer.service.CustomerBalanceService.class), mock(com.nbh.erp.payment.service.PaymentService.class),routes,vehicles,users,mock(WarehouseRepository.class),invoices,mock(AuditLogService.class),sequence);
         invoice=Invoice.builder().id(31L).invoiceNumber("INV-PICK-31").status("COMPLETED")
@@ -55,6 +57,8 @@ class DeliveryPickupTest {
 
     @Test void pickupCompletesSelectedInvoicesWithoutFleetOrCrew() {
         var pickup=service.createDelivery(request());
+        assertEquals("PKP-2026-000001",pickup.getDeliveryNumber());
+        verify(sequence).getNextNumber("PKP");verify(sequence,never()).getNextNumber("DEL");
         assertEquals("PICKUP",pickup.getDeliveryType());assertEquals("DELIVERED",pickup.getStatus());
         assertEquals("Nimal Silva",pickup.getPickupName());assertEquals("901234567V",pickup.getPickupNic());
         assertEquals("WP-CAB-1234",pickup.getVehicleNumber());assertNotNull(pickup.getPickupCollectedAt());
@@ -105,5 +109,65 @@ class DeliveryPickupTest {
         var partial=CreateDeliveryRequest.builder().deliveryType("PICKUP").pickupName("Collector").isDraft(true).build();
         assertEquals("DRAFT",service.createDelivery(partial).getStatus());
         assertThrows(BusinessException.class,()->service.createDelivery(CreateDeliveryRequest.builder().deliveryType("PICKUP").isDraft(true).build()));
+    }
+
+    @Test void confirmedPickupCanBeCancelledAndReleasesInvoice() {
+        Delivery stored = Delivery.builder()
+                .id(55L)
+                .deliveryNumber("PKP-2026-000055")
+                .deliveryType("PICKUP")
+                .status("DELIVERED")
+                .invoices(new java.util.ArrayList<>(List.of(invoice)))
+                .build();
+        invoice.setDelivery(stored);
+        invoice.setDeliveryStatus("DELIVERED");
+        invoice.setDeliveryDate(java.time.LocalDate.now());
+        when(deliveries.findByIdForUpdate(55L)).thenReturn(Optional.of(stored));
+
+        var cancelReq = new com.nbh.erp.delivery.dto.UpdateDeliveryStatusRequest();
+        cancelReq.setCancellationReason("Wrong invoice collected");
+        var cancelled = service.cancelDelivery(55L, cancelReq);
+
+        assertEquals("CANCELLED", cancelled.getStatus());
+        assertEquals("Wrong invoice collected", cancelled.getCancellationReason());
+        assertNull(invoice.getDelivery());
+        assertEquals("PENDING", invoice.getDeliveryStatus());
+        assertNull(invoice.getDeliveryDate());
+    }
+
+    @Test void confirmedPickupCanBeEditedAndPreservesCollectionTimestamp() {
+        java.time.LocalDateTime originalCollectedAt = java.time.LocalDateTime.of(2026, 11, 29, 9, 15);
+        Delivery stored = Delivery.builder()
+                .id(56L)
+                .deliveryNumber("PKP-2026-000056")
+                .deliveryType("PICKUP")
+                .status("DELIVERED")
+                .pickupName("Old Collector")
+                .pickupNic("901234567V")
+                .vehicleNumber("WP-AA-1111")
+                .pickupCollectedAt(originalCollectedAt)
+                .invoices(new java.util.ArrayList<>(List.of(invoice)))
+                .build();
+        invoice.setDelivery(stored);
+        invoice.setDeliveryStatus("DELIVERED");
+        invoice.setDeliveryDate(originalCollectedAt.toLocalDate());
+        when(deliveries.findByIdForUpdate(56L)).thenReturn(Optional.of(stored));
+
+        var updateReq = CreateDeliveryRequest.builder()
+                .deliveryType("PICKUP")
+                .pickupName("Updated Collector")
+                .pickupNic("199012345678")
+                .pickupVehicleNumber("wp-bb-2222")
+                .notes("Updated pickup remarks")
+                .invoiceIds(List.of(31L))
+                .build();
+
+        var updated = service.updateDelivery(56L, updateReq);
+        assertEquals("PKP-2026-000056", updated.getDeliveryNumber());
+        assertEquals("PICKUP", updated.getDeliveryType());
+        assertEquals("DELIVERED", updated.getStatus());
+        assertEquals("Updated Collector", updated.getPickupName());
+        assertEquals("WP-BB-2222", updated.getVehicleNumber());
+        assertEquals(originalCollectedAt, updated.getPickupCollectedAt());
     }
 }

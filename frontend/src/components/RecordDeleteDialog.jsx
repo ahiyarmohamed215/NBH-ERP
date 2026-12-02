@@ -25,7 +25,11 @@ export default function RecordDeleteDialog({
   };
   useEffect(() => {
     const close = event => {
-      if (event.key === 'Escape' && !busy) onClose();
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);

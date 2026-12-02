@@ -15,8 +15,10 @@ import java.time.LocalDate;
 @AllArgsConstructor
 public class RescheduleDeliveryRequest {
 
-    @NotNull(message = "New scheduled date is required")
     private LocalDate newScheduledDate;
+
+    private java.time.LocalDateTime newPlannedDeparture;
+    private java.time.LocalDateTime newPlannedArrival;
 
     @NotBlank(message = "Reason for rescheduling is required")
     private String reason;

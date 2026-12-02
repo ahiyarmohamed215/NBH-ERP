@@ -15,6 +15,8 @@ public class CreditNoteService {
  private final CreditAllocationRepository allocations;
  private final com.nbh.erp.sales.repository.InvoiceRepository invoices;
  private final com.nbh.erp.customer.service.CustomerBalanceService balances;
+ private final com.nbh.erp.payment.repository.PaymentRepository paymentRecords;
+ private final com.nbh.erp.payment.repository.PaymentAllocationRepository paymentAllocations;
  public record Credit(Long id,String number,Long customerId,BigDecimal amount,BigDecimal available,String status) {}
  public record ReturnOption(Long returnId,String returnNumber,Long id,String number,BigDecimal totalAmount,BigDecimal available,String unavailableReason,Integer productCount) {
   public ReturnOption(Long returnId,String returnNumber,Long id,String number,BigDecimal totalAmount,BigDecimal available,String unavailableReason) {
@@ -52,7 +54,8 @@ public class CreditNoteService {
   customers.findByIdForUpdate(note.getCustomer().getId()).orElseThrow();
   var invoice=invoices.findByIdForUpdate(invoiceId).orElseThrow(() -> new BusinessException("Unknown invoice"));
   if(!"ISSUED".equals(note.getStatus()) || !note.getCustomer().getId().equals(invoice.getCustomer().getId()) || !com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) throw new BusinessException("Credit cannot be applied to this invoice");
-  if(amount==null || amount.signum()<=0 || amount.compareTo(note.getAmount().subtract(note.getAppliedAmount()))>0 || amount.compareTo(invoice.getBalanceAmount())>0) throw new BusinessException("Credit exceeds available amount or invoice balance");
+  boolean deliveredInvoice="DELIVERED".equals(invoice.getDeliveryStatus());
+  if(amount==null || amount.signum()<=0 || amount.compareTo(note.getAmount().subtract(note.getAppliedAmount()))>0 || (deliveredInvoice && amount.compareTo(invoice.getBalanceAmount())>0)) throw new BusinessException("Credit exceeds available amount or invoice balance");
   var allocation=new com.nbh.erp.salesreturn.entity.CreditAllocation(); allocation.setCreditNote(note);allocation.setInvoice(invoice);allocation.setAmount(amount);allocations.save(allocation);
   note.setAppliedAmount(note.getAppliedAmount().add(amount));if(note.getAppliedAmount().compareTo(note.getAmount())==0) note.setStatus("APPLIED");notes.save(note);
   invoice.setPaidAmount(invoice.getPaidAmount().add(amount));com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);invoices.save(invoice);balances.reconcile(note.getCustomer().getId());
@@ -74,8 +77,32 @@ public class CreditNoteService {
  @Transactional public void reverse(Long id,String reason) {
   var allocation=allocations.lockById(id).orElseThrow(() -> new BusinessException("Unknown allocation"));
   var note=notes.lockById(allocation.getCreditNote().getId()).orElseThrow(); customers.findByIdForUpdate(note.getCustomer().getId()).orElseThrow(); var invoice=invoices.findByIdForUpdate(allocation.getInvoice().getId()).orElseThrow();
-  if(allocation.isReversed() || invoice.getPaidAmount().compareTo(allocation.getAmount())<0 || !com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) throw new BusinessException("Allocation is reversed or dependent transactions must be reversed first");
-  invoice.setPaidAmount(invoice.getPaidAmount().subtract(allocation.getAmount()));com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);invoices.save(invoice);
+  if(allocation.isReversed() || !com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) throw new BusinessException("Allocation is reversed or dependent transactions must be reversed first");
+  BigDecimal shortfall=allocation.getAmount().subtract(invoice.getPaidAmount()).max(BigDecimal.ZERO);
+  BigDecimal voidedAdvance=BigDecimal.ZERO;
+  if(shortfall.signum()>0 && paymentRecords!=null && paymentAllocations!=null) {
+   BigDecimal needed=shortfall;
+   for(var candidate:paymentRecords.findBySourceInvoiceIdAndPaymentTypeAndStatus(invoice.getId(),"ADVANCE","COMPLETED")) {
+    if(!"CREDIT_NOTE".equals(candidate.getPaymentMethod()) || needed.signum()<=0)continue;
+    var advance=paymentRecords.findByIdForUpdate(candidate.getId()).orElseThrow();
+    var used=paymentAllocations.findByPaymentIdAndReversedFalse(advance.getId()).stream().map(com.nbh.erp.payment.entity.PaymentAllocation::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+    if(used.signum()>0)continue;
+    BigDecimal revert=advance.getAmount().min(needed);
+    if(revert.compareTo(advance.getAmount())==0) {
+     advance.setStatus("VOIDED");
+     advance.setNotes((advance.getNotes()==null?"":advance.getNotes()+" | ")+"Reversed: "+reason);
+    } else {
+     advance.setAmount(advance.getAmount().subtract(revert));
+     advance.setNotes((advance.getNotes()==null?"":advance.getNotes()+" | ")+"Partially reversed ("+revert+"): "+reason);
+    }
+    paymentRecords.save(advance);
+    voidedAdvance=voidedAdvance.add(revert);
+    needed=needed.subtract(revert);
+   }
+  }
+  if(voidedAdvance.compareTo(shortfall)<0) throw new BusinessException("Allocation is reversed or dependent transactions must be reversed first");
+  invoice.setPaidAmount(invoice.getPaidAmount().subtract(allocation.getAmount().subtract(voidedAdvance)).max(BigDecimal.ZERO));
+  com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);invoices.save(invoice);
   note.setAppliedAmount(note.getAppliedAmount().subtract(allocation.getAmount()));note.setStatus("ISSUED");notes.save(note);allocation.setReversed(true);allocations.save(allocation);
   balances.reconcile(note.getCustomer().getId());
  }

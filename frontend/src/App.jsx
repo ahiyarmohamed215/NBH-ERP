@@ -17,7 +17,7 @@ import { buildUrl } from './router/routes';
 import NotFoundView from './views/NotFoundView';
 import ForbiddenView from './views/ForbiddenView';
 
-import { LayoutDashboard, Users, Contact, Boxes, Truck, FileText, BarChart3, Package, ShieldAlert, Lock, PanelLeftClose, ShoppingCart, CreditCard, WifiOff } from 'lucide-react';
+import { LayoutDashboard, Users, Contact, Boxes, Truck, FileText, Package, ShieldAlert, Lock, PanelLeftClose, ShoppingCart, CreditCard, WifiOff } from 'lucide-react';
 import ErrorState from './components/ErrorState';
 
 // Lazy-loaded ERP workspaces with resilient chunk retry
@@ -28,7 +28,6 @@ const PurchasingHub = lazyWithRetry(() => import('./views/PurchasingHub'));
 const InvoicingHub = lazyWithRetry(() => import('./views/InvoicingHub'));
 const PaymentsHub = lazyWithRetry(() => import('./views/PaymentsHub'));
 const EmployeesHub = lazyWithRetry(() => import('./views/EmployeesHub'));
-const ReportsView = lazyWithRetry(() => import('./views/ReportsView'));
 const CustomersHub = lazyWithRetry(() => import('./views/CustomersHub'));
 const DeliveryHub = lazyWithRetry(() => import('./views/DeliveryHub'));
 const RecycleBinView = lazyWithRetry(() => import('./views/RecycleBinView'));
@@ -43,7 +42,6 @@ export const moduleLoaders = {
   invoicing: () => import('./views/InvoicingHub'),
   payments: () => import('./views/PaymentsHub'),
   employees: () => import('./views/EmployeesHub'),
-  reports: () => import('./views/ReportsView'),
   customers: () => import('./views/CustomersHub'),
   delivery: () => import('./views/DeliveryHub'),
   'recycle-bin': () => import('./views/RecycleBinView'),
@@ -172,6 +170,7 @@ function AppContent() {
           { id: 'list', label: 'Customer List', permission: 'CUSTOMER_MANAGE' },
           { id: 'groups', label: 'Customer Groups', permission: 'CUSTOMER_MANAGE' },
           { id: 'targets', label: 'Range & Targets', permission: 'CUSTOMER_MANAGE' },
+          { id: 'customer-range', label: 'Customer Range', permission: 'CUSTOMER_MANAGE' },
         ],
       },
       {
@@ -234,19 +233,6 @@ function AppContent() {
           { id: 'payments', label: 'Payments', permission: 'PAYMENT_VIEW' },
           { id: 'advance-payments', label: 'Advance Payment', permission: 'PAYMENT_VIEW' },
           { id: 'outstanding-payments', label: 'Outstanding Payments', permission: 'PAYMENT_VIEW' },
-        ],
-      },
-      {
-        id: 'reports',
-        label: 'Reports',
-        icon: BarChart3,
-        permissions: ['REPORT_VIEW', 'AUDIT_VIEW'],
-        subItems: [
-          { id: 'customer-reports', label: 'Customer Reports', permission: 'REPORT_VIEW' },
-          { id: 'sales-reports', label: 'Sales Report', permission: 'REPORT_VIEW' },
-          { id: 'inventory-reports', label: 'Inventory Reports', permission: 'REPORT_VIEW' },
-          { id: 'purchase-reports', label: 'Purchase Reports', permission: 'REPORT_VIEW' },
-          { id: 'day-summary', label: 'Day Summary', permission: 'REPORT_VIEW' },
         ],
       },
     ],
@@ -393,6 +379,9 @@ function AppContent() {
     } else if (view === 'customer-groups' || view === 'routes') {
       targetView = 'customers';
       effectiveSub = 'groups';
+    } else if (view === 'customer-range') {
+      targetView = 'customers';
+      effectiveSub = 'customer-range';
     } else if (view === 'masters') {
       if (sub === 'customers') {
         targetView = 'customers';
@@ -407,12 +396,6 @@ function AppContent() {
         targetView = 'inventory';
         effectiveSub = 'products';
       }
-    } else if (view === 'reports') {
-      targetView = 'reports';
-      effectiveSub = sub || effectiveSub || 'customer-reports';
-    } else if (view === 'audit' || view === 'day-summary' || view === 'audit-trail') {
-      targetView = 'reports';
-      effectiveSub = 'day-summary';
     }
 
     effectiveSub = resolveModuleTab(user, targetView, effectiveSub, DEFAULT_MODULE_TABS[targetView]) || effectiveSub;
@@ -808,7 +791,6 @@ function AppContent() {
                 case 'inventory': return <InventoryHub {...props} onNavigate={navigateTo} routeParams={view === currentView ? routeParams : {}} />;
                 case 'purchasing': return <PurchasingHub {...props} createRequest={view===currentView?purchaseCreateRequest:null} onCreateRequestHandled={id=>setPurchaseCreateRequest(current=>current?.id===id?null:current)} />;
                 case 'delivery': return <DeliveryHub {...props} />;
-                case 'reports': return <ReportsView {...props} />;
                 default: return <NotFoundView onNavigateHome={() => navigateTo('dashboard')} />;
               }
             }} />

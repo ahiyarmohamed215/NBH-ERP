@@ -211,6 +211,7 @@ export default function PosView({ onExitPos, onNavigate }) {
   const [serverRangeProgress, setMonthlyRangeProgress] = useState(null);
   const monthlyRangeProgress=useMemo(()=>selectedCustomerId && serverRangeProgress?.customerId===selectedCustomerId?previewPosProgress(serverRangeProgress,0):null,[serverRangeProgress,selectedCustomerId]);
   const [loadingMonthlyRange, setLoadingMonthlyRange] = useState(false);
+  const [monthlyRangeError, setMonthlyRangeError] = useState('');
   const [showMonthlyRangesModal, setShowMonthlyRangesModal] = useState(false);
 
   // Promotional Campaign Targets (V5)
@@ -250,15 +251,16 @@ export default function PosView({ onExitPos, onNavigate }) {
   // The backend supplies totals and thresholds; the current unsaved bill is previewed locally.
   const [progressVersion,setProgressVersion]=useState(0);
   useEffect(()=>{
-    if(!selectedCustomerId){setMonthlyRangeProgress(null);setLoadingMonthlyRange(false);return;}
+    if(!selectedCustomerId){setMonthlyRangeProgress(null);setMonthlyRangeError('');setLoadingMonthlyRange(false);return;}
     let alive=true;
     const load=async()=>{
       setLoadingMonthlyRange(true);
+      setMonthlyRangeError('');
       try{
         const response=await salesApi.getPosProgress({customerId:selectedCustomerId});
         const data=response.data?.data || response.data;
         if(alive){setMonthlyRangeProgress(data?{...data,customerId:selectedCustomerId}:null);if(data)setCustomerRanges(previous=>({...previous,[selectedCustomerId]:data}));}
-      }catch{if(alive)setMonthlyRangeProgress(null);}
+      }catch(err){if(alive){setMonthlyRangeProgress(null);setMonthlyRangeError(err?.response?.data?.message || err?.message || 'Unable to load the monthly calculation. Please retry.');}}
       finally{if(alive)setLoadingMonthlyRange(false);}
     };
     const timer=setTimeout(load,150);
@@ -1127,7 +1129,11 @@ export default function PosView({ onExitPos, onNavigate }) {
     finally{holdingCartRef.current=false;savingBillRef.current=false;setSavingBill(false);setIsHoldingCart(false);}
   };
 
-  const handleOpenMonthlyRangeModal = () => {if(selectedCustomerId)setShowMonthlyRangesModal(true);};
+  const handleOpenMonthlyRangeModal = () => {
+    if(!selectedCustomerId)return;
+    setShowMonthlyRangesModal(true);
+    setProgressVersion(value=>value+1);
+  };
 
   // Keyboard Shortcuts Handler
   useEffect(() => {
@@ -2635,7 +2641,18 @@ export default function PosView({ onExitPos, onNavigate }) {
         />
       )}
 
-      {showMonthlyRangesModal && selectedCustomer && <PosRangeProgress customer={selectedCustomer} progress={monthlyRangeProgress} loading={loadingMonthlyRange} onClose={()=>setShowMonthlyRangesModal(false)}/>}
+      {showMonthlyRangesModal && selectedCustomer && (
+        <PosRangeProgress
+          key={selectedCustomer.id}
+          customer={selectedCustomer}
+          progress={monthlyRangeProgress}
+          loading={loadingMonthlyRange}
+          baseError={monthlyRangeError}
+          onRetryBase={()=>setProgressVersion(value=>value+1)}
+          showSearch={false}
+          onClose={()=>setShowMonthlyRangesModal(false)}
+        />
+      )}
 
       {cartRemovalDialog}
       {showClearConfirmation && <RemovalDialog item={{name:`${cart.length} added products · ${posMoney(netTotal)}`}} title="Clear current bill?" description="Remove all added products from this bill and release their reserved stock?" confirmLabel="Clear bill" busy={savingBill} onClose={()=>setShowClearConfirmation(false)} onConfirm={confirmClearCart}/>}

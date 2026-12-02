@@ -12,6 +12,7 @@ public class DeliveryReturnDraft extends BaseEntity {
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(name="delivery_id",nullable=false) private Long deliveryId;
     @Column(name="customer_id",nullable=false) private Long customerId;
+    @Column(name="invoice_id") private Long invoiceId;
     private Long submittedVersion;
     @Column(length=36) private String batchReference;
     @ElementCollection @CollectionTable(name="delivery_return_draft_lines",joinColumns=@JoinColumn(name="draft_id"))

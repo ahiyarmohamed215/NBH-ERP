@@ -68,6 +68,9 @@
 .invoice-summary-card>.invoice-discount-cash dd{color:#047857;}
 .invoice-summary-card>.invoice-return-deduction dd{color:#c2410c;}
 .invoice-summary-card .invoice-discount-rate{font-size:inherit;font-weight:400;color:inherit;white-space:nowrap;}
+.invoice-origin-subrows{margin-top:4px;padding-left:10px;border-left:2px solid #e2e8f0;display:flex;flex-direction:column;gap:2px;}
+.invoice-origin-subrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:11px;font-weight:400;color:#64748b;line-height:1.35;}
+.invoice-origin-subrow span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums;color:#475569;font-weight:600;}
 
 .invoice-source-warehouse{border-radius:0;border-width:0 0 1px;}
 .invoice-source-warehouse>header{padding:9px 0;background:transparent;border-bottom:1px solid #e2e8f0;}

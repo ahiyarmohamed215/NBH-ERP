@@ -24,13 +24,14 @@ export default function CustomerDetailsModal({customer, status, groups, canManag
     ]}
     actions={<div className="purchase-inspection-detail-actions record-actions master-details-management" aria-label="Customer management actions">
       {canManage && <>
-        <button type="button" className="btn btn-glass erp-button" disabled={status === 'INACTIVE'} onClick={onEdit}
-          title={status === 'INACTIVE' ? 'Activate this customer before editing' : undefined}>
+        <button type="button" className="btn btn-glass erp-button" onClick={onEdit}>
           <Edit2 size={14}/>{status === 'DRAFT' ? 'Continue Draft' : 'Edit Customer'}
         </button>
-        <button type="button" className={`btn btn-glass erp-button ${status === 'ACTIVE' ? 'purchase-inspection-warning' : 'purchase-inspection-success'}`} onClick={onStatusChange}>
-          {status === 'ACTIVE' ? <Ban size={14}/> : <CheckCircle size={14}/>}{status === 'ACTIVE' ? 'Deactivate Customer' : 'Activate Customer'}
-        </button>
+        {status !== 'DRAFT' && (
+          <button type="button" className={`btn btn-glass erp-button ${status === 'ACTIVE' ? 'purchase-inspection-warning' : 'purchase-inspection-success'}`} onClick={onStatusChange}>
+            {status === 'ACTIVE' ? <Ban size={14}/> : <CheckCircle size={14}/>}{status === 'ACTIVE' ? 'Deactivate Customer' : 'Activate Customer'}
+          </button>
+        )}
         {onDelete && <button type="button" className="btn btn-glass erp-button purchase-inspection-danger" aria-label="Delete Customer" onClick={onDelete}><Trash2 size={14}/> Delete Customer</button>}
       </>}
     </div>}/>

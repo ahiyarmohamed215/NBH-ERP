@@ -91,7 +91,7 @@ class RoleAccessIntegrationTest {
    {"BRAND_VIEW","/brands"},{"CATEGORY_VIEW","/categories"},{"INVENTORY_VIEW","/inventory/balances"},
    {"SUPPLIER_VIEW","/suppliers"},{"GRN_VIEW","/grns"},{"GTN_VIEW","/gtns"},{"PRN_VIEW","/purchase-returns"},
    {"QUOTATION_VIEW","/quotations"},{"PAYMENT_VIEW","/payments"},{"DELIVERY_VIEW","/deliveries"},
-   {"REPORT_VIEW","/reports/day-summary"},{"AUDIT_VIEW","/reports/day-summary"}};
+   {"AUDIT_VIEW","/audit-logs/day-summary"}};
   for(String[] entry:cases){String bearer=token(staff(entry[0]));
    mvc.perform(get("/api/v1"+entry[1]).header("Authorization","Bearer "+bearer)).andExpect(status().isOk());
    mvc.perform(post("/api/v1/roles").header("Authorization","Bearer "+bearer).contentType("application/json").content("{\"name\":\"SHOULD_NOT_BE_CREATED\",\"permissions\":[]}")).andExpect(status().isForbidden());

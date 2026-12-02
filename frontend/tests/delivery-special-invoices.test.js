@@ -57,8 +57,9 @@ test('delivery workspace removes select-all button, provides Urgent Invoices mod
       vehicleId: '10',
       driverId: '2',
       assistantStaffId: '3',
-      scheduledDate: '2026-10-26',
-      departureTime: '',
+      scheduledDate: '2099-12-10',
+      plannedDeparture: '2099-12-10T08:00',
+      plannedArrival: '2099-12-10T14:00',
       notes: '',
       selectedInvoiceIds: [101],
       specialInvoiceIds: [],
@@ -119,16 +120,25 @@ test('delivery workspace removes select-all button, provides Urgent Invoices mod
     assert.ok(modal, 'Urgent Invoices Modal must open on button click');
     assert.match(modal.textContent, /Urgent Invoices/);
 
-    // 5. In modal, find invoice INV-201 and add it as special
-    const addSpecialItemBtn = modal.querySelector('button[aria-label="Add urgent invoice INV-201"]');
-    assert.ok(addSpecialItemBtn, 'Urgent Invoices button for INV-201 must exist in modal');
+    // 5. Verify same-route invoices (INV-101, INV-102) are NOT shown in Urgent dropdown, only off-route INV-201
+    const urgentSearch = modal.querySelector('input[aria-label="Search urgent invoices"]');
+    const urgentAddBtn = modal.querySelector('button[aria-label="Add urgent invoice to table"]');
+    assert.equal(urgentAddBtn.disabled, true, 'Modal Add to Table is disabled before selecting option');
+    await act(async () => urgentSearch.click());
+    const urgentOptions = [...modal.querySelectorAll('[aria-label="Urgent invoice search results"] [role="option"]')];
+    const urgentOptionsText = urgentOptions.map(o => o.textContent).join(' ');
+    assert.ok(urgentOptionsText.includes('INV-201'), 'Off-route invoice INV-201 must appear in Urgent dropdown');
+    assert.doesNotMatch(urgentOptionsText, /INV-101|INV-102/, 'Same-route invoices must NOT appear in Urgent modal');
 
-    await act(async () => {
-      addSpecialItemBtn.click();
-    });
+    await act(async () => urgentOptions.find(o => o.textContent.includes('INV-201')).click());
+    assert.match(urgentSearch.value, /INV-201/, 'Selected urgent invoice appears in modal search bar');
+    assert.equal(urgentAddBtn.disabled, false, 'Modal Add to Table enables after selecting option');
+    await act(async () => urgentAddBtn.click());
 
-    // Verify special counter updated
-    assert.match(modal.textContent, /1 urgent invoice.*added/i);
+    // Verify INV-201 added to Urgent modal table and footer shows Total on same line as Done (without extra bottom summary/count labels)
+    assert.match(modal.querySelector('table').textContent, /INV-201/);
+    assert.doesNotMatch(modal.textContent, /urgent invoices? added to this delivery|other-route available/i);
+    assert.match(modal.querySelector('footer').textContent, /Total:\s*LKR\s*12,000\.00/);
 
     // 6. Close the modal
     const doneBtn = Array.from(modal.querySelectorAll('button')).find(b => b.textContent.trim() === 'Done');
@@ -168,10 +178,19 @@ test('delivery workspace removes select-all button, provides Urgent Invoices mod
       );
     });
 
-    // 7. Verify INV-201 is now loaded in the table and marked with Urgent Invoice badge
+    // 7. Verify main New Delivery table stays strictly for selected-route invoices (INV-201 urgent must NOT appear there), while main Search invoice only offers route INV-102
     const tableText = host.querySelector('.delivery-items table')?.textContent;
-    assert.ok(tableText.includes('INV-201'), 'INV-201 must be loaded in the delivery items table');
-    assert.ok(tableText.includes('Urgent Invoice'), '⚡ Urgent Invoice badge must be displayed');
+    assert.ok(tableText.includes('INV-101'), 'Selected route invoice INV-101 remains in the delivery items table');
+    assert.doesNotMatch(tableText, /INV-201|Urgent Invoice/, 'Urgent invoice INV-201 must NOT be added to the New Delivery route table');
+    assert.deepEqual(workspaceForm.selectedInvoiceIds, [101], 'selectedInvoiceIds stays route-only');
+    await act(async () => host.querySelector('input[aria-label="Search delivery invoices"]').click());
+    const mainSearchDropText = [...host.querySelectorAll('[aria-label="Invoice search results"] [role="option"]')].map(o => o.textContent).join(' ');
+    assert.ok(mainSearchDropText.includes('INV-102'), 'Route invoice INV-102 appears in main invoice search');
+    assert.doesNotMatch(mainSearchDropText, /INV-201/, 'Off-route urgent invoice does not appear in main invoice search');
+    const urgentAddedLabel = host.querySelector('[aria-label="Urgent Invoices added label"]');
+    assert.ok(urgentAddedLabel && urgentAddedLabel.tagName === 'SPAN', 'Urgent Invoices indicator renders as an inline label');
+    assert.match(urgentAddedLabel.textContent, /1\s+invoice.*12,000\.00/);
+    assert.match(host.querySelector('.grn-form-actions').textContent, /2\s+invoices selected.*1 route \+ 1 urgent.*17,000\.00/s);
 
     // 8. Submit form and verify specialInvoiceIds is sent in payload
     const form = host.querySelector('form.delivery-workspace');

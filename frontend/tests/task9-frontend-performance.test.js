@@ -193,10 +193,11 @@ test('TASK 9: React Initial Loading, Code Splitting, and Retained Workspaces Ver
 
     await t.test('4. Smart prefetching moduleLoaders exports valid dynamic import functions for all top-level modules', () => {
       assert.ok(moduleLoaders, 'moduleLoaders mapping exists');
-      const expectedModules = ['dashboard', 'inventory', 'purchasing', 'invoicing', 'payments', 'employees', 'reports', 'customers', 'delivery', 'recycle-bin', 'profile'];
+      const expectedModules = ['dashboard', 'inventory', 'purchasing', 'invoicing', 'payments', 'employees', 'customers', 'delivery', 'recycle-bin', 'profile'];
       for (const mod of expectedModules) {
         assert.equal(typeof moduleLoaders[mod], 'function', `moduleLoaders contains loader for ${mod}`);
       }
+      assert.equal(moduleLoaders.reports, undefined, 'reports module loader is removed');
     });
 
     await t.test('5. WorkspaceFallback renders accessible loading spinner without layout jump', async () => {

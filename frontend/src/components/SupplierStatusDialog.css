@@ -1,4 +1,4 @@
-.purchasing-status-backdrop{z-index:2000 !important}
+.purchasing-status-backdrop{z-index:2000}
 .supplier-status-dialog{--status-tone:#e11d48;--status-pale:#fff1f2;--status-border:#fecdd3;--status-text:#be123c;width:min(560px,calc(100vw - 24px));max-width:560px;max-height:calc(100dvh - 24px);display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;padding:0;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
 .supplier-status-activate,.supplier-status-available{--status-tone:#16a34a;--status-pale:#f0fdf4;--status-border:#bbf7d0;--status-text:#15803d}
 .supplier-status-service{--status-tone:#2563eb;--status-pale:#eff6ff;--status-border:#bfdbfe;--status-text:#1d4ed8}

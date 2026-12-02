@@ -15,13 +15,14 @@ test('customer pickup validates identity, collects selected invoices and shows p
   const user={username:'pickup-manager',roles:[],permissions:['DELIVERY_VIEW','DELIVERY_MANAGE']};
   apis.authApi.getMe=async()=>({data:user});apis.default.get=async()=>({data:[]});
   const invoice={id:31,invoiceNumber:'INV-PICK-31',customerId:2,customerName:'Pickup customer',customerCode:'C-2',netTotal:250};
-  let trips=[],created,createCalls=0;
+  let trips=[],created,createCalls=0,cancelCalls=0;
   apis.deliveryApi.search=async()=>({data:trips});
   apis.deliveryApi.getPendingInvoices=async()=>({data:created ? [] : [invoice]});
   apis.deliveryApi.getById=async()=>({data:trips[0]});
+  apis.deliveryApi.cancel=async(id,payload)=>{cancelCalls++;trips=trips.map(t=>t.id===id?{...t,status:'CANCELLED',cancellationReason:payload.cancellationReason}:t);return {data:trips[0]};};
   apis.deliveryApi.create=async payload=>{
    createCalls++;created=payload;
-   const record={...payload,id:12,deliveryNumber:'DEL-PICKUP-001',vehicleNumber:payload.pickupVehicleNumber,status:payload.isDraft?'DRAFT':'DELIVERED',pickupCollectedAt:'2026-10-30T10:00:00',scheduledDate:'2026-10-30',invoices:[invoice],totalAmount:250,totalInvoicesCount:1};
+   const record={...payload,id:12,deliveryNumber:'PKP-2026-000001',vehicleNumber:payload.pickupVehicleNumber,status:payload.isDraft?'DRAFT':'DELIVERED',pickupCollectedAt:'2026-10-30T10:00:00',scheduledDate:'2026-10-30',invoices:[invoice],totalAmount:250,totalInvoicesCount:1};
    trips=[record];return {data:record};
   };
   let printed='';window.open=()=>({focus(){},print(){},document:{readyState:'complete',querySelectorAll(){return[];},open(){},write(html){printed=html;},close(){}}});
@@ -61,7 +62,19 @@ test('customer pickup validates identity, collects selected invoices and shows p
   await act(async()=>Array.from(document.querySelectorAll('[role="option"]')).find(option=>option.textContent.trim()==='All Statuses').click());
   await act(async()=>host.querySelector('tbody tr').click());
   const details=host.querySelector('[role="dialog"]');assert.match(details.textContent,/Nimal Silva/);assert.match(details.textContent,/901234567V/);assert.match(details.textContent,/WP-CAB-1234/);assert.equal(button('Dispatch Delivery'),undefined);
+  assert.equal(details.querySelector('[data-status="DELIVERED"]')?.textContent,'Pickup','Pickup popup badge shows Pickup status');
+  assert.equal(details.querySelectorAll('.purchase-inspection-detail-wide').length,0,'Pickup details fit cleanly on two rows without wide overflow');
+  assert.ok(details.querySelector('.delivery-pickup-remarks-span2'),'Pickup Remarks completes the second row cleanly');
+  const cancelPickupBtn=details.querySelector('button[aria-label="Cancel Pickup"]');
+  assert.ok(cancelPickupBtn,'Cancel Pickup button renders when pickup status is Pickup');
   await act(async()=>host.querySelector('[aria-label="Print Delivery"]').click());assert.match(printed,/Pickup Receipt/);assert.match(printed,/901234567V/);
+  await act(async()=>cancelPickupBtn.click());
+  const cancelPickupModal=host.querySelector('[role="dialog"][aria-label="Cancel pickup"]');
+  assert.ok(cancelPickupModal,'Cancel pickup confirmation dialog opens');
+  await act(async()=>{const reason=cancelPickupModal.querySelector('textarea[aria-label="Cancellation reason"]');Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(reason,'Customer returned order');reason.dispatchEvent(new window.Event('input',{bubbles:true}));});
+  await act(async()=>cancelPickupModal.querySelector('.supplier-status-confirm').click());
+  assert.equal(cancelCalls,1);
+  assert.match(host.querySelector('[role="dialog"] dl[aria-label="Delivery details"]').textContent,/Cancellation reason.*Customer returned order/s);
   await act(async()=>host.querySelector('[aria-label="Close Delivery details"]').click());
   await act(async()=>button('New Delivery').click());assert.ok(host.querySelector('[aria-label="New delivery"]'));
   await act(async()=>button('Create Delivery').click());

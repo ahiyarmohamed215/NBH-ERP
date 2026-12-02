@@ -117,7 +117,7 @@ test('Scenario 5: Request times out (Axios ECONNABORTED & 504 Gateway Timeout)',
     throw err;
   };
 
-  await assert.rejects(api.get('/reports/day-summary'), (err) => {
+  await assert.rejects(api.get('/customers'), (err) => {
     assert.equal(err.isTimeout, true);
     assert.equal(err.message, 'The request is taking too long. Please try again.');
     return true;
@@ -131,7 +131,7 @@ test('Scenario 5: Request times out (Axios ECONNABORTED & 504 Gateway Timeout)',
     });
   };
 
-  await assert.rejects(api.get('/reports/sales-summary'), (err) => {
+  await assert.rejects(api.get('/invoices'), (err) => {
     assert.equal(err.status, 504);
     assert.equal(err.message, 'The request is taking too long. Please try again.');
     return true;

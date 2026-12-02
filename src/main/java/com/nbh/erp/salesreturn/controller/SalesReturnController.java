@@ -37,13 +37,13 @@ public class SalesReturnController {
     public ApiResponse<?> deliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId){return ApiResponse.ok(deliveryReturns.get(deliveryId,customerId));}
     @PutMapping("/delivery/{deliveryId}/customer/{customerId}/draft")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
-    public ApiResponse<?> saveDeliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Save request){throw new com.nbh.erp.common.exception.BusinessException("Create customer returns from Sales Returns");}
+    public ApiResponse<?> saveDeliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Save request){return ApiResponse.ok(deliveryReturns.save(deliveryId,customerId,request));}
     @PostMapping("/delivery/{deliveryId}/customer/{customerId}/returns")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
-    public ApiResponse<?> createDeliveryReturn(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create request){throw new com.nbh.erp.common.exception.BusinessException("Create customer returns from Sales Returns");}
+    public ApiResponse<?> createDeliveryReturn(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create request){return ApiResponse.ok(deliveryReturns.create(deliveryId,customerId,request));}
     @PostMapping("/delivery/{deliveryId}/customer/{customerId}/draft/submit")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
-    public ApiResponse<?> submitDeliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Submit request){throw new com.nbh.erp.common.exception.BusinessException("Create customer returns from Sales Returns");}
+    public ApiResponse<?> submitDeliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Submit request){return ApiResponse.ok(deliveryReturns.submit(deliveryId,customerId,request.expectedVersion()));}
     private final com.nbh.erp.salesreturn.service.SalesReturnReasonService reasonService;
     public record ReasonRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=120) String name) {}
     @GetMapping("/reasons")
@@ -74,12 +74,13 @@ public class SalesReturnController {
     public record ProductOption(Long id,String sku,String name) {}
     @GetMapping("/products")
     public ApiResponse<?> products(@RequestParam(required=false) String query) {
-        return ApiResponse.ok(productRepository.searchPaginated(query,null,org.springframework.data.domain.PageRequest.of(0,40,org.springframework.data.domain.Sort.by("name"))).map(p->new ProductOption(p.getId(),p.getSku(),p.getName())).getContent());
+        return ApiResponse.ok(productRepository.searchNonDraftProducts(query,org.springframework.data.domain.PageRequest.of(0,40,org.springframework.data.domain.Sort.by("name"))).map(p->new ProductOption(p.getId(),p.getSku(),p.getName())).getContent());
     }
 
     @GetMapping("/eligible-lines")
     public ApiResponse<?> eligible(@RequestParam Long customerId,@RequestParam(required=false) Long deliveryId,@RequestParam(required=false) Long draftId,@RequestParam(required=false) String query) {
-        return ApiResponse.ok(salesReturnService.eligibleLines(customerId,query,draftId));
+        return ApiResponse.ok(deliveryId == null ? salesReturnService.eligibleLines(customerId,query,draftId)
+                : deliveryReturns.eligible(deliveryId,customerId,query));
     }
 
     @PostMapping("/customer-return")

@@ -21,6 +21,7 @@ public class CustomerGroupDto {
     private String description;
     private Long assignedStaffId;
     private String assignedStaffName;
+    private String assignedStaffCode;
     private Boolean isActive;
     private String status;
     private Boolean isDraft;
@@ -35,6 +36,7 @@ public class CustomerGroupDto {
     private String routeName;
     private Long salesRepId;
     private String salesRepName;
+    private String salesRepCode;
 
     public static CustomerGroupDto from(CustomerGroup group) {
         return from(group, null);
@@ -48,6 +50,7 @@ public class CustomerGroupDto {
                     ? group.getAssignedStaff().getFullName()
                     : group.getAssignedStaff().getUsername())
                 : null;
+        String staffCode = group.getAssignedStaff() != null ? group.getAssignedStaff().getEmployeeCode() : null;
 
         List<Long> custIds = customerIds != null ? customerIds : new ArrayList<>();
         String resolvedStatus = group.getStatus();
@@ -63,6 +66,7 @@ public class CustomerGroupDto {
                 .description(group.getDescription())
                 .assignedStaffId(staffId)
                 .assignedStaffName(staffName)
+                .assignedStaffCode(staffCode)
                 .isActive(group.getIsActive())
                 .status(resolvedStatus)
                 .isDraft(draftFlag)
@@ -76,6 +80,7 @@ public class CustomerGroupDto {
                 .routeName(group.getGroupName())
                 .salesRepId(staffId)
                 .salesRepName(staffName)
+                .salesRepCode(staffCode)
                 .build();
     }
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Ban, CheckCircle, Edit2, MessageSquare, ShieldCheck, Trash2, UserRound, Users } from 'lucide-react';
 import PurchaseInspectionModal from './PurchaseInspectionModal';
+import SalesTableEmptyState from './SalesTableEmptyState';
 import StatusBadge from './StatusBadge';
 import './PurchaseInspectionModal.css';
 
@@ -53,6 +54,7 @@ export default function CustomerGroupDetailsView({ group, customers = [], canMan
       closeAriaLabel="Close customer group details"
       number={group.name}
       status={status}
+      statusLabel={status === 'DRAFT' ? 'DRAFT' : undefined}
       rows={customers}
       detailActions={actions}
       onPrint={onPrint}
@@ -62,7 +64,19 @@ export default function CustomerGroupDetailsView({ group, customers = [], canMan
       tablePrintAriaLabel="Print Customer Group (A4)"
       tableSearchLabel="Search assigned customers"
       tableSearchPlaceholder="Search customer code, name, contact or phone..."
-      emptyMessage="No customers assigned yet."
+      emptyState={({ query, colSpan }) => (
+        <SalesTableEmptyState
+          colSpan={colSpan}
+          title={query ? 'No Customers Match Your Filters' : 'No Customers Found'}
+          description={
+            query
+              ? 'Try a different search or clear the search to see more customers.'
+              : canManage
+                ? 'Click Edit Customer Group to assign customers to this group.'
+                : 'No customers are currently assigned to this customer group.'
+          }
+        />
+      )}
       actionsPosition="bottom"
       detailsPosition="header"
       showHeaderClose

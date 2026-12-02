@@ -44,6 +44,14 @@ class CustomerDraftIntegrationTest {
         assertTrue(customers.getAllCustomers().stream().noneMatch(c -> c.getId().equals(created.getId())));
         var inactive = customers.getDirectoryCustomers().stream().filter(c -> c.getId().equals(created.getId())).findFirst().orElseThrow();
         assertEquals("INACTIVE", inactive.getStatus());
+
+        var editReq = request("Edited inactive customer", false);
+        editReq.setAddress("123 Updated Lane");
+        var updatedInactive = customers.updateCustomer(created.getId(), editReq);
+        assertEquals("INACTIVE", updatedInactive.getStatus());
+        assertEquals("Edited inactive customer", updatedInactive.getName());
+        assertEquals("123 Updated Lane", updatedInactive.getAddress());
+
         customers.toggleActive(created.getId());
         assertEquals("ACTIVE", customers.getCustomerById(created.getId()).getStatus());
     }
@@ -74,6 +82,11 @@ class CustomerDraftIntegrationTest {
         }
         assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> customers.changeStatus(created.getId(), "DRAFT", "Invalid transition"));
         assertEquals("ACTIVE", customers.getCustomerById(created.getId()).getStatus());
+
+        var draft = customers.createCustomer(request("Locked status draft", true));
+        assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> customers.changeStatus(draft.getId(), "ACTIVE", "Attempt direct activate"));
+        assertThrows(com.nbh.erp.common.exception.BusinessException.class, () -> customers.toggleActive(draft.getId()));
+        assertEquals("DRAFT", customers.getDirectoryCustomers().stream().filter(c -> c.getId().equals(draft.getId())).findFirst().orElseThrow().getStatus());
     }
 
     @Test
@@ -95,6 +108,25 @@ class CustomerDraftIntegrationTest {
         } finally {
             repository.deleteById(created.getId());
         }
+    }
+
+    @Test void draftCustomerPersistsAssignedActiveGroupsAndActivatesCleanly(
+            @Autowired com.nbh.erp.customergroup.repository.CustomerGroupRepository groupRepo) {
+        var activeGroup = groupRepo.saveAndFlush(com.nbh.erp.customergroup.entity.CustomerGroup.builder()
+                .groupCode("GRP-DR1").groupName("Draft Customer Group A").status("ACTIVE").isActive(true).build());
+        var activeGroup2 = groupRepo.saveAndFlush(com.nbh.erp.customergroup.entity.CustomerGroup.builder()
+                .groupCode("GRP-DR2").groupName("Draft Customer Group B").status("ACTIVE").isActive(true).build());
+        var draftReq = request("Group draft customer", true);
+        draftReq.setCustomerGroupIds(java.util.List.of(activeGroup.getId(), activeGroup2.getId()));
+        var created = customers.createCustomer(draftReq);
+        assertEquals("DRAFT", created.getStatus());
+        assertEquals(java.util.Set.of(activeGroup.getId(), activeGroup2.getId()), java.util.Set.copyOf(created.getCustomerGroupIds()));
+
+        var activateReq = request("Group active customer", false);
+        activateReq.setCustomerGroupIds(java.util.List.of(activeGroup2.getId()));
+        var activated = customers.updateCustomer(created.getId(), activateReq);
+        assertEquals("ACTIVE", activated.getStatus());
+        assertEquals(java.util.List.of(activeGroup2.getId()), activated.getCustomerGroupIds());
     }
 
 }

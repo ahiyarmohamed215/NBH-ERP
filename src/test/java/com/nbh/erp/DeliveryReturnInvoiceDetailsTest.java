@@ -17,7 +17,7 @@ class DeliveryReturnInvoiceDetailsTest {
     @Test void sourceInvoiceCanComeFromEarlierTripButMustBelongToCustomer() {
         var deliveries = mock(DeliveryRepository.class);
         var invoiceService = mock(com.nbh.erp.sales.service.InvoiceService.class);
-        var service = new DeliveryReturnService(deliveries, mock(DeliveryReturnDraftRepository.class), mock(SalesReturnRepository.class), mock(SalesReturnService.class), Clock.systemUTC(), mock(com.nbh.erp.common.service.IdempotencyService.class), new com.nbh.erp.customer.service.CustomerAccountService(mock(com.nbh.erp.sales.repository.InvoiceRepository.class),mock(com.nbh.erp.payment.repository.PaymentRepository.class),mock(com.nbh.erp.payment.repository.PaymentAllocationRepository.class),mock(com.nbh.erp.salesreturn.repository.CreditNoteRepository.class)), invoiceService);
+        var service = new DeliveryReturnService(deliveries, mock(DeliveryReturnDraftRepository.class), mock(SalesReturnRepository.class), mock(SalesReturnService.class), Clock.systemUTC(), mock(com.nbh.erp.common.service.IdempotencyService.class), new com.nbh.erp.customer.service.CustomerAccountService(mock(com.nbh.erp.sales.repository.InvoiceRepository.class),mock(com.nbh.erp.payment.repository.PaymentRepository.class),mock(com.nbh.erp.payment.repository.PaymentAllocationRepository.class)), invoiceService);
         var customer = Customer.builder().id(1L).customerCode("CUS1").name("Customer 1").isActive(true).build();
         var otherCustomer = Customer.builder().id(2L).customerCode("CUS2").name("Customer 2").isActive(true).build();
         var warehouse = com.nbh.erp.warehouse.entity.Warehouse.builder().id(1L).code("WH1").name("Main").build();

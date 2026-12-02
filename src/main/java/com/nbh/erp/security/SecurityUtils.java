@@ -78,7 +78,7 @@ public final class SecurityUtils {
         if (java.util.stream.Stream.of(upper + "_VIEW", upper + "_MANAGE", upper + "_PROCESS")
                 .anyMatch(authorities::contains)) return true;
         Set<String> references = switch (upper) {
-            case "DASHBOARD" -> Set.of("DASHBOARD_VIEW", "REPORT_VIEW", "INVENTORY_VIEW");
+            case "DASHBOARD" -> Set.of("DASHBOARD_VIEW", "INVENTORY_VIEW");
             case "ROLE" -> Set.of("USER_MANAGE");
             case "STAFF" -> Set.of("USER_VIEW", "USER_MANAGE", "CUSTOMER_VIEW", "CUSTOMER_MANAGE", "CUSTOMER_TARGET_VIEW", "CUSTOMER_TARGET_MANAGE", "INVENTORY_VIEW", "INVENTORY_MANAGE", "INVENTORY_ADJUST", "SALES_CREATE", "SALES_VIEW_ALL", "DELIVERY_VIEW", "DELIVERY_MANAGE");
             case "PAYMENT" -> Set.of("PAYMENT_CREATE");

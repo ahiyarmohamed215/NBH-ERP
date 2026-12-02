@@ -22,6 +22,7 @@
 }
 
 .purchase-result-title.staff-result-code-right {
+  display: flex;
   width: 100%;
   justify-content: space-between;
   align-items: center;
@@ -33,4 +34,36 @@
   flex-shrink: 0;
   margin-left: auto;
   text-align: right;
+}
+.gtn-staff-search .delivery-combobox-search-icon {
+  position: absolute;
+  left: 11px;
+  top: calc(50% - 8px);
+  color: #64748b;
+  pointer-events: none;
+}
+.gtn-staff-search .delivery-combobox-actions {
+  position: absolute;
+  right: 6px;
+  top: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.gtn-staff-search .delivery-combobox-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.gtn-staff-search .delivery-combobox-input[data-has-clear="true"] {
+  padding-right: 54px;
 }

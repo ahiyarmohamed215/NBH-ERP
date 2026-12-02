@@ -30,16 +30,18 @@ function AchievementStep({value,next,range}) {
   </div>
  </li>;
 }
-export default function PosRangeProgress({customer,progress:baseProgress,loading:baseLoading,onClose}) {
+export default function PosRangeProgress({customer,progress:baseProgress,loading:baseLoading,initialMonth,baseError,onRetryBase,loadMonthProgress,onClose,showSearch=true}) {
  const [scope,setScope]=useState('MONTH');
- const baseMonth=baseProgress?.periodStart?.slice(0,7) || currentBusinessMonth();
+ const baseMonth=baseProgress?.periodStart?.slice(0,7) || initialMonth || currentBusinessMonth();
  const [month,setMonth]=useState(baseMonth),[historical,setHistorical]=useState(null),[monthLoading,setMonthLoading]=useState(false),[monthError,setMonthError]=useState(''),[retry,setRetry]=useState(0);
+ const loadMonthRef=useRef(loadMonthProgress);loadMonthRef.current=loadMonthProgress;
  const progress=month===baseMonth?baseProgress:historical?.month===month?historical.data:null;
  const loading=month===baseMonth?baseLoading:monthLoading || (!progress && !monthError);
  useEffect(()=>{
   if(month===baseMonth)return;
   let alive=true;setMonthLoading(true);setMonthError('');
-  salesApi.getPosProgress({customerId:customer?.id,month}).then(response=>{if(alive)setHistorical({month,data:response.data?.data || response.data});}).catch(()=>{if(alive)setMonthError('Could not load this month. Try again or choose another month.');}).finally(()=>{if(alive)setMonthLoading(false);});
+  const request=loadMonthRef.current?loadMonthRef.current(month):salesApi.getPosProgress({customerId:customer?.id,month}).then(response=>response.data?.data || response.data);
+  Promise.resolve(request).then(data=>{if(alive)setHistorical({month,data});}).catch(()=>{if(alive)setMonthError('Could not load this month. Try again or choose another month.');}).finally(()=>{if(alive)setMonthLoading(false);});
   return()=>{alive=false;};
  },[month,baseMonth,customer?.id,retry]);
  const dialog=useRef(null),close=useRef(onClose);close.current=onClose;
@@ -87,7 +89,7 @@ export default function PosRangeProgress({customer,progress:baseProgress,loading
     {goals.length>0 && <ol className="pos-range-milestones" aria-label={campaign?'Target milestones':'Range milestones'} tabIndex={0}>{goals.map((value,index)=><AchievementStep key={`${value.name}-${index}`} value={value} range={!campaign} next={value===next}/>)}</ol>}
    </section>}
    <div className="pos-goal-body">
-    {loading?<div className="pos-range-message" role="status"><RotateCcw size={22} className="animate-spin"/><strong>Loading this customer's progress…</strong></div>:!progress?<div className="pos-range-message" role="status"><Target size={28}/><p>{monthError || 'Progress is unavailable. Close and reopen to try again.'}</p>{monthError && <button type="button" className="erp-button" onClick={()=>setRetry(value=>value+1)}>Try again</button>}</div>:<RangeCalculationDetails key={`${customer?.id}-${month}-${scope}`} calculation={calculation} periodStart={periodStart} periodEnd={periodEnd}/>}
+    {loading?<div className="pos-range-message" role="status"><RotateCcw size={22} className="animate-spin"/><strong>Loading this customer's progress…</strong></div>:!progress?<div className="pos-range-message" role="status"><Target size={28}/><p>{(month===baseMonth?baseError:monthError) || 'Progress is unavailable. Close and reopen to try again.'}</p>{(month===baseMonth?baseError:monthError) && <button type="button" className="erp-button" onClick={()=>month===baseMonth?onRetryBase?.():setRetry(value=>value+1)}>Try again</button>}</div>:<RangeCalculationDetails key={`${customer?.id}-${month}-${scope}`} calculation={calculation} periodStart={periodStart} periodEnd={periodEnd} showSearch={showSearch}/>}
    </div>
    {ready && <footer className="pos-range-footer"><span>{campaign?'Target period':'Range month'} <strong>{periodStart} — {periodEnd}</strong></span><span>Net amount counted <strong>{posMoney(amount)}</strong></span></footer>}
   </section>

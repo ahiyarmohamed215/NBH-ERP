@@ -44,6 +44,55 @@ public class InvoiceDto {
     }
     @Builder.Default
     private List<AppliedSalesReturn> appliedSalesReturns = List.of();
+    public record PaymentEntry(Long id, String paymentNumber, LocalDate paymentDate, String paymentMethod,
+                               String referenceNumber, BigDecimal amount, Long sourceInvoiceId,
+                               String sourceInvoiceNumber, BigDecimal collectedAmount, String notes) {
+        public static PaymentEntry from(com.nbh.erp.payment.entity.Payment p) {
+            return new PaymentEntry(
+                    p.getId(),
+                    p.getPaymentNumber(),
+                    p.getPaymentDate(),
+                    p.getPaymentMethod(),
+                    p.getReferenceNumber(),
+                    p.getAmount(),
+                    p.getSourceInvoice() != null ? p.getSourceInvoice().getId() : null,
+                    p.getSourceInvoice() != null ? p.getSourceInvoice().getInvoiceNumber() : null,
+                    p.getCollectedAmount(),
+                    p.getNotes()
+            );
+        }
+    }
+    public record SettledOutstandingEntry(Long id, String paymentNumber, LocalDate paymentDate, String paymentMethod,
+                                          Long invoiceId, String invoiceNumber, BigDecimal invoiceTotal,
+                                          BigDecimal amount, BigDecimal collectedAmount) {
+        public static SettledOutstandingEntry from(com.nbh.erp.payment.entity.Payment p) {
+            return new SettledOutstandingEntry(
+                    p.getId(),
+                    p.getPaymentNumber(),
+                    p.getPaymentDate(),
+                    p.getPaymentMethod(),
+                    p.getInvoice() != null ? p.getInvoice().getId() : null,
+                    p.getInvoice() != null ? p.getInvoice().getInvoiceNumber() : null,
+                    p.getInvoice() != null ? p.getInvoice().getNetTotal() : null,
+                    p.getAmount(),
+                    p.getCollectedAmount()
+            );
+        }
+    }
+    @Builder.Default
+    private List<PaymentEntry> invoicePayments = List.of();
+    @Builder.Default
+    private List<SettledOutstandingEntry> settledOutstandingPayments = List.of();
+    public record CarriedBalanceEntry(Long id, String entryType, Long sourceInvoiceId, Long sourcePaymentId,
+                                      String documentNumber, LocalDate documentDate,
+                                      String sourceInvoiceNumber, LocalDate sourceInvoiceDate,
+                                      BigDecimal amount, BigDecimal currentRemaining, String status) {}
+    @Builder.Default
+    private List<CarriedBalanceEntry> carriedOutstandings = List.of();
+    @Builder.Default
+    private List<CarriedBalanceEntry> carriedAdvances = List.of();
+    private Long carriedToInvoiceId;
+    private String carriedToInvoiceNumber;
     private BigDecimal overallDiscountAmount;
     private Boolean canResume;
     private Boolean originalCopy;
@@ -89,8 +138,12 @@ public class InvoiceDto {
     private BigDecimal customerOutstandingBalance;
     private BigDecimal previousOutstandingBalance;
     private BigDecimal customerAdvanceBalance;
+    private BigDecimal previousAdvanceBalance;
     private BigDecimal advanceAppliedAmount;
+    private BigDecimal pendingReturnCredit;
     private BigDecimal totalAmountToPay;
+    @Builder.Default
+    private BigDecimal overpaidAmount = BigDecimal.ZERO;
     private LocalDate invoiceDate;
     private String notes;
     private String posRemarks;
@@ -120,6 +173,7 @@ public class InvoiceDto {
                 .invoiceNumber(inv.getInvoiceNumber())
                 .heldNumber(inv.getHeldNumber())
                 .mergedInvoiceId(inv.getMergedInvoiceId())
+                .carriedToInvoiceId(inv.getCarriedToInvoiceId())
                 .assignedStaff(inv.getAssignedStaff()).reviewedBy(inv.getReviewedBy()).reviewedAt(inv.getReviewedAt())
                 .customerId(inv.getCustomer().getId())
                 .customerCode(inv.getCustomer().getCustomerCode())
@@ -181,6 +235,7 @@ public class InvoiceDto {
                 .invoiceNumber(inv.getInvoiceNumber())
                 .heldNumber(inv.getHeldNumber())
                 .mergedInvoiceId(inv.getMergedInvoiceId())
+                .carriedToInvoiceId(inv.getCarriedToInvoiceId())
                 .assignedStaff(inv.getAssignedStaff()).reviewedBy(inv.getReviewedBy()).reviewedAt(inv.getReviewedAt())
                 .customerId(inv.getCustomer() != null ? inv.getCustomer().getId() : null)
                 .customerCode(inv.getCustomer() != null ? inv.getCustomer().getCustomerCode() : null)

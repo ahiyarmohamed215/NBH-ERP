@@ -86,7 +86,7 @@ test('Sidebar minimize switches to ~92px rail layout (+0.3cm) with icon on top, 
     const navButtons = host.querySelectorAll('nav.erp-sidebar-nav button');
     assert.ok(navButtons.length > 0, 'Nav buttons must be present');
 
-    const expectedLabels = ['Dashboard', 'Sales', 'Customers', 'Employees', 'Inventory', 'Purchasing', 'Delivery', 'Payment', 'Reports'];
+    const expectedLabels = ['Dashboard', 'Sales', 'Customers', 'Employees', 'Inventory', 'Purchasing', 'Delivery', 'Payment'];
 
     for (const btn of navButtons) {
       assert.equal(btn.style.flexDirection, 'column', 'Nav button in collapsed sidebar must have column direction');

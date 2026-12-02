@@ -8,7 +8,7 @@ import './PurchasingAppearance.css';
 const optionText=node=>Array.isArray(node) ? node.map(optionText).join('') : React.isValidElement(node) ? optionText(node.props.children) : String(node ?? '');
 const readOptions=children=>React.Children.toArray(children).flatMap(child=>!React.isValidElement(child) ? [] : child.type===React.Fragment ? readOptions(child.props.children) : [{value:String(child.props.value ?? optionText(child.props.children)),label:optionText(child.props.children),disabled:child.props.disabled}]);
 
-export default function FilterSelect({value,onChange,children,selectedLabel,style={},title,onFocus,onBlur,variant='filter',className='',disabled=false,required=false,name:fieldName,id:fieldId,'aria-label':ariaLabel,searchable=true,alwaysSearch=false,renderOption}) {
+export default function FilterSelect({value,onChange,children,selectedLabel,style={},popupStyle={},popupClassName='',title,onFocus,onBlur,variant='filter',className='',disabled=false,required=false,name:fieldName,id:fieldId,'aria-label':ariaLabel,searchable=true,alwaysSearch=false,renderOption}) {
   const options=readOptions(children), selected=options.find(option=>option.value===String(value));
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState(0),[position,setPosition]=useState({});
   const trigger=useRef(null),popup=useRef(null),list=useRef(null),search=useRef(null),id=useId();
@@ -20,7 +20,7 @@ export default function FilterSelect({value,onChange,children,selectedLabel,styl
     if(!open) return;
     const reposition=()=>{
       const rect=trigger.current.getBoundingClientRect(),viewport=window.visualViewport;
-      const next=dateRangePosition(rect,{width:viewport?.width || window.innerWidth,height:viewport?.height || window.innerHeight,left:viewport?.offsetLeft || 0,top:viewport?.offsetTop || 0},popup.current?.getBoundingClientRect().height,Math.max(220,rect.width));
+      const next=dateRangePosition(rect,{width:viewport?.width || window.innerWidth,height:viewport?.height || window.innerHeight,left:viewport?.offsetLeft || 0,top:viewport?.offsetTop || 0},popup.current?.getBoundingClientRect().height,Number(popupStyle?.width) || Math.max(220,rect.width));
       setPosition(previous=>Object.keys(next).every(key=>previous[key]===next[key]) ? previous : next);
     };
     const outside=event=>{if(!trigger.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false);};
@@ -46,7 +46,7 @@ export default function FilterSelect({value,onChange,children,selectedLabel,styl
       <span className="modern-filter-value">{selectedLabel ?? (selected?.label || (variant==='field' ? 'Select an option' : 'Select filter'))}</span><ChevronDown size={14}/>
     </button>
     {variant==='field' && <select className="modern-select-native erp-field" aria-label={ariaLabel || name} aria-hidden="true" tabIndex={-1} value={value} onChange={onChange} required={required} disabled={disabled} name={fieldName} onInvalid={event=>{event.preventDefault();trigger.current?.focus();if(!open)toggle();}}>{children}</select>}
-    {open && createPortal(<div ref={popup} className="modern-filter-popup purchasing-no-shadows" style={position} onKeyDown={keydown}>
+    {open && createPortal(<div ref={popup} className={`modern-filter-popup purchasing-no-shadows ${popupClassName}`.trim()} style={{...position,...popupStyle}} onKeyDown={keydown}>
       {searchable && (alwaysSearch || options.length>=8) && <div className="modern-filter-search"><Search size={14}/><input className="erp-field" ref={search} type="text" aria-label={`Search ${name} options`} placeholder="Search options..." value={query} onChange={event=>{setQuery(event.target.value);setActive(0);}}/></div>}
       <div ref={list} id={id} role="listbox" tabIndex={-1} aria-label={`${name} options`} aria-activedescendant={matches[active] ? `${id}-${active}` : undefined} className="modern-filter-options">
         {matches.map((option,index)=><button key={option.value} type="button" role="option" tabIndex={-1} id={`${id}-${index}`} aria-selected={option.value===String(value)} data-value={option.value} disabled={option.disabled} data-active={index===active}

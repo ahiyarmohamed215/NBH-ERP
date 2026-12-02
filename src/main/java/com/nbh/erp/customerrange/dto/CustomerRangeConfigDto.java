@@ -15,11 +15,13 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class CustomerRangeConfigDto {
     private Long id;
+    private Long rangeSetId;
     private String rangeCode;
     private String name;
     private BigDecimal minSpend;
     private Integer displayOrder;
     private Boolean isActive;
+    private Boolean draft;
     private String description;
     private long customerCount;
     private LocalDateTime createdAt;
@@ -28,11 +30,13 @@ public class CustomerRangeConfigDto {
     public static CustomerRangeConfigDto from(CustomerRangeConfig c, long customerCount) {
         return CustomerRangeConfigDto.builder()
                 .id(c.getId())
+                .rangeSetId(c.getRangeSet() != null ? c.getRangeSet().getId() : null)
                 .rangeCode(c.getRangeCode())
                 .name(c.getName())
                 .minSpend(c.getMinSpend())
                 .displayOrder(c.getDisplayOrder())
-                .isActive(c.getIsActive())
+                .isActive(Boolean.TRUE.equals(c.getIsActive()))
+                .draft(Boolean.TRUE.equals(c.getDraft()))
                 .description(c.getDescription())
                 .customerCount(customerCount)
                 .createdAt(c.getCreatedAt())

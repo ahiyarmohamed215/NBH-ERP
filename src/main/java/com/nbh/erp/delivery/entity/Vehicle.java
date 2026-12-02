@@ -1,8 +1,9 @@
 package com.nbh.erp.delivery.entity;
 
-import com.nbh.erp.common.entity.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
+
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "vehicles", indexes = {
@@ -44,10 +45,28 @@ public class Vehicle extends com.nbh.erp.common.entity.RecyclableEntity {
     @Column(name = "status_reason", length = 1000)
     private String statusReason;
 
+    @Column(name = "service_ends_at")
+    private LocalDateTime serviceEndsAt;
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;
 
     @Column(columnDefinition = "TEXT")
     private String notes;
+
+    public String effectiveStatus(LocalDateTime at) {
+        if ("IN_SERVICE".equals(status) && serviceEndsAt != null && !at.isBefore(serviceEndsAt)) {
+            return "AVAILABLE";
+        }
+        return status;
+    }
+
+    public void updateDeliveryStatus(String deliveryStatus, LocalDateTime now) {
+        String currentStatus = effectiveStatus(now);
+        if (!"IN_SERVICE".equals(currentStatus) && !"IN_GARAGE".equals(currentStatus)) {
+            status = deliveryStatus;
+            serviceEndsAt = null;
+        }
+    }
 }

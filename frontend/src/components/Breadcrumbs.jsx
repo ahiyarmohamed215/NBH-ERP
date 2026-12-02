@@ -29,7 +29,6 @@ export default function Breadcrumbs() {
       case 'purchasing': moduleBasePath = '/purchasing/suppliers'; break;
       case 'payments': moduleBasePath = '/payments'; break;
       case 'delivery': moduleBasePath = '/delivery/trips'; break;
-      case 'reports': moduleBasePath = '/reports/sales'; break;
       case 'employees': moduleBasePath = '/employees'; break;
       case 'profile': moduleBasePath = '/profile'; break;
       case 'recycle-bin': moduleBasePath = '/recycle-bin'; break;

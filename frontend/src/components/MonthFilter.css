@@ -1,6 +1,6 @@
 .erp-month-filter.date-range-trigger {flex-shrink:0;}
 .erp-month-filter.date-range-trigger:disabled {opacity:.55;cursor:not-allowed;}
-.month-filter-popover header {align-items:center;}
+.month-filter-popover header {align-items:flex-start;}
 .month-filter-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
 .month-filter-cell.date-range-day {height:36px;font-weight:500;}
 .month-filter-cell:disabled,.month-filter-popover .date-range-month button:disabled {opacity:.4;cursor:not-allowed;}

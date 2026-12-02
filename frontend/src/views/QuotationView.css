@@ -342,7 +342,7 @@
 }
 .quotation-customer-dialog {
   width: 100%;
-  max-width: 440px;
+  max-width: calc(440px + 1in);
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 8px;

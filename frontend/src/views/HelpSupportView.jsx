@@ -89,7 +89,6 @@ export default function HelpSupportView({ activeSubTab, onSubTabChange, onNaviga
         { keys: ['Alt', '5'], description: 'Employees & Approvals' },
         { keys: ['Alt', '6', 'or', 'F6'], description: 'Inventory Operations' },
         { keys: ['Alt', '7'], description: 'Purchasing & Suppliers' },
-        { keys: ['Alt', '8', 'or', 'F8'], description: 'Reports & Analytics' },
       ],
     },
     {

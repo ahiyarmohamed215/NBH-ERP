@@ -26,7 +26,7 @@ public class RealtimeEntityListener {
             case "CreditNote", "CreditAllocation", "SalesReturn", "SalesReturnItem", "DeliveryReturnDraft" -> "returns";
             case "Customer", "CustomerGroup" -> "customers";
             case "CustomerTarget", "CustomerTargetTier", "CustomerRangeConfig", "CustomerMonthlySummary" -> "targets";
-            case "Delivery", "Vehicle", "DeliveryRoute" -> "delivery";
+            case "Delivery", "DeliveryCollection", "DeliveryInvoiceOutcome", "Vehicle", "DeliveryRoute" -> "delivery";
             case "User" -> "users";
             case "Role", "Permission" -> "roles";
             case "AuditLog" -> "audit";
@@ -88,7 +88,6 @@ public class RealtimeEntityListener {
         changes.getObject().changed(topic, "sales".equals(topic) ? owner : null, type, productId, warehouseId, invoiceId, grnId);
         if (!java.util.Set.of("roles", "users", "audit").contains(topic)) {
             changes.getObject().changed("dashboard", null);
-            changes.getObject().changed("reports", null);
         }
     }
 }

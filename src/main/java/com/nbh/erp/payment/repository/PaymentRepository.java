@@ -23,7 +23,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByInvoiceId(Long invoiceId);
 
+    List<Payment> findByInvoiceIdAndPaymentTypeAndStatusOrderByIdAsc(Long invoiceId, String paymentType, String status);
+
     List<Payment> findByCustomerId(Long customerId);
+    List<Payment> findBySourceInvoiceIdAndPaymentTypeAndStatus(Long sourceInvoiceId, String paymentType, String status);
+    List<Payment> findBySourceInvoiceIdAndPaymentTypeAndStatusOrderByIdAsc(Long sourceInvoiceId, String paymentType, String status);
 
     @Query("SELECT p FROM Payment p " +
            "LEFT JOIN p.customer c " +
@@ -53,7 +57,19 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             @Param("query") String query,
             Pageable pageable
     );
-    @Query("select coalesce(sum(p.amount),0) from Payment p where p.customer.id=:customerId and p.paymentType='ADVANCE' and p.status='COMPLETED'")
+    @Query("select coalesce(sum(p.amount),0) from Payment p where p.customer.id=:customerId and p.paymentType='ADVANCE' and p.status='COMPLETED' and p.paymentMethod<>'CREDIT_NOTE' and (p.notes is null or p.notes not like 'Advance deposit credited from Sales Return%')")
     java.math.BigDecimal totalAdvances(@Param("customerId") Long customerId);
+
+    @Query("select coalesce(sum(p.amount),0) from Payment p where p.sourceInvoice.id=:invoiceId and p.paymentType='ADVANCE' and p.status='COMPLETED' and p.paymentMethod<>'CREDIT_NOTE'")
+    java.math.BigDecimal sumCashAdvanceFromInvoice(@Param("invoiceId") Long invoiceId);
+
+    @Query("select p from Payment p where p.customer.id=:customerId and p.carriedToInvoiceId is null and p.paymentType='ADVANCE' and p.status='COMPLETED' and p.paymentMethod<>'CREDIT_NOTE' and (p.notes is null or p.notes not like 'Advance deposit credited from Sales Return%') order by p.paymentDate asc, p.id asc")
+    List<Payment> findUnassignedAdvancesForCustomer(@Param("customerId") Long customerId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.customer.id=:customerId and p.carriedToInvoiceId is null and p.paymentType='ADVANCE' and p.status='COMPLETED' and p.paymentMethod<>'CREDIT_NOTE' and (p.notes is null or p.notes not like 'Advance deposit credited from Sales Return%') order by p.paymentDate asc, p.id asc")
+    List<Payment> lockUnassignedAdvancesForCustomer(@Param("customerId") Long customerId);
+
+    List<Payment> findByCarriedToInvoiceId(Long carriedToInvoiceId);
 
 }

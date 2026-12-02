@@ -21,9 +21,9 @@ export default function DeliverySearch({deliveries=[],value,onChange,disabled=fa
    onKeyDown={event=>{if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();if(!open){setOpen(true);setActive(0);}else setActive(index=>Math.max(0,Math.min(matches.length-1,index+(event.key==='ArrowDown'?1:-1))));}else if(event.key==='Enter'){event.preventDefault();if(open)choose(matches[active]);else setOpen(true);}else if(event.key==='Escape' && open){event.preventDefault();event.stopPropagation();setOpen(false);}else if(event.key==='Tab')setOpen(false);}}/>
    {(query || selected) && !disabled && !loading && <button type="button" className="customer-search-clear" aria-label="Clear delivery search" onClick={clear}><X size={15}/></button>}
   </div>
-  {open && !disabled && !loading && <div id={listId} className="purchase-product-results delivery-search-results" role="listbox" aria-label="In Transit delivery search results">
+  {open && !disabled && !loading && <div id={listId} className="purchase-product-results delivery-search-results" role="listbox" aria-label="On Delivery search results">
    {matches.map((row,index)=><button key={row.id} id={`${listId}-${index}`} type="button" role="option" aria-selected={String(value)===String(row.id)} data-active={index===active} onMouseEnter={()=>setActive(index)} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(row)}>{renderOption?renderOption({value:String(row.id),label:row.deliveryNumber}):row.deliveryNumber}</button>)}
-   {!matches.length && <p role="status">{deliveries.length?'No matching In Transit deliveries.':'No In Transit deliveries available.'}</p>}
+   {!matches.length && <p role="status">{deliveries.length?'No matching On Delivery trips.':'No On Delivery trips available.'}</p>}
   </div>}
  </div>;
 }

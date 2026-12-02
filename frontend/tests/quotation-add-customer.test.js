@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
+
+const quotationStyles = fs.readFileSync(path.resolve(import.meta.dirname, '../src/views/QuotationView.css'), 'utf8');
 
 test('quotation workstation Add Customer provides temporary walk-in customer without creating in customer table', async () => {
   const window = new Window();
@@ -95,6 +99,7 @@ test('quotation workstation Add Customer provides temporary walk-in customer wit
     const modal = host.querySelector('.quotation-customer-dialog');
     assert.ok(modal, 'Add Customer popup should be open');
     assert.match(modal.querySelector('.erp-dialog-title').textContent, /Add Customer/);
+    assert.match(quotationStyles, /\.quotation-customer-dialog\s*\{[\s\S]*max-width:\s*calc\(440px \+ 1in\)/, 'Add Customer dialog width is increased by 1 inch');
 
     const nameInput = modal.querySelector('input[aria-label="Customer name"]');
     const phoneInput = modal.querySelector('input[aria-label="Customer phone number"]');
@@ -140,6 +145,17 @@ test('quotation workstation Add Customer provides temporary walk-in customer wit
     // 8. Verify no extra customer details pill is displayed below the search bar (name only in search bar)
     const walkinBadge = host.querySelector('.quotation-walkin-info');
     assert.equal(walkinBadge, null, 'Customer details pill below search bar must NOT be shown');
+
+    // 9. Verify Valid Until displays 2-digit year format (e.g. "28 Dec 26")
+    const validityTrigger = host.querySelector('.quotation-validity-col .date-picker-trigger');
+    assert.ok(validityTrigger, 'Valid Until date picker trigger should exist');
+    assert.match(validityTrigger.textContent.trim(), /^\d{1,2} [A-Za-z]+ \d{2}$/, 'Valid Until defaults to compact DD Mon YY format');
+    const hiddenValidInput = host.querySelector('.quotation-validity-col input');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(hiddenValidInput, '2026-12-28');
+      hiddenValidInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    assert.equal(validityTrigger.textContent.trim(), '28 Dec 26', 'Valid Until formats 2026-12-28 as 28 Dec 26');
   } finally {
     await server.close();
     act(() => root.unmount());

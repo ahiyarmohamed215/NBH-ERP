@@ -143,12 +143,12 @@ test('delivery phone display, rescheduling workflow, and dispatching without odo
     });
     await new Promise((r) => setTimeout(r, 100));
 
-    // 3. Verify driver and assistant phone numbers are displayed
+    // 3. Verify driver and assistant names are displayed without contact phone numbers
     const modalText = document.body.textContent;
     assert.ok(modalText.includes('Kamal Perera'), 'Driver name should be visible');
-    assert.ok(modalText.includes('0771234567'), 'Driver phone should be visible');
+    assert.ok(!modalText.includes('0771234567'), 'Driver phone should not be shown');
     assert.ok(modalText.includes('Sunil Silva'), 'Assistant name should be visible');
-    assert.ok(modalText.includes('0719876543'), 'Assistant phone should be visible');
+    assert.ok(!modalText.includes('0719876543'), 'Assistant phone should not be shown');
 
     // 4. Verify detailActions has Dispatch Delivery and Reschedule Delivery
     const dispatchBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Dispatch Delivery'));
@@ -165,17 +165,23 @@ test('delivery phone display, rescheduling workflow, and dispatching without odo
     const rescheduleDialog = document.querySelector('[aria-label="Reschedule delivery"]');
     assert.ok(rescheduleDialog, 'Reschedule delivery dialog should open');
 
-    const newDateInput = rescheduleDialog.querySelector('input[type="date"]');
+    assert.equal(rescheduleDialog.querySelector('textarea[aria-label="Reschedule remarks"]'), null, 'Reschedule remarks should be removed');
+    const newDateBtn = rescheduleDialog.querySelector('button[aria-label="New scheduled date"]');
     const reasonTextarea = rescheduleDialog.querySelector('textarea[aria-label="Reschedule reason"]');
     const confirmRescheduleBtn = rescheduleDialog.querySelector('.supplier-status-confirm');
 
-    assert.ok(newDateInput, 'New scheduled date input should exist');
+    assert.ok(newDateBtn, 'New scheduled date DatePicker should exist');
     assert.ok(reasonTextarea, 'Reason textarea should exist');
     assert.ok(confirmRescheduleBtn.disabled, 'Confirm should be disabled when reason is empty');
 
-    // Enter date & reason
+    // Pick date from calendar popup & enter reason
     await act(async () => {
-      changeInput(newDateInput, '2026-10-28');
+      newDateBtn.click();
+    });
+    const calDay = document.querySelector('.date-range-popover .date-range-day:not(.outside-month)');
+    assert.ok(calDay, 'Calendar popover day should render');
+    await act(async () => {
+      calDay.click();
       changeTextarea(reasonTextarea, 'Driver vehicle tyre punctured, rescheduled to Wednesday');
     });
     await new Promise((r) => setTimeout(r, 50));
@@ -233,7 +239,7 @@ test('delivery phone display, rescheduling workflow, and dispatching without odo
     assert.equal(dispatchPayload.notes, 'Departed at 8:45 AM, goods verified with driver');
 
     const inTransitModalText = document.body.textContent;
-    assert.ok(inTransitModalText.includes('IN TRANSIT'), 'Status should update to IN TRANSIT');
+    assert.ok(inTransitModalText.includes('On Delivery'), 'Status should update to On Delivery');
   } finally {
     await act(async () => {
       root.unmount();

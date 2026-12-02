@@ -48,7 +48,7 @@ class AdministratorBootstrapPersistenceTest {
         assertTrue(passwords.matches(raw,hash));
         assertTrue(saved.getIsActive());assertEquals("APPROVED",saved.getApprovalStatus());
         assertEquals(Set.of("ROLE_ADMIN","ROLE_SUPER_ADMIN"),saved.getRoles().stream().map(r->r.getName()).collect(java.util.stream.Collectors.toSet()));
-        assertTrue(saved.getRoles().stream().allMatch(r->r.getPermissions().size()==43));
+        assertTrue(saved.getRoles().stream().allMatch(r->r.getPermissions().size()==42));
         saved.setIsActive(false);saved.setApprovalStatus("REJECTED");saved.getRoles().clear();users.saveAndFlush(saved);
         initialize(true);users.flush();
         assertEquals(1,users.count());assertEquals(hash,saved.getPassword());

@@ -60,8 +60,19 @@ class VehicleStatusTest {
         assertEquals(staffId, vehicleService.getVehicleById(created.getId()).getAssignedStaffId());
 
         // Change to IN_SERVICE
-        VehicleDto inService = vehicleService.changeStatus(created.getId(), "IN_SERVICE", "Scheduled 50,000km engine maintenance");
+        var now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Colombo"));
+        var serviceEnd = now.plusHours(2).withNano(0);
+        assertThrows(BusinessException.class, () ->
+                vehicleService.changeStatus(created.getId(), "IN_SERVICE", "Maintenance"));
+        assertThrows(BusinessException.class, () ->
+                vehicleService.changeStatus(created.getId(), "IN_SERVICE", "Maintenance", now.minusMinutes(1)));
+        VehicleDto inService = vehicleService.changeStatus(created.getId(), "IN_SERVICE", "Scheduled 50,000km engine maintenance", serviceEnd);
         assertEquals("IN_SERVICE", inService.getStatus());
+        assertEquals(serviceEnd, vehicleService.getVehicleById(created.getId()).getServiceEndsAt());
+        assertTrue(vehicleService.getAvailableVehicles().stream().noneMatch(v -> v.getId().equals(created.getId())));
+        vehicleRepository.findById(created.getId()).orElseThrow().setServiceEndsAt(now.minusMinutes(1));
+        assertEquals("AVAILABLE", vehicleService.getVehicleById(created.getId()).getStatus());
+        assertTrue(vehicleService.getAvailableVehicles().stream().anyMatch(v -> v.getId().equals(created.getId())));
 
         // Change to IN_GARAGE
         VehicleDto inGarage = vehicleService.changeStatus(created.getId(), "IN_GARAGE", "Parked at central workshop yard");
@@ -115,7 +126,21 @@ class VehicleStatusTest {
         var vehicle=com.nbh.erp.delivery.entity.Vehicle.builder().vehicleNumber(key).model("Truck").isActive(true).status("AVAILABLE").build();em.persist(vehicle);
         var route=com.nbh.erp.delivery.entity.DeliveryRoute.builder().routeCode(key).routeName(key).isActive(true).status("ACTIVE").build();em.persist(route);
         var invoice=com.nbh.erp.sales.entity.Invoice.builder().invoiceNumber(key).invoiceDate(java.time.LocalDate.now()).customer(customer).warehouse(warehouse).status("COMPLETED").netTotal(new java.math.BigDecimal("100")).balanceAmount(new java.math.BigDecimal("100")).build();em.persist(invoice);em.flush();
-        var trip=deliveries.createDelivery(com.nbh.erp.delivery.dto.CreateDeliveryRequest.builder().routeId(route.getId()).vehicleId(vehicle.getId()).driverId(driver.getId()).assistantStaffId(assistant.getId()).scheduledDate(java.time.LocalDate.now()).invoiceIds(List.of(invoice.getId())).build());
+        var now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Colombo"));
+        var serviceEnd = now.plusHours(2).withNano(0);
+        vehicleService.changeStatus(vehicle.getId(), "IN_SERVICE", "Oil change", serviceEnd);
+        var tripRequest = com.nbh.erp.delivery.dto.CreateDeliveryRequest.builder()
+                .routeId(route.getId()).vehicleId(vehicle.getId()).driverId(driver.getId())
+                .assistantStaffId(assistant.getId()).invoiceIds(List.of(invoice.getId()));
+        assertThrows(BusinessException.class, () ->
+                deliveries.createDelivery(tripRequest.plannedDeparture(serviceEnd.minusMinutes(1)).build()));
+        var trip = deliveries.createDelivery(tripRequest.plannedDeparture(serviceEnd).build());
+        assertEquals("IN_SERVICE", vehicleService.getVehicleById(vehicle.getId()).getStatus());
+        assertEquals(serviceEnd, vehicle.getServiceEndsAt());
+        assertThrows(BusinessException.class, () ->
+                deliveries.rescheduleDelivery(trip.getId(), com.nbh.erp.delivery.dto.RescheduleDeliveryRequest.builder()
+                        .newPlannedDeparture(serviceEnd.minusMinutes(1)).reason("Move earlier").build()));
+        vehicle.setServiceEndsAt(now.minusMinutes(1));
         assertEquals("SCHEDULED",trip.getStatus());assertEquals("ON_DELIVERY",vehicleService.getVehicleById(vehicle.getId()).getStatus());
         assertTrue(vehicleService.getVehicleById(vehicle.getId()).getDeliveryAssigned());
         assertTrue(vehicleService.getAvailableVehicles().stream().noneMatch(v->v.getId().equals(vehicle.getId())));
@@ -125,10 +150,20 @@ class VehicleStatusTest {
         assertEquals("ON_DELIVERY",vehicleService.getVehicleById(vehicle.getId()).getStatus());
         assertTrue(vehicleService.getAvailableVehicles().stream().noneMatch(v->v.getId().equals(vehicle.getId())));
         assertThrows(BusinessException.class,()->deliveries.createDelivery(com.nbh.erp.delivery.dto.CreateDeliveryRequest.builder().isDraft(true).vehicleId(vehicle.getId()).build()));
+
+        var parked = vehicleService.changeStatus(vehicle.getId(), "IN_GARAGE", "Parked for inspection");
+        assertEquals("IN_GARAGE", parked.getStatus());
+        assertTrue(parked.getDeliveryAssigned());
+        assertFalse(parked.getDeliveryInTransit());
         deliveries.rescheduleDelivery(trip.getId(),com.nbh.erp.delivery.dto.RescheduleDeliveryRequest.builder().newScheduledDate(java.time.LocalDate.now().plusDays(1)).reason("Customer requested tomorrow").build());
-        assertEquals("ON_DELIVERY",vehicle.getStatus());assertEquals(1,deliveryRepository.activeTripsForStaff(driver.getId()));
+        assertEquals("IN_GARAGE",vehicle.getStatus());assertEquals(1,deliveryRepository.activeTripsForStaff(driver.getId()));
+        deliveryRepository.findById(trip.getId()).orElseThrow().setPlannedDeparture(now.minusHours(2));
+        assertThrows(BusinessException.class, () -> deliveries.dispatchDelivery(trip.getId(), null));
+        assertEquals("ON_DELIVERY", vehicleService.changeStatus(vehicle.getId(), "AVAILABLE", "Inspection complete").getStatus());
         deliveries.dispatchDelivery(trip.getId(),com.nbh.erp.delivery.dto.UpdateDeliveryStatusRequest.builder().departureTime(java.time.LocalDateTime.now().minusHours(1)).build());
         assertEquals("ON_DELIVERY",vehicle.getStatus());
+        assertTrue(vehicleService.getVehicleById(vehicle.getId()).getDeliveryInTransit());
+        assertThrows(BusinessException.class, () -> vehicleService.changeStatus(vehicle.getId(), "IN_GARAGE", "Park"));
         deliveries.completeDelivery(trip.getId(),com.nbh.erp.delivery.dto.UpdateDeliveryStatusRequest.builder().returnTime(java.time.LocalDateTime.now()).build());
         assertEquals("AVAILABLE",vehicleService.getVehicleById(vehicle.getId()).getStatus());
         assertFalse(vehicleService.getVehicleById(vehicle.getId()).getDeliveryAssigned());

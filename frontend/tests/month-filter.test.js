@@ -34,5 +34,12 @@ test('month filter navigates years without committing, restores focus and resets
   await act(async()=>[...document.querySelectorAll('.month-filter-popover button')].find(button=>button.textContent==='This month').click());
   assert.equal(changes.at(-1),current);
   assert.equal(document.querySelector('.month-filter-popover'),null);
+  await act(async()=>root.render(React.createElement(MonthFilter,{value:current,label:'Customer range month',placeholder:'Date Range',onChange:value=>changes.push(value)})));
+  const dateRangeTrigger=host.querySelector('button');
+  assert.equal(dateRangeTrigger.textContent,'Date Range');
+  assert.equal(dateRangeTrigger.classList.contains('has-range'),false);
+  await act(async()=>root.render(React.createElement(MonthFilter,{value:`${year-1}-01`,label:'Customer range month',placeholder:'Date Range',onChange:value=>changes.push(value)})));
+  assert.ok(host.querySelector('button').classList.contains('has-range'));
+  assert.ok(host.querySelector('button').textContent.includes(String(year-1)));
  } finally {await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });

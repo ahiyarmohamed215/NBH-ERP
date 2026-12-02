@@ -1,21 +1,53 @@
 import StatusBadge from './StatusBadge';
-import {useReasonedRemoval} from '../hooks/usePurchaseItemRemoval';
-import React, { useState, useMemo, useEffect } from 'react';
-import { Truck, X, Search, CheckCircle, CheckSquare, Square, Zap, Plus, Check, Trash2 } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Truck, X, CheckCircle, Zap, Trash2 } from 'lucide-react';
 import FilterSelect from './FilterSelect';
+import SearchableSelect from './SearchableSelect';
 import DatePicker from './DatePicker';
 import StaffSearch from './StaffSearch';
-import { dateError } from '../utils/purchasingValidation';
+import {
+  addMinutesToScheduleDateTime,
+  currentBusinessDateTime,
+  deliveryWindowsOverlap,
+  effectiveVehicleStatus,
+  hasOverlappingTripForStaff,
+  isActiveScheduledTrip,
+  normalizeScheduleDateTime,
+  scheduleDateTimeError,
+  tripPlannedEnd,
+  tripPlannedStart,
+} from '../utils/deliverySchedule';
 import {pickupErrors} from '../utils/pickupValidation';
 import PickupDetailsFields from './PickupDetailsFields';
 import InvoiceViewModal from './InvoiceViewModal';
-import DeliveryInvoicePicker from './DeliveryInvoicePicker';
-import RejectedReturnPicker from './RejectedReturnPicker';
+import DeliveryInvoicePicker, { PickerSearchAddBar } from './DeliveryInvoicePicker';
+import { RejectedReturnModal, rejectedReturnValue, usePendingRejectedReturns } from './RejectedReturnPicker';
+import SalesTableEmptyState from './SalesTableEmptyState';
 import { salesApi } from '../api/apiClient';
 import '../views/GrnView.css';
 import '../views/DeliveryTheme.css';
 import '../views/InvoicePresentation.css';
 import './PurchaseProductSearch.css';
+
+const availabilityDate = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC',
+});
+
+function compactAvailabilityTime(value) {
+  const [date, time] = value.split('T');
+  return `${availabilityDate.format(new Date(date))} · ${time}`;
+}
+
+function deliveryReturnDetails(trips) {
+  const arrivals = trips.map(tripPlannedEnd);
+  const arrival = arrivals.length && arrivals.every(Boolean) ? arrivals.sort().at(-1) : '';
+  return {
+    status: 'ON_DELIVERY',
+    label: 'On Delivery',
+    description: arrival ? `ETA ${compactAvailabilityTime(arrival)}` : 'ETA pending',
+    descriptionTitle: arrival ? `Planned arrival ${arrival.replace('T', ' ')}` : 'Arrival time pending',
+  };
+}
 
 export default function DeliveryWorkspace({
   form,
@@ -26,22 +58,73 @@ export default function DeliveryWorkspace({
   employees = [],
   customers = [],
   invoices = [],
+  deliveries = [],
   busy = false,
   onClose,
   onSave
 }) {
   const [errors, setErrors] = useState({});
   const pickup = form.deliveryType === 'PICKUP';
+  const routeLocked = !pickup && (form.selectedInvoiceIds || []).length > 0;
 
   // Invoice popup view modal state
   const [viewingInvoice, setViewingInvoice] = useState(null);
 
-  // Special invoice state (managed via the Add Urgent Invoice modal on the right)
+  // Special invoice & rejected sales return modal states
   const [specialInvoiceIds, setSpecialInvoiceIds] = useState(
     () => new Set((form?.specialInvoiceIds || []).map(String))
   );
   const [showSpecialModal, setShowSpecialModal] = useState(false);
-  const [specialModalQuery, setSpecialModalQuery] = useState('');
+  const [showRejectedModal, setShowRejectedModal] = useState(false);
+
+  const editing = Boolean(form?.id);
+  const editingScheduled = editing && form?.status !== 'DRAFT';
+  const [initialDeparture] = useState(() => normalizeScheduleDateTime(form?.plannedDeparture));
+  const [initialArrival] = useState(() => normalizeScheduleDateTime(form?.plannedArrival));
+  const nowBusiness = currentBusinessDateTime();
+  const depNormForMin = normalizeScheduleDateTime(form.plannedDeparture);
+  const minArrivalDateTime = depNormForMin && depNormForMin > nowBusiness
+    ? addMinutesToScheduleDateTime(depNormForMin, 1)
+    : addMinutesToScheduleDateTime(nowBusiness, 1);
+
+  const change = useCallback((key, value) => {
+    setForm(previous => ({ ...previous, [key]: value }));
+    setErrors(previous => {
+      const next = { ...previous, [key]: '' };
+      if (key === 'plannedDeparture' || key === 'plannedArrival') {
+        const dep = normalizeScheduleDateTime(key === 'plannedDeparture' ? value : form?.plannedDeparture);
+        const arr = normalizeScheduleDateTime(key === 'plannedArrival' ? value : form?.plannedArrival);
+        const now = currentBusinessDateTime();
+        if (dep && (!editingScheduled || dep !== initialDeparture) && dep < now) {
+          next.plannedDeparture = 'Cannot be in the past.';
+        } else if (key === 'plannedDeparture') {
+          next.plannedDeparture = '';
+        }
+        if (arr && (!editingScheduled || arr !== initialArrival) && arr < now) {
+          next.plannedArrival = 'Cannot be in the past.';
+        } else if (dep && arr && arr <= dep) {
+          next.plannedArrival = 'Must be after planned departure.';
+        } else {
+          next.plannedArrival = '';
+        }
+      }
+      return next;
+    });
+  }, [setForm, form?.plannedDeparture, form?.plannedArrival, editingScheduled, initialDeparture, initialArrival]);
+
+  const handleRejectedIdsChange = useCallback(ids => change('rejectedReturnIds', ids), [change]);
+  const rejectedEligibilityInvoiceIds = useMemo(
+    () => (pickup
+      ? []
+      : Array.from(new Set([...(form.selectedInvoiceIds || []), ...Array.from(specialInvoiceIds)].map(Number))).filter(n => n > 0)),
+    [pickup, form.selectedInvoiceIds, specialInvoiceIds]
+  );
+  const rejectedReturnState = usePendingRejectedReturns(
+    rejectedEligibilityInvoiceIds,
+    form.rejectedReturnIds || [],
+    handleRejectedIdsChange,
+    form?.id || null
+  );
 
   useEffect(() => {
     if (form?.specialInvoiceIds) {
@@ -49,14 +132,63 @@ export default function DeliveryWorkspace({
     }
   }, [form?.specialInvoiceIds]);
 
-  const change = (key, value) => {
-    setForm(previous => ({ ...previous, [key]: value }));
-    setErrors(previous => ({ ...previous, [key]: '' }));
-  };
-
+  const windowStart = form.plannedDeparture || (form.scheduledDate ? `${form.scheduledDate}T00:00` : '');
+  const windowEnd = form.plannedArrival || '';
   const availableRoutes=routes.filter(row=>row.isActive!==false && row.active!==false && !row.isDeleted && !row.deleted && (!row.status || row.status==='ACTIVE'));
-  const availableVehicles=vehicles.filter(row=>row.isActive!==false && row.active!==false && !row.isDeleted && !row.deleted && !row.deliveryAssigned && row.status==='AVAILABLE');
-  const availableStaff=employees.filter(row=>row.isActive!==false && row.active!==false && !row.isDeleted && !row.deleted && !['INACTIVE','DRAFT','DELETED','REJECTED'].includes(row.status) && (!row.approvalStatus || row.approvalStatus==='APPROVED'));
+  const departure = normalizeScheduleDateTime(windowStart);
+  const activeTrips = deliveries.filter(trip => isActiveScheduledTrip(trip, form.id));
+  const overlappingTrips = activeTrips.filter(trip =>
+    deliveryWindowsOverlap(tripPlannedStart(trip), tripPlannedEnd(trip), windowStart, windowEnd));
+  const vehicleOptions = vehicles.flatMap(vehicle => {
+    if (vehicle.isActive === false || vehicle.active === false || vehicle.isDeleted || vehicle.deleted) return [];
+    const status = effectiveVehicleStatus(vehicle, nowBusiness);
+    const trips = activeTrips.filter(trip => String(trip.vehicleId) === String(vehicle.id));
+    const conflicts = overlappingTrips.filter(trip => String(trip.vehicleId) === String(vehicle.id));
+    const isCurrentAssignment = editingScheduled && String(vehicle.id) === String(form.vehicleId);
+    if (!isCurrentAssignment && !['AVAILABLE', 'ON_DELIVERY', 'IN_SERVICE'].includes(status)) return [];
+    if (!isCurrentAssignment && vehicle.deliveryAssigned && !trips.length && status === 'AVAILABLE') return [];
+    const onDelivery = trips.length > 0 || (!isCurrentAssignment && status === 'ON_DELIVERY');
+    const inService = status === 'IN_SERVICE';
+
+    const details = [];
+    let error = '';
+    if (inService) {
+      const serviceEnd = normalizeScheduleDateTime(vehicle.serviceEndsAt);
+      if (!serviceEnd || !departure || departure < serviceEnd) {
+        error = serviceEnd ? 'Choose a departure at or after service completion.' : 'Service completion time is pending.';
+        details.push({
+          status: 'IN_SERVICE',
+          label: 'In Service',
+          description: serviceEnd ? `Due ${compactAvailabilityTime(serviceEnd)}` : 'Time pending',
+          descriptionTitle: serviceEnd ? `Expected service completion ${serviceEnd.replace('T', ' ')}` : 'Service completion time pending',
+        });
+      }
+    }
+    if (onDelivery && (conflicts.length || !trips.length)) {
+      details.push(deliveryReturnDetails(conflicts));
+      error ||= 'Vehicle busy in this window.';
+    }
+    if (!details.length) {
+      if (!['AVAILABLE', 'ON_DELIVERY', 'IN_SERVICE'].includes(status)) {
+        error = 'Vehicle is unavailable.';
+      }
+      details.push(error ? { status } : { status: 'AVAILABLE', label: 'Available' });
+    }
+    return [{
+      value: vehicle.id,
+      label: vehicle.vehicleNumber,
+      subLabel: vehicle.model,
+      details,
+      disabled: Boolean(error),
+      error,
+    }];
+  }).sort((a, b) => Number(a.disabled) - Number(b.disabled));
+  const selectedVehicle = vehicleOptions.find(option => String(option.value) === String(form.vehicleId));
+  const getStaffConflict = member => {
+    const id = String(member.id);
+    const conflicts = overlappingTrips.filter(trip => String(trip.driverId) === id || String(trip.assistantStaffId) === id);
+    return conflicts.length ? deliveryReturnDetails(conflicts) : null;
+  };
   const selectedRoute = useMemo(
     () => availableRoutes.find(r => String(r.id) === String(form.routeId)),
     [routes, form.routeId]
@@ -77,45 +209,68 @@ export default function DeliveryWorkspace({
     return { routeCustomerIds: idSet, routeCustomerCodes: codeSet };
   }, [selectedRoute, customers]);
 
-  // Only invoices of selected route + special fast-track invoices
+  const isInvoiceOnSelectedRoute = useCallback(inv => {
+    if (!form.routeId || !inv) return false;
+    const routeMatchId = inv.customerDeliveryRouteId ?? inv.routeId;
+    return (
+      routeCustomerIds.has(String(inv.customerId)) ||
+      (inv.customerCode && routeCustomerCodes.has(String(inv.customerCode).toLowerCase())) ||
+      (inv.customerName && routeCustomerCodes.has(String(inv.customerName).toLowerCase())) ||
+      (routeMatchId != null && String(routeMatchId) === String(form.routeId))
+    );
+  }, [form.routeId, routeCustomerIds, routeCustomerCodes]);
+
+  // Main delivery search only exposes eligible pending invoices for the selected route
   const availableInvoices = useMemo(() => {
     if (pickup) return invoices || [];
-    if (!form.routeId) {
-      return (invoices || []).filter(inv => specialInvoiceIds.has(String(inv.id)));
-    }
-    return (invoices || []).filter(inv => {
-      const isRouteInvoice =
-        routeCustomerIds.has(String(inv.customerId)) ||
-        (inv.customerCode && routeCustomerCodes.has(String(inv.customerCode).toLowerCase())) ||
-        (inv.customerName && routeCustomerCodes.has(String(inv.customerName).toLowerCase())) ||
-        (inv.routeId && String(inv.routeId) === String(form.routeId));
-      const isSpecial = specialInvoiceIds.has(String(inv.id));
-      return isRouteInvoice || isSpecial;
-    });
-  }, [invoices, form.routeId, routeCustomerIds, routeCustomerCodes, specialInvoiceIds, pickup]);
+    if (!form.routeId) return [];
+    return (invoices || []).filter(inv => isInvoiceOnSelectedRoute(inv) && !specialInvoiceIds.has(String(inv.id)));
+  }, [invoices, form.routeId, isInvoiceOnSelectedRoute, specialInvoiceIds, pickup]);
 
+  // Main New Delivery table holds selected-route invoices only (never urgent invoices or rejected returns)
   const picked = useMemo(
-    () => (invoices || []).filter(invoice => (form?.selectedInvoiceIds || []).some(id => String(id) === String(invoice.id))),
-    [invoices, form?.selectedInvoiceIds]
+    () => (invoices || []).filter(invoice =>
+      (form?.selectedInvoiceIds || []).some(id => String(id) === String(invoice.id))
+      && (pickup || (!specialInvoiceIds.has(String(invoice.id)) && (!form.routeId || isInvoiceOnSelectedRoute(invoice))))
+    ),
+    [invoices, form?.selectedInvoiceIds, pickup, specialInvoiceIds, form.routeId, isInvoiceOnSelectedRoute]
   );
 
-  const specialModalList = useMemo(() => {
-    const q = specialModalQuery.trim().toLowerCase();
-    return (invoices || []).filter(inv => {
-      if (!q) return true;
-      return [inv.invoiceNumber, inv.customerName, inv.customerCode, inv.customerAddress, inv.address]
-        .some(v => String(v || '').toLowerCase().includes(q));
-    });
-  }, [invoices, specialModalQuery]);
+  // Urgent invoices popup only exposes off-route invoices not already added as urgent
+  const urgentCandidateInvoices = useMemo(
+    () => (invoices || []).filter(inv => !isInvoiceOnSelectedRoute(inv) && !specialInvoiceIds.has(String(inv.id))),
+    [invoices, isInvoiceOnSelectedRoute, specialInvoiceIds]
+  );
+
+  const urgentAddedInvoices = useMemo(
+    () => (invoices || []).filter(inv => specialInvoiceIds.has(String(inv.id))),
+    [invoices, specialInvoiceIds]
+  );
+
+  const urgentTotalValue = useMemo(
+    () => urgentAddedInvoices.reduce((sum, inv) => sum + Number(inv.netTotal || 0), 0),
+    [urgentAddedInvoices]
+  );
+
+  const selectedRejectedRecords = useMemo(
+    () => rejectedReturnState.records.filter(r => (form.rejectedReturnIds || []).some(id => String(id) === String(r.id))),
+    [rejectedReturnState.records, form.rejectedReturnIds]
+  );
+
+  const rejectedReturnTotalValue = useMemo(
+    () => selectedRejectedRecords.reduce((sum, r) => sum + rejectedReturnValue(r), 0),
+    [selectedRejectedRecords]
+  );
 
   const handleAddSpecialInvoice = (inv) => {
     const idStr = String(inv.id);
     const nextSet = new Set([...specialInvoiceIds, idStr]);
     setSpecialInvoiceIds(nextSet);
-    change('specialInvoiceIds', Array.from(nextSet).map(Number));
-    if (!form.selectedInvoiceIds.some(id => String(id) === idStr)) {
-      change('selectedInvoiceIds', [...form.selectedInvoiceIds, inv.id]);
-    }
+    setForm(previous => ({
+      ...previous,
+      specialInvoiceIds: Array.from(nextSet).map(Number),
+    }));
+    setErrors(previous => ({ ...previous, invoices: '' }));
   };
 
   const handleRemoveSpecialInvoice = (id) => {
@@ -123,15 +278,18 @@ export default function DeliveryWorkspace({
     const nextSet = new Set(specialInvoiceIds);
     nextSet.delete(idStr);
     setSpecialInvoiceIds(nextSet);
-    change('specialInvoiceIds', Array.from(nextSet).map(Number));
+    setForm(previous => ({
+      ...previous,
+      specialInvoiceIds: Array.from(nextSet).map(Number),
+    }));
   };
-
-  const {requestRemoval,removalDialog}=useReasonedRemoval({onRemove:invoice=>handleRemoveSpecialInvoice(invoice.id),title:'Remove invoice?',description:'Remove this urgent invoice from the delivery?',confirmLabel:'Remove invoice',reasonLabel:'invoice'});
 
   const totalSelectedAmount = useMemo(
     () => picked.reduce((sum, invoice) => sum + Number(invoice.netTotal || 0), 0),
     [picked]
   );
+  const totalTripInvoiceCount = picked.length + (pickup ? 0 : urgentAddedInvoices.length);
+  const totalTripAmount = totalSelectedAmount + (pickup ? 0 : urgentTotalValue);
 
   const handleViewInvoice = async (invoice, event) => {
     if (event && event.stopPropagation) event.stopPropagation();
@@ -166,9 +324,31 @@ export default function DeliveryWorkspace({
     if (form.driverId && String(form.driverId) === String(form.assistantStaffId)) {
       next.assistantStaffId = 'Choose a different staff member.';
     }
-    const date = dateError(form.scheduledDate, 'Scheduled date');
-    if (date) next.scheduledDate = form.scheduledDate ? date : 'Required';
-    if (!form.selectedInvoiceIds.length) {
+    const nowLimit = currentBusinessDateTime();
+    const plannedDepErr = scheduleDateTimeError(form.plannedDeparture, 'Planned departure', { required: true });
+    if (plannedDepErr) next.plannedDeparture = plannedDepErr;
+    const plannedArrErr = scheduleDateTimeError(form.plannedArrival, 'Planned arrival');
+    if (plannedArrErr) next.plannedArrival = plannedArrErr;
+    const normalizedDep = normalizeScheduleDateTime(form.plannedDeparture);
+    const normalizedArr = normalizeScheduleDateTime(form.plannedArrival);
+    if (!next.plannedDeparture && normalizedDep && (!editingScheduled || normalizedDep !== initialDeparture) && normalizedDep < nowLimit) {
+      next.plannedDeparture = 'Cannot be in the past.';
+    }
+    if (!next.plannedArrival && normalizedArr && (!editingScheduled || normalizedArr !== initialArrival) && normalizedArr < nowLimit) {
+      next.plannedArrival = 'Cannot be in the past.';
+    } else if (!next.plannedDeparture && !next.plannedArrival && normalizedDep && normalizedArr && normalizedArr <= normalizedDep) {
+      next.plannedArrival = 'Must be after planned departure.';
+    }
+    if (!next.plannedDeparture && form.vehicleId && (!selectedVehicle || selectedVehicle.disabled)) {
+      next.vehicleId = selectedVehicle?.error || 'Vehicle is unavailable.';
+    }
+    if (!next.plannedDeparture && form.driverId && hasOverlappingTripForStaff(deliveries, form.driverId, normalizedDep, normalizedArr, form?.id)) {
+      next.driverId = 'Staff busy in this window.';
+    }
+    if (!next.plannedDeparture && form.assistantStaffId && hasOverlappingTripForStaff(deliveries, form.assistantStaffId, normalizedDep, normalizedArr, form?.id)) {
+      next.assistantStaffId = 'Staff busy in this window.';
+    }
+    if (!form.selectedInvoiceIds.length && specialInvoiceIds.size === 0) {
       next.invoices = 'Select at least one invoice.';
     }
     setErrors(next);
@@ -188,17 +368,29 @@ export default function DeliveryWorkspace({
     if(form.driverId && String(form.driverId)===String(form.assistantStaffId)){
       setErrors({assistantStaffId:'Choose a different staff member.'});return;
     }
+    const draftDep = normalizeScheduleDateTime(form.plannedDeparture);
+    const draftArr = normalizeScheduleDateTime(form.plannedArrival);
+    if (draftDep && draftArr && draftArr <= draftDep) {
+      setErrors({ plannedArrival: 'Must be after planned departure.' });
+      return;
+    }
+    if (form.vehicleId && (!selectedVehicle || (selectedVehicle.disabled && selectedVehicle.error !== 'Vehicle busy in this window.'))) {
+      setErrors({ vehicleId: selectedVehicle?.error || 'Vehicle is unavailable.' });
+      return;
+    }
     const hasAnyField = Boolean(
       form.pickupName?.trim() || form.pickupNic?.trim() || form.pickupVehicleNumber?.trim() ||
       form.routeId ||
       form.vehicleId ||
       form.driverId ||
       form.assistantStaffId ||
+      form.plannedDeparture ||
+      form.plannedArrival ||
       form.scheduledDate ||
       (form.notes && form.notes.trim()) ||
-      form.departureTime ||
       (form.selectedInvoiceIds && form.selectedInvoiceIds.length > 0) ||
-      specialInvoiceIds.size > 0
+      specialInvoiceIds.size > 0 ||
+      (form.rejectedReturnIds && form.rejectedReturnIds.length > 0)
     );
     if (!hasAnyField) {
       setErrors({ notes: 'Please fill at least one field to save a delivery draft.' });
@@ -211,7 +403,7 @@ export default function DeliveryWorkspace({
   return (
     <form
       className="grn-page grn-form delivery-workspace delivery-grn-workspace"
-      aria-label={pickup ? 'New pickup' : 'New delivery'}
+      aria-label={editing ? (pickup ? 'Edit pickup' : 'Edit delivery') : (pickup ? 'New pickup' : 'New delivery')}
       noValidate
       onSubmit={submit}
       style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}
@@ -249,7 +441,9 @@ export default function DeliveryWorkspace({
           </div>
           <div>
             <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: 0, fontSize: 'var(--erp-text-section)', fontWeight: 700 }}>
-              {pickup ? 'Customer Pickup' : 'New Delivery'}
+              {editing
+                ? `${pickup ? 'Edit Pickup' : 'Edit Delivery'}${form.deliveryNumber ? ` · ${form.deliveryNumber}` : ''}`
+                : (pickup ? 'Customer Pickup' : 'New Delivery')}
             </h2>
             <p style={{ fontSize: 'var(--erp-text-small)', color: '#64748b', margin: '1px 0 0 0' }}>
               {pickup ? 'Record the person collecting the order and select their invoices.' : 'Dispatch workstation — assign route, vehicle, delivery crew & load pending invoices'}
@@ -296,99 +490,107 @@ export default function DeliveryWorkspace({
             <div
               className="grn-entry delivery-entry"
               style={{
-                padding: '12px',
+                padding: '10px 12px',
                 borderRadius: '10px',
                 background: '#f5f9ff',
                 border: '1px solid #dbeafe',
                 boxShadow: 'none',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
-                overflowY: 'auto',
+                gap: '6px',
+                overflowY: 'visible',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid #dbeafe', paddingBottom: '8px' }}>
-                <span style={{ fontSize: 'var(--erp-text-body)', fontWeight: 700, color: '#1e3a8a' }}>
-                  {pickup ? 'Pickup details' : 'Trip Assignment'}
-                </span>
-              </div>
+              {pickup && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid #dbeafe', paddingBottom: '6px' }}>
+                  <span style={{ fontSize: 'var(--erp-text-body)', fontWeight: 700, color: '#1e3a8a' }}>
+                    Pickup details
+                  </span>
+                </div>
+              )}
 
               {pickup ? <PickupDetailsFields form={form} errors={errors} busy={busy} onChange={change}/> : <>
-              {/* Delivery route and vehicle share one row. */}
+              {/* Line 1: Delivery route in one row */}
+              <div className="delivery-assignment-field">
+                <SearchableSelect
+                  label="Delivery route *"
+                  ariaLabel="Delivery route"
+                  placeholder="Search route"
+                  value={form.routeId}
+                  disabled={busy || routeLocked}
+                  required
+                  fieldError={errors.routeId}
+                  title={routeLocked ? 'Remove added invoices to change route' : 'Delivery route'}
+                  emptyMessage="No active delivery routes found."
+                  options={availableRoutes.map(row => ({
+                    value: row.id,
+                    label: row.routeName,
+                    subLabel: row.area || '',
+                  }))}
+                  onChange={value => change('routeId', value)}
+                />
+                {routeLocked && <small className="delivery-route-locked-note" style={{ color: '#0369a1', fontSize: '10px', lineHeight: 1.2, fontWeight: 500, display: 'block', marginTop: '1px' }}>Remove added invoices to change route.</small>}
+              </div>
+
+              {/* Line 2: Planned departure and planned arrival in one line */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#475569' }}>
-                  Delivery route *
-                  <FilterSelect
-                    variant="field"
-                    name="routeId"
-                    aria-label="Delivery route"
-                    value={form.routeId}
-                    disabled={busy}
-                    onChange={event => change('routeId', event.target.value)}
-                  >
-                    <option value="">Select delivery route</option>
-                    {availableRoutes.map(row => <option key={row.id} value={row.id}>{row.routeName}</option>)}
-                  </FilterSelect>
-                  {errors.routeId && <small role="alert" style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)' }}>{errors.routeId}</small>}
+                  <span className="delivery-field-label-row">
+                    <span>Planned departure *</span>
+                    {errors.plannedDeparture && <small className="delivery-field-inline-error" role="alert">{errors.plannedDeparture}</small>}
+                  </span>
+                  <DatePicker ariaLabel="Planned departure" dialogTitle="Planned departure" timeLabel="Planned departure time" value={form.plannedDeparture} onChange={value=>change('plannedDeparture',value)} disabled={busy} required includeTime shortYear minDateTime={nowBusiness} placeholder="Select date and time"/>
                 </label>
 
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#475569' }}>
-                  Vehicle *
-                  <FilterSelect
-                    variant="field"
-                    name="vehicleId"
-                    aria-label="Vehicle"
-                    value={form.vehicleId}
-                    disabled={busy}
-                    onChange={event => change('vehicleId', event.target.value)}
-                  >
-                    <option value="">Select vehicle</option>
-                    {availableVehicles.map(row => <option key={row.id} value={row.id}>{`${row.vehicleNumber} · ${row.model || row.status}`}</option>)}
-                  </FilterSelect>
-                  {errors.vehicleId && <small role="alert" style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)' }}>{errors.vehicleId}</small>}
+                  <span className="delivery-field-label-row">
+                    <span>Planned arrival</span>
+                    {errors.plannedArrival && <small className="delivery-field-inline-error" role="alert">{errors.plannedArrival}</small>}
+                  </span>
+                  <DatePicker ariaLabel="Planned arrival" dialogTitle="Planned arrival" timeLabel="Planned arrival time" value={form.plannedArrival} onChange={value=>change('plannedArrival',value)} disabled={busy} includeTime shortYear minDateTime={minArrivalDateTime} referenceDateTime={depNormForMin} placeholder="Select date and time"/>
                 </label>
               </div>
 
-              {/* Line 2: Scheduled date and planned departure in one line */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#475569' }}>
-                  Scheduled date *
-                  <DatePicker ariaLabel="Scheduled date" value={form.scheduledDate} onChange={value=>change('scheduledDate',value)} disabled={busy} required placeholder="Select date"/>
-                  {errors.scheduledDate && <small role="alert" style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)' }}>{errors.scheduledDate}</small>}
-                </label>
-
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#475569' }}>
-                  Planned departure
-                  <DatePicker ariaLabel="Planned departure" value={form.departureTime} onChange={value=>change('departureTime',value)} disabled={busy} includeTime placeholder="Select date and time"/>
-                  {errors.departureTime && <small style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)' }}>{errors.departureTime}</small>}
-                </label>
+              {/* Line 3: Vehicle in one row */}
+              <div className="delivery-assignment-field">
+                <SearchableSelect
+                  label="Vehicle *"
+                  ariaLabel="Vehicle"
+                  placeholder="Search vehicle"
+                  value={form.vehicleId}
+                  disabled={busy}
+                  required
+                  fieldError={errors.vehicleId}
+                  emptyMessage="No matching vehicles found."
+                  options={vehicleOptions}
+                  onChange={value => change('vehicleId', value)}
+                />
               </div>
 
-              {/* Driver and delivery assistant each occupy their own row. */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '8px' }}>
-                <div>
-                  <StaffSearch staff={availableStaff.filter(staff=>String(staff.id)!==String(form.assistantStaffId))} value={form.driverId} onChange={value=>change('driverId',value)} disabled={busy} label="Driver *" ariaLabel="Driver" showDetails={false} placeholder="Search driver by name or code..."/>
-                  {errors.driverId && <small role="alert" style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)' }}>{errors.driverId}</small>}
-                </div>
-                <div>
-                  <StaffSearch staff={availableStaff.filter(staff=>String(staff.id)!==String(form.driverId))} value={form.assistantStaffId} onChange={value=>change('assistantStaffId',value)} disabled={busy} label="Delivery assistant *" ariaLabel="Delivery assistant" showDetails={false} placeholder="Search assistant by name or code..."/>
-                  {errors.assistantStaffId && <small role="alert" style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)' }}>{errors.assistantStaffId}</small>}
-                </div>
+              {/* Line 4 & 5: Driver and delivery assistant each on a separate full-width row */}
+              <div className="delivery-assignment-field">
+                <StaffSearch portal codePosition="below" staff={employees.filter(staff=>String(staff.id)!==String(form.assistantStaffId))} getConflict={getStaffConflict} value={form.driverId} onChange={value=>change('driverId',value)} disabled={busy} label="Driver *" ariaLabel="Driver" showDetails={false} placeholder="Search driver" fieldError={errors.driverId}/>
+              </div>
+              <div className="delivery-assignment-field">
+                <StaffSearch portal codePosition="below" staff={employees.filter(staff=>String(staff.id)!==String(form.driverId))} getConflict={getStaffConflict} value={form.assistantStaffId} onChange={value=>change('assistantStaffId',value)} disabled={busy} label="Delivery assistant *" ariaLabel="Delivery assistant" showDetails={false} placeholder="Search delivery assistant" fieldError={errors.assistantStaffId}/>
               </div>
 
-              {/* Line 4: Remarks and notes in one line */}
+              {/* Line 6: Remarks / notes in one row */}
               <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#475569' }}>
-                Remarks / notes
+                <span className="delivery-field-label-row">
+                  <span>Remarks / notes</span>
+                  {errors.notes && <small className="delivery-field-inline-error" role="alert">{errors.notes}</small>}
+                </span>
                 <textarea
                   className="erp-field"
                   aria-label="Delivery notes"
                   name="notes"
                   maxLength={5000}
-                  rows={3}
+                  rows={2}
                   value={form.notes}
                   disabled={busy}
                   onChange={event => change('notes', event.target.value)}
-                  style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', resize: 'vertical' }}
+                  style={{ height: '1.8cm', minHeight: '1.8cm', padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', resize: 'none' }}
                 />
               </label>
               </>}
@@ -399,29 +601,28 @@ export default function DeliveryWorkspace({
               className="grn-items delivery-items"
               style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}
             >
-              {/* Table Top Bar */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
-                <span style={{ fontSize: 'var(--erp-text-body)', fontWeight: 800, color: '#1e293b' }}>
-                  {pickup ? 'Invoices for pickup' : 'Invoices to load'} ({pickup ? `${picked.length} added` : `${picked.length} selected / ${availableInvoices.length} available`})
-                </span>
-                <div aria-label="Delivery summary" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span
-                    style={{
-                      fontSize: 'var(--erp-text-small)',
-                      color: '#475569',
-                      fontWeight: 600,
-                      background: '#f1f5f9',
-                      padding: '3px 10px',
-                      borderRadius: '6px',
-                    }}
-                  >
-                    {pickup ? 'Pickup Value: ' : 'Loaded Value: '}<strong style={{ color: '#0284c7' }}>LKR {totalSelectedAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                  </span>
-                </div>
-              </div>
-
-              <DeliveryInvoicePicker specialInvoiceIds={form.specialInvoiceIds || []} invoices={availableInvoices} picked={picked} busy={busy} pickup={pickup} onUrgent={()=>setShowSpecialModal(true)} onView={handleViewInvoice} onAdd={invoice=>{if(!(form.selectedInvoiceIds || []).some(id=>String(id)===String(invoice.id)))change('selectedInvoiceIds',[...(form.selectedInvoiceIds || []),invoice.id]);}} onRemove={id=>{handleRemoveInvoiceFromPickup(id);if(specialInvoiceIds.has(String(id)))handleRemoveSpecialInvoice(id);}}/>
-              {!pickup && <RejectedReturnPicker invoiceIds={form.selectedInvoiceIds || []} selectedIds={form.rejectedReturnIds || []} disabled={busy} onChange={ids=>change('rejectedReturnIds',ids)}/>}
+              <DeliveryInvoicePicker
+                specialInvoiceIds={form.specialInvoiceIds || []}
+                invoices={availableInvoices}
+                picked={picked}
+                busy={busy}
+                pickup={pickup}
+                onUrgent={() => setShowSpecialModal(true)}
+                onRejectedReturns={!pickup ? () => setShowRejectedModal(true) : undefined}
+                rejectedReturnCount={selectedRejectedRecords.length}
+                rejectedReturnValue={rejectedReturnTotalValue}
+                availableRejectedCount={rejectedReturnState.records.length}
+                urgentCount={urgentAddedInvoices.length}
+                urgentValue={urgentTotalValue}
+                onView={handleViewInvoice}
+                onAdd={invoice => {
+                  if (!pickup && (!isInvoiceOnSelectedRoute(invoice) || specialInvoiceIds.has(String(invoice.id)))) return;
+                  if (!(form.selectedInvoiceIds || []).some(id => String(id) === String(invoice.id))) {
+                    change('selectedInvoiceIds', [...(form.selectedInvoiceIds || []), invoice.id]);
+                  }
+                }}
+                onRemove={id => handleRemoveInvoiceFromPickup(id)}
+              />
               {errors.invoices && <small style={{ color: '#e11d48', fontSize: 'var(--erp-text-caption)', marginTop: '4px' }}>{errors.invoices}</small>}
 
 
@@ -444,7 +645,11 @@ export default function DeliveryWorkspace({
               }}
             >
               <div style={{ fontSize: 'var(--erp-text-small)', color: '#475569' }}>
-                <span><strong>{picked.length}</strong> invoice{picked.length === 1 ? '' : 's'} selected · Total: <strong style={{ color: '#0284c7' }}>LKR {totalSelectedAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                <span>
+                  <strong>{totalTripInvoiceCount}</strong> invoice{totalTripInvoiceCount === 1 ? '' : 's'} selected
+                  {!pickup && urgentAddedInvoices.length > 0 ? ` (${picked.length} route + ${urgentAddedInvoices.length} urgent)` : ''}
+                  {' '}· Total: <strong style={{ color: '#0284c7' }}>LKR {totalTripAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                </span>
               </div>
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button
@@ -463,6 +668,7 @@ export default function DeliveryWorkspace({
                 >
                   Cancel
                 </button>
+                {!editingScheduled && (
                 <button
                   type="button"
                   disabled={busy}
@@ -487,6 +693,7 @@ export default function DeliveryWorkspace({
                 >
                   Save as Draft
                 </button>
+                )}
                 <button
                   type="submit"
                   disabled={busy}
@@ -506,7 +713,7 @@ export default function DeliveryWorkspace({
                   }}
                 >
                   <CheckCircle size={16} />
-                  {busy ? 'Saving...' : pickup ? 'Confirm Pickup' : 'Create Delivery'}
+                  {busy ? 'Saving...' : pickup ? (editingScheduled ? 'Save Changes' : 'Confirm Pickup') : editingScheduled ? 'Save Changes' : editing ? 'Schedule Delivery' : 'Create Delivery'}
                 </button>
               </div>
             </div>
@@ -517,228 +724,168 @@ export default function DeliveryWorkspace({
       {/* Urgent Invoices Modal */}
       {showSpecialModal && (
         <div
-          className="modal-backdrop delivery-dialog"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1200,
-            padding: '16px',
-            backdropFilter: 'blur(2px)',
-          }}
-          onClick={() => setShowSpecialModal(false)}
+          className="modal-backdrop delivery-dialog delivery-picker-modal-backdrop"
+          onClick={() => !busy && setShowSpecialModal(false)}
         >
-          <div
-            className="glass-modal"
+          <section
+            className="glass-modal delivery-picker-modal-dialog"
             role="dialog"
             aria-modal="true"
             aria-label="Add Urgent Invoices Modal"
             onClick={e => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '720px',
-              backgroundColor: '#ffffff',
-              borderRadius: '12px',
-              border: '1px solid #cbd5e1',
-              boxShadow: '0 20px 35px -8px rgba(15, 23, 42, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-              maxHeight: 'min(620px, 86vh)',
-              overflow: 'hidden',
+            onKeyDown={e => {
+              if (e.key === 'Escape' && !busy) {
+                e.stopPropagation();
+                setShowSpecialModal(false);
+              }
             }}
           >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '14px 20px',
-                borderBottom: '1px solid #e2e8f0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                backgroundColor: '#fffbeb',
-                flexShrink: 0,
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', fontWeight: 700, color: '#92400e', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  Urgent Invoices
-                </h3>
-                <p style={{ margin: '2px 0 0 0', fontSize: 'var(--erp-text-caption)', color: '#b45309' }}>
-                  Fast-track urgent customer invoices or add deliveries outside the assigned route.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSpecialModal(false)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: '#92400e',
-                  padding: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                aria-label="Close urgent invoice modal"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Search Toolbar */}
-            <div style={{ padding: '12px 20px', borderBottom: '1px solid #f1f5f9', backgroundColor: '#f8fafc' }}>
-              <div className="delivery-centered-search" style={{ position: 'relative' }}>
-                <Search size={15} style={{ position: 'absolute', left: '11px', top: '10px', color: '#94a3b8' }} />
-                <input
-                  className="erp-field"
-                  type="search"
-                  aria-label="Search urgent invoices"
-                  placeholder="Search invoices"
-                  value={specialModalQuery}
-                  onChange={e => setSpecialModalQuery(e.target.value)}
-                  autoFocus
-                  style={{ width: '100%', height: '36px', padding: '0 12px 0 32px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}
-                />
-              </div>
-            </div>
-
-            {/* List of Pending Invoices */}
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 20px' }}>
-              {specialModalList.length === 0 ? (
-                <div style={{ padding: '36px 12px', textAlign: 'center', color: '#64748b' }}>
-                  {specialModalQuery ? `No pending invoices matching "${specialModalQuery}".` : 'No pending invoices available.'}
+            <header className="delivery-picker-modal-header">
+              <div className="delivery-picker-modal-title-group">
+                <div className="delivery-picker-modal-icon tone-amber" aria-hidden="true">
+                  <Zap size={18} />
                 </div>
-              ) : (
-                specialModalList.map(inv => {
-                  const isSpecial = specialInvoiceIds.has(String(inv.id));
-                  return (
-                    <div
-                      key={inv.id}
-                      className="special-modal-row"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '12px',
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        border: '1px solid',
-                        borderColor: isSpecial ? '#fde68a' : '#e2e8f0',
-                        backgroundColor: isSpecial ? '#fffbeb' : '#ffffff',
-                        marginBottom: '8px',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <strong style={{ fontFamily: 'monospace', color: '#0284c7', fontSize: 'var(--erp-text-body)' }}>
-                            {inv.invoiceNumber}
-                          </strong>
-                          {isSpecial && (
-                            <StatusBadge status="URGENT" label="Urgent Invoice"/>
-                          )}
-                          <span style={{ fontWeight: 600, color: '#0f172a' }}>{inv.customerName}</span>
-                          {inv.customerCode && <span style={{ color: '#64748b', fontSize: 'var(--erp-text-caption)' }}>({inv.customerCode})</span>}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '3px', fontSize: 'var(--erp-text-caption)', color: '#475569' }}>
-                          <span>📍 {inv.customerAddress || inv.address || 'No address specified'}</span>
-                          <span>•</span>
-                          <span style={{ fontWeight: 600, color: '#0f172a' }}>
-                            LKR {Number(inv.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div>
-                        {isSpecial ? (
-                          <button
-                            type="button"
-                            className="erp-button"
-                            aria-label={`Remove urgent invoice ${inv.invoiceNumber}`}
-                            onClick={() => requestRemoval({...inv,name:inv.invoiceNumber || `Invoice ${inv.id}`})}
-                            style={{
-                              height: '32px',
-                              padding: '0 12px',
-                              borderRadius: '6px',
-                              border: '1px solid #fca5a5',
-                              background: '#fef2f2',
-                              color: '#dc2626',
-                              fontSize: 'var(--erp-text-caption)',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            <Trash2 size={13} />
-                            Remove Special
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="erp-button erp-button-special"
-                            aria-label={`Add urgent invoice ${inv.invoiceNumber}`}
-                            onClick={() => handleAddSpecialInvoice(inv)}
-                            style={{
-                              height: '32px',
-                              padding: '0 12px',
-                              borderRadius: '6px',
-                              border: '1px solid #fde68a',
-                              background: '#fffbeb',
-                              color: '#92400e',
-                              fontSize: 'var(--erp-text-caption)',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            <Plus size={13} strokeWidth={2.2} />
-                            Add as Special
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div
-              style={{
-                padding: '12px 20px',
-                borderTop: '1px solid #e2e8f0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                backgroundColor: '#f8fafc',
-                flexShrink: 0,
-              }}
-            >
-              <span style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b' }}>
-                <strong style={{ color: '#92400e' }}>{specialInvoiceIds.size}</strong> urgent invoice{specialInvoiceIds.size === 1 ? '' : 's'} added to this delivery
-              </span>
+                <div>
+                  <div className="delivery-picker-modal-heading-row">
+                    <h2 className="erp-dialog-title">Urgent Invoices</h2>
+                    <StatusBadge status="URGENT" label="Priority / Off-Route" />
+                  </div>
+                  <p>Search off-route customer invoices, select one from the dropdown, and click Add.</p>
+                </div>
+              </div>
               <button
                 type="button"
-                className="erp-button erp-button-primary"
+                className="purchase-inspection-close"
+                aria-label="Close urgent invoice modal"
+                disabled={busy}
                 onClick={() => setShowSpecialModal(false)}
-                style={{
-                  padding: '6px 18px',
-                  cursor: 'pointer',
-                }}
               >
-                Done
+                <X size={18} />
               </button>
+            </header>
+
+            <div className="delivery-picker-modal-search">
+              <PickerSearchAddBar
+                items={urgentCandidateInvoices}
+                matchesItem={(inv, text) => [inv.invoiceNumber, inv.customerName, inv.customerCode, inv.customerAddress, inv.address]
+                  .some(v => String(v || '').toLowerCase().includes(text.trim().toLowerCase()))}
+                formatSelected={inv => [inv.invoiceNumber, inv.customerName].filter(Boolean).join(' — ')}
+                renderLeft={inv => (
+                  <>
+                    <strong className="delivery-picker-result-code">{inv.invoiceNumber}</strong>
+                    <small>{inv.invoiceDate || '—'}</small>
+                  </>
+                )}
+                renderRight={inv => (
+                  <>
+                    <strong>{inv.customerName || '—'}</strong>
+                    <small>{inv.customerAddress || inv.address || '—'}</small>
+                  </>
+                )}
+                onAddItem={inv => handleAddSpecialInvoice(inv)}
+                placeholder="Search urgent invoice"
+                ariaLabel="Search urgent invoices"
+                listboxAriaLabel="Urgent invoice search results"
+                addAriaLabel="Add urgent invoice to table"
+                emptyText={form.routeId ? 'No matching other-route invoices available.' : 'No matching pending invoices available.'}
+                disabled={busy}
+                autoFocus
+              />
             </div>
-          </div>
+
+            <div className="erp-table-frame erp-table-scroll delivery-picker-modal-table-wrap">
+              <table className={`glass-table erp-table delivery-picker-modal-table${!urgentAddedInvoices.length ? ' sales-table-is-empty' : ''}`} style={{ margin: 0, minWidth: '600px', width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th className="erp-table-heading">Invoice Number</th>
+                    <th className="erp-table-heading">Customer / Address</th>
+                    <th className="erp-table-heading">Date</th>
+                    <th className="grn-number erp-table-heading">Net Total (LKR)</th>
+                    <th className="grn-number erp-table-heading erp-table-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {urgentAddedInvoices.map(inv => (
+                    <tr key={inv.id}>
+                      <td className="erp-table-cell" style={{ whiteSpace: 'nowrap' }}>
+                        <strong className="grn-product-code">{inv.invoiceNumber}</strong>
+                      </td>
+                      <td className="erp-table-cell">
+                        <strong className="allocation-list-name">{inv.customerName || '—'}</strong>
+                        <small>{[inv.customerCode, inv.customerAddress || inv.address].filter(Boolean).join(' · ') || '—'}</small>
+                      </td>
+                      <td className="erp-table-cell erp-table-date" style={{ whiteSpace: 'nowrap' }}>
+                        {inv.invoiceDate || '—'}
+                      </td>
+                      <td className="grn-number erp-table-cell">
+                        {Number(inv.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="grn-number erp-table-cell erp-table-actions">
+                        <div className="grn-row-actions">
+                          <button
+                            type="button"
+                            className="erp-table-icon-action"
+                            data-tone="danger"
+                            aria-label={`Remove urgent invoice ${inv.invoiceNumber}`}
+                            disabled={busy}
+                            onClick={() => handleRemoveSpecialInvoice(inv.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {urgentAddedInvoices.length === 0 && (
+                    <SalesTableEmptyState
+                      colSpan={5}
+                      title="No urgent invoices added"
+                      description="Search other-route invoices above, select from the dropdown, and click Add."
+                    />
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <footer className="delivery-picker-modal-footer">
+              <span className="delivery-picker-modal-footer-total">
+                Total: <strong>LKR {urgentTotalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </span>
+              <div className="delivery-picker-modal-footer-actions">
+                <button
+                  type="button"
+                  className="erp-button erp-button-primary"
+                  onClick={() => setShowSpecialModal(false)}
+                >
+                  Done
+                </button>
+              </div>
+            </footer>
+          </section>
         </div>
+      )}
+
+      {/* Rejected Sales Returns Modal */}
+      {!pickup && (
+        <RejectedReturnModal
+          open={showRejectedModal}
+          records={rejectedReturnState.records}
+          selectedIds={form.rejectedReturnIds || []}
+          loading={rejectedReturnState.loading}
+          error={rejectedReturnState.error}
+          hasInvoices={rejectedReturnState.hasInvoices}
+          disabled={busy}
+          onRetry={rejectedReturnState.retry}
+          onToggle={id => {
+            const currentIds = form.rejectedReturnIds || [];
+            const exists = currentIds.some(v => String(v) === String(id));
+            handleRejectedIdsChange(
+              exists ? currentIds.filter(v => String(v) !== String(id)) : [...currentIds, id]
+            );
+          }}
+          onClear={() => handleRejectedIdsChange([])}
+          onClose={() => setShowRejectedModal(false)}
+        />
       )}
       {viewingInvoice && (
         <InvoiceViewModal
@@ -746,7 +893,6 @@ export default function DeliveryWorkspace({
           onClose={() => setViewingInvoice(null)}
         />
       )}
-      {removalDialog}
     </form>
   );
 }

@@ -104,5 +104,9 @@ public class DocumentSequenceService {
     public String generateRefundNumber() {
         return getNextNumber("RFD");
     }
+
+    public String generateRangeSetNumber() {
+        return getNextNumber("RNG");
+    }
 }
 

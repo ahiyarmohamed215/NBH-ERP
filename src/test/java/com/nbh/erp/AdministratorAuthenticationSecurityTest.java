@@ -125,7 +125,8 @@ class AdministratorAuthenticationSecurityTest {
         verify(passwords,times(1)).matches(raw,account.getPassword());
         assertNotNull(result.getAccessToken());
         assertEquals(Set.of("ROLE_SUPER_ADMIN"),Set.copyOf(result.getRoles()));
-        assertEquals(43,result.getPermissions().size());
+        assertEquals(42,result.getPermissions().size());
+        assertFalse(result.getPermissions().contains("REPORT_VIEW"));
     }
 
     @Test void unrelatedProfileEditCannotReactivateOrApproveASuspendedSuperAdministrator() {

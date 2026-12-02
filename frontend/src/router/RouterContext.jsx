@@ -50,7 +50,7 @@ export function RouterProvider({ children, user }) {
   const currentView = currentRoute?.view || (locationState.pathname === '/' ? 'dashboard' : 'not-found');
   const subTab = useMemo(() => {
     if (!currentRoute?.tab) return '';
-    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/reports', '/employees', '/customers', '/payments'].includes(currentRoute.path);
+    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/employees', '/customers', '/payments'].includes(currentRoute.path);
     if (isRoot) {
       return resolveModuleTab(user, currentRoute.view, currentRoute.tab, DEFAULT_MODULE_TABS[currentRoute.view]) || currentRoute.tab;
     }
@@ -146,7 +146,7 @@ export function RouterProvider({ children, user }) {
     }
 
     // Check tab permission if tab is specified and not a module root route
-    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/reports', '/employees', '/customers', '/payments'].includes(currentRoute.path);
+    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/employees', '/customers', '/payments'].includes(currentRoute.path);
     if (!isRoot && currentRoute.tab && !canAccessTab(user, currentRoute.view, currentRoute.tab)) {
       return false;
     }

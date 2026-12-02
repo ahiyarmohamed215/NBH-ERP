@@ -77,11 +77,23 @@ public class Delivery extends BaseEntity {
     @Column(name = "scheduled_date")
     private LocalDate scheduledDate;
 
+    @Column(name = "planned_departure")
+    private LocalDateTime plannedDeparture;
+
+    @Column(name = "planned_arrival")
+    private LocalDateTime plannedArrival;
+
     @Column(name = "departure_time")
-    private LocalDateTime departureTime; // When it goes
+    private LocalDateTime departureTime; // Actual departure time (set on dispatch)
 
     @Column(name = "return_time")
-    private LocalDateTime returnTime; // When it returns
+    private LocalDateTime returnTime; // Actual return time (set on completion)
+
+    @Column(name = "reported_arrival_time")
+    private LocalDateTime reportedArrivalTime;
+
+    @Column(name = "arrival_remarks", length = 1000)
+    private String arrivalRemarks;
 
     @Column(name = "trip_duration_minutes")
     private Integer tripDurationMinutes; // Computed duration in minutes
@@ -131,6 +143,9 @@ public class Delivery extends BaseEntity {
 
     @Column(name = "special_invoice_ids", columnDefinition = "TEXT")
     private String specialInvoiceIds;
+
+    @Column(name = "draft_invoice_ids", columnDefinition = "TEXT")
+    private String draftInvoiceIds;
 
     @OneToMany(mappedBy = "delivery")
     @Builder.Default

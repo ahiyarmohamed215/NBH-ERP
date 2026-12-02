@@ -69,7 +69,7 @@ public class VehicleController {
     public ResponseEntity<ApiResponse<VehicleDto>> changeStatus(
             @PathVariable Long id,
             @Valid @RequestBody com.nbh.erp.delivery.dto.VehicleStatusRequest request) {
-        VehicleDto updated = vehicleService.changeStatus(id, request.status(), request.reason());
+        VehicleDto updated = vehicleService.changeStatus(id, request.status(), request.reason(), request.serviceEndsAt());
         return ResponseEntity.ok(ApiResponse.ok("Vehicle status updated successfully", updated));
     }
 
@@ -79,7 +79,7 @@ public class VehicleController {
     public ResponseEntity<ApiResponse<VehicleDto>> changeStatusPost(
             @PathVariable Long id,
             @Valid @RequestBody com.nbh.erp.delivery.dto.VehicleStatusRequest request) {
-        VehicleDto updated = vehicleService.changeStatus(id, request.status(), request.reason());
+        VehicleDto updated = vehicleService.changeStatus(id, request.status(), request.reason(), request.serviceEndsAt());
         return ResponseEntity.ok(ApiResponse.ok("Vehicle status updated successfully", updated));
     }
 

@@ -262,7 +262,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.purchase-inspection .purchase-inspection-table td:first-child {
+.purchase-inspection .purchase-inspection-table td:first-child:not(.sales-table-empty-cell) {
   font-family: monospace;
   font-size: var(--erp-text-body);
   font-weight: 600;
@@ -412,19 +412,30 @@
 .purchase-inspection .purchase-inspection-detail-actions .purchase-inspection-service{color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff}
 .purchase-inspection .purchase-inspection-detail-actions .purchase-inspection-service:hover{color:#1e40af;border-color:#93c5fd;background:#dbeafe}
 
-:is(.grn-inspection,.route-inspection) .purchase-inspection-detail-actions{max-width:none;flex-wrap:nowrap;white-space:nowrap}
-:is(.grn-inspection,.route-inspection) .purchase-inspection-detail-actions .btn{flex-shrink:0}
-@media(max-width:600px){:is(.grn-inspection,.route-inspection) .purchase-inspection-detail-actions{max-width:100%;min-width:0;overflow-x:auto;justify-content:flex-start}}
+:is(.grn-inspection,.route-inspection,.range-inspection) .purchase-inspection-detail-actions{max-width:none;flex-wrap:nowrap;white-space:nowrap}
+:is(.grn-inspection,.route-inspection,.range-inspection) .purchase-inspection-detail-actions .btn{flex-shrink:0}
+@media(max-width:600px){:is(.grn-inspection,.route-inspection,.range-inspection) .purchase-inspection-detail-actions{max-width:100%;min-width:0;overflow-x:auto;justify-content:flex-start}}
 
-:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-details-card{min-height:96px;height:auto;max-height:140px;padding:14px 18px;gap:16px}
-:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(var(--purchase-detail-columns,3),minmax(0,1fr));gap:10px 16px;max-height:100px;overflow:auto}
+:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-details-card{min-height:96px;height:auto;max-height:140px;padding:14px 18px;gap:16px}
+:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(var(--purchase-detail-columns,3),minmax(0,1fr));gap:10px 16px;max-height:100px;overflow:auto}
+.range-inspection .purchase-inspection-details-card{max-height:none}
+.range-inspection .purchase-inspection-details-card dd{max-height:none;overflow:visible}
+.range-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 24px;max-height:none;overflow:visible}
+.range-inspection .purchase-inspection-details-card .purchase-inspection-detail-wide{grid-column:2 / -1}
+.range-inspection .purchase-inspection-table table{table-layout:fixed;width:100%;min-width:640px}
+.range-inspection .purchase-inspection-table td:first-child:not(.sales-table-empty-cell){font-family:inherit;font-weight:inherit;color:inherit}
+.range-inspection .purchase-inspection-table :is(th,td):nth-child(1){width:22%;text-align:left !important}
+.range-inspection .purchase-inspection-table :is(th,td):nth-child(2){width:20%;text-align:right !important;padding-right:24px !important}
+.range-inspection .purchase-inspection-table :is(th,td):nth-child(3){width:14%;text-align:center !important}
+.range-inspection .purchase-inspection-table :is(th,td):nth-child(4){width:44%;text-align:left !important;padding-left:24px !important;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){.range-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(2,minmax(0,1fr))}.range-inspection .purchase-inspection-details-card .purchase-inspection-detail-wide{grid-column:1 / -1}}
 :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-details-card .purchase-inspection-detail-wide{grid-column:auto}
-:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-detail-actions{max-width:none;flex-wrap:nowrap;white-space:nowrap}
-:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-detail-actions .btn{flex-shrink:0}
+:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-detail-actions{max-width:none;flex-wrap:nowrap;white-space:nowrap}
+:is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-detail-actions .btn{flex-shrink:0}
 @media(max-width:1000px){
- :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-details-card{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:auto;min-height:96px;padding:12px 14px;gap:10px}
- :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{max-height:none;gap:8px 14px}
- :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection) .purchase-inspection-detail-actions{max-width:100%;min-width:0;overflow-x:auto;justify-content:flex-start}
+ :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-details-card{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:auto;min-height:96px;padding:12px 14px;gap:10px}
+ :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{max-height:none;gap:8px 14px}
+ :is(.gtn-inspection,.prn-inspection,.po-inspection,.allocation-inspection,.adjustment-inspection,.route-inspection,.range-inspection) .purchase-inspection-detail-actions{max-width:100%;min-width:0;overflow-x:auto;justify-content:flex-start}
 }
 
 .purchase-inspection .purchase-inspection-detail-actions .purchase-inspection-warning{color:#92400e;border-color:#fcd34d;background:#fffbeb}

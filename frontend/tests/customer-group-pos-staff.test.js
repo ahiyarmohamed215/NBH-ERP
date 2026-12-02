@@ -82,18 +82,45 @@ test('customer group uses POS staff and excludes customers owned by other staff'
   assert.equal(groupCard.querySelector('.lucide-eye'), null, 'Card view link matches delivery routes without a separate eye icon');
   const statusCard=Array.from(host.querySelectorAll('.customer-group-card')).find(card=>card.textContent.includes('Same staff group'));
   const cardActions = Array.from(statusCard.querySelectorAll('.grn-style-actions .erp-table-icon-action'));
-  assert.equal(cardActions.length, 2, 'Group card renders print and delete actions');
-  assert.equal(cardActions[0].getAttribute('title'), 'Print Customer Group (A4)', 'Print icon appears before Delete icon on the card');
-  assert.equal(cardActions[0].style.border, '', 'Print button shares ErpTables icon action styling without inline override');
-  assert.equal(cardActions[1].getAttribute('aria-label'), 'Delete customer group Same staff group', 'Delete icon appears after Print icon on the card');
+  assert.equal(cardActions.length, 3, 'Group card renders edit, print and delete actions');
+  assert.equal(cardActions[0].getAttribute('aria-label'), 'Edit customer group Same staff group', 'Edit icon appears first on the card');
+  assert.equal(cardActions[0].style.border, '', 'Edit button shares ErpTables icon action styling without inline override');
+  assert.equal(cardActions[1].getAttribute('title'), 'Print Customer Group (A4)', 'Print icon appears after Edit icon on the card');
+  assert.equal(cardActions[1].style.border, '', 'Print button shares ErpTables icon action styling without inline override');
+  assert.equal(cardActions[2].getAttribute('aria-label'), 'Delete customer group Same staff group', 'Delete icon appears after Print icon on the card');
+  assert.ok(statusCard.querySelector('[aria-label="Edit customer group Same staff group"]'), 'Group card includes edit icon');
   assert.ok(statusCard.querySelector('[aria-label="Delete customer group Same staff group"]'), 'Group card includes delete icon');
-  const cardStatusBadge = statusCard.querySelector('.erp-status-badge');
+  await act(async () => cardActions[0].click());
+  const editGroupWorkspace = host.querySelector('.customer-group-create-workspace');
+  assert.ok(editGroupWorkspace, 'Clicking card edit icon opens the full-page Customer Group edit workspace');
+  assert.equal(Array.from(editGroupWorkspace.querySelectorAll('button')).find(b => b.textContent.includes('Back to View')), undefined, 'Back to View button is removed from Update Customer Group page');
+  const assignedRowRemoveBtn = host.querySelector('.customer-group-create-workspace [aria-label="Remove customer from group"]');
+  assert.ok(assignedRowRemoveBtn, 'Assigned customer row shows remove icon in Action column');
+  await act(async () => assignedRowRemoveBtn.click());
+  const removeConfirmDialog = document.querySelector('[role="alertdialog"]');
+  assert.ok(removeConfirmDialog, 'Clicking remove icon opens shared RemovalDialog confirmation popup');
+  assert.match(removeConfirmDialog.textContent, /Remove customer from group\?/);
+  assert.match(removeConfirmDialog.textContent, /Same owner customer/);
+  await act(async () => [...removeConfirmDialog.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click());
+  assert.equal(document.querySelector('[role="alertdialog"]'), null, 'Cancelling keeps customer in the assigned table');
+  assert.ok(host.querySelector('.customer-group-create-workspace tbody').textContent.includes('Same owner customer'));
+  await act(async () => host.querySelector('.customer-group-create-workspace [aria-label="Remove customer from group"]').click());
+  await act(async () => document.querySelector('[role="alertdialog"] .purchase-remove-confirm').click());
+  assert.equal(document.querySelector('[role="alertdialog"]'), null, 'Confirming closes the confirmation popup');
+  assert.ok(!host.querySelector('.customer-group-create-workspace tbody').textContent.includes('Same owner customer'), 'Confirming deletes customer from the table');
+  assert.match(host.querySelector('.customer-group-edit-footer .customer-group-members-summary').textContent, /Customer Members:\s*0 Assigned/);
+  await act(async () => host.querySelector('.customer-group-create-workspace .purchase-inspection-close').click());
+  assert.equal(host.querySelector('.customer-group-create-workspace'), null, 'Closing edit workspace returns to group cards');
+  const cardStatusBadge = Array.from(host.querySelectorAll('.customer-group-card')).find(card=>card.textContent.includes('Same staff group')).querySelector('.erp-status-badge');
   assert.equal(cardStatusBadge.tagName, 'SPAN', 'Customer group card status label is display only');
   await act(async()=>cardStatusBadge.click());
   assert.equal(host.querySelector('[aria-label="Change Customer Group status"]'), null, 'Clicking group card status label does not open status dialog');
   let groupDetails=host.querySelector('.customer-group-dialog');
   assert.ok(groupDetails, 'Clicking card status label opens group details instead of toggling status');
   assert.ok(groupDetails.classList.contains('purchase-inspection') && groupDetails.classList.contains('allocation-inspection'), 'Customer group popup uses Inventory Allocation popup view layout and theme');
+  assert.notEqual(window.getComputedStyle(groupDetails).height, 'auto', 'Customer group popup does not fall back to height:auto');
+  assert.equal(window.getComputedStyle(groupDetails).overflow, 'hidden', 'Customer group popup matches GRN overflow-hidden container');
+  assert.ok(!theme.textContent.includes('[aria-label="Customer Group Details"]'), 'CustomersHub.css does not override Customer Group Details height');
   assert.ok(groupDetails.querySelector('.grn-inspection-symbol'), 'Popup header renders Inventory Allocation-style icon badge');
   assert.equal(groupDetails.querySelector('.purchase-inspection-caption').textContent.trim(), 'Customer group');
   assert.equal(groupDetails.querySelector('.purchase-inspection-close').getAttribute('aria-label'), 'Close customer group details');
@@ -102,8 +129,18 @@ test('customer group uses POS staff and excludes customers owned by other staff'
   assert.equal(window.getComputedStyle(groupDetails.querySelector('.purchase-inspection-details')).scrollbarWidth, 'none', 'Details grid hides scrollbars inside the popup');
   assert.equal(groupDetails.querySelector('.erp-status-badge').tagName, 'SPAN', 'Group details header status label is display only');
   assert.ok(groupDetails.querySelector('.purchase-inspection-details-card'), 'Popup uses gradient details card matching Inventory Allocation');
-  assert.ok(groupDetails.querySelector('.purchase-inspection-table-toolbar .purchase-inspection-table-search input'), 'Popup includes table search bar matching Inventory Allocation');
+  const popupSearch = groupDetails.querySelector('.purchase-inspection-table-toolbar .purchase-inspection-table-search input');
+  assert.ok(popupSearch, 'Popup includes table search bar matching Inventory Allocation');
   assert.ok(groupDetails.querySelector('.purchase-inspection-table-toolbar .purchase-inspection-table-print'), 'Popup includes table Print button matching Inventory Allocation');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(popupSearch, 'no matching customer');
+    popupSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  assert.ok(groupDetails.querySelector('table.sales-table-is-empty .sales-table-empty'), 'Empty popup table renders shared Customer List empty state');
+  assert.equal(groupDetails.querySelector('.sales-table-empty strong').textContent, 'No Customers Match Your Filters');
+  assert.equal(groupDetails.querySelector('.sales-table-empty p').textContent, 'Try a different search or clear the search to see more customers.');
+  assert.equal(groupDetails.textContent.includes('This document currently has no items listed.'), false, 'Generic document items empty description is replaced with Customer List style');
+  await act(async () => groupDetails.querySelector('[aria-label="Clear table search"]').click());
   const detailActions = groupDetails.querySelector('.purchase-inspection-detail-actions');
   assert.ok(detailActions, 'Action buttons live inside details card matching Inventory Allocation');
   const editGroupBtn = [...detailActions.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit Customer Group');
@@ -146,7 +183,7 @@ test('customer group uses POS staff and excludes customers owned by other staff'
   });
   assert.match(host.querySelector('.customer-groups-empty-state').textContent, /No Customer Groups Match Your Filters/);
   await act(async () => host.querySelector('[aria-label="Clear search text"]').click());
-  await act(async()=>create.click());
+  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.includes('Create Customer Group')).click());
   const focusedPage = host.querySelector('.erp-page.customers-page');
   assert.ok(focusedPage.classList.contains('inventory-allocation-focus'), 'Create group applies focused workspace padding like New Employee');
   assert.equal(focusedPage.getAttribute('data-focused'), 'true');
@@ -302,13 +339,14 @@ test('customer group uses POS staff and excludes customers owned by other staff'
   assert.ok(draftCard, 'Saved draft appears in Customer Groups directory');
   const draftCardBadge = draftCard.querySelector('.erp-status-badge');
   assert.equal(draftCardBadge.getAttribute('data-status'), 'DRAFT', 'Draft card badge uses DRAFT status');
-  assert.equal(draftCardBadge.getAttribute('title'), 'Status: Draft');
-  assert.equal(draftCardBadge.textContent.trim(), 'Draft', 'Draft card renders Draft instead of Inactive');
+  assert.equal(draftCardBadge.getAttribute('title'), 'Status: DRAFT');
+  assert.equal(draftCardBadge.textContent.trim(), 'DRAFT', 'Draft card renders uppercase DRAFT like Customer List');
 
   await act(async () => draftCard.click());
   let draftPopup = host.querySelector('.customer-group-dialog');
   assert.ok(draftPopup, 'Clicking draft card opens customer group details');
   assert.ok(draftPopup.querySelector('[data-status="DRAFT"]'), 'Draft group popup displays DRAFT status instead of Inactive');
+  assert.equal(draftPopup.querySelector('[data-status="DRAFT"]').textContent.trim(), 'DRAFT', 'Draft group popup renders uppercase DRAFT like Customer List');
   assert.equal(draftPopup.querySelector('[data-status="INACTIVE"]'), null, 'Draft group popup does not show Inactive status');
   assert.equal(draftPopup.querySelector('[aria-label="Deactivate Customer Group"]'), null, 'Draft group cannot be deactivated before activation');
   assert.equal(draftPopup.querySelector('[aria-label="Activate Customer Group"]'), null, 'Draft group uses Edit flow before activation');
@@ -329,6 +367,10 @@ test('customer group uses POS staff and excludes customers owned by other staff'
 
   await act(async () => Array.from(host.querySelectorAll('.customer-group-card')).find(card => card.textContent.includes('Draft wholesale group')).click());
   await act(async () => [...host.querySelectorAll('.customer-group-dialog button')].find(button => button.textContent.trim() === 'Edit Customer Group').click());
+  assert.ok(host.querySelector('.customer-group-create-shell .customer-group-create-workspace'), 'Edit customer group opens in the full-page workspace like New Customer Group');
+  assert.equal(host.querySelector('.modal-backdrop'), null, 'Edit customer group does not use a modal popup backdrop');
+  assert.equal(host.querySelector('.erp-page-header'), null, 'Directory heading is hidden while editing customer group');
+  assert.ok(host.querySelector('.erp-page.customers-page').classList.contains('inventory-allocation-focus'), 'Edit customer group applies focused full-page workspace layout');
   const editDraftFooterButtons = Array.from(host.querySelectorAll('.customer-group-edit-footer button')).map(button => button.textContent.trim());
   assert.ok(editDraftFooterButtons.includes('Save as Draft'), 'Editing a draft keeps Save as Draft available');
   assert.ok(editDraftFooterButtons.includes('Activate Customer Group'), 'Editing a draft offers Activate Customer Group action');
@@ -352,6 +394,14 @@ test('customer group uses POS staff and excludes customers owned by other staff'
   const activatedCard = Array.from(host.querySelectorAll('.customer-group-card')).find(card => card.textContent.includes('Draft wholesale group'));
   assert.equal(activatedCard.querySelector('.erp-status-badge').getAttribute('data-status'), 'ACTIVE');
   assert.equal(activatedCard.querySelector('.erp-status-badge').textContent.trim(), 'ACTIVE');
+
+  const {default:CustomerGroupDetailsView}=await server.ssrLoadModule('/src/components/CustomerGroupDetailsView.jsx');
+  await act(async()=>root.render(React.createElement(CustomerGroupDetailsView,{group:{id:300,groupName:'Empty Group',groupCode:'GRP-300'},customers:[],canManage:true,onClose:()=>{}})));
+  const emptyPopup=host.querySelector('.customer-group-dialog');
+  assert.ok(emptyPopup.querySelector('table.sales-table-is-empty .sales-table-empty'), 'Empty CustomerGroupDetailsView renders shared Customer List empty state');
+  assert.equal(emptyPopup.querySelector('.sales-table-empty strong').textContent, 'No Customers Found');
+  assert.equal(emptyPopup.querySelector('.sales-table-empty p').textContent, 'Click Edit Customer Group to assign customers to this group.');
+  assert.equal(emptyPopup.textContent.includes('This document currently has no items listed.'), false);
 
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });

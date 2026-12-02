@@ -28,6 +28,11 @@ class CustomerRangeDashboardTest {
   em.persist(Invoice.builder().invoiceNumber("RANGE-HELD").customer(customer).warehouse(warehouse).invoiceDate(month.atDay(1)).netTotal(new BigDecimal("200000")).status("HELD").build());em.flush();
   var dashboard=service.getManagerDashboard(month.toString(),null,null,"RANGE-LOAD-TEST",PageRequest.of(0,25));em.flush();
   assertEquals(1,dashboard.getCustomers().size());
+  var deletedSameName=Customer.builder().customerCode("RANGE-LOAD-DEL").name("Range dashboard customer").isActive(true).build();
+  deletedSameName.setDeletedAt(java.time.LocalDateTime.now());
+  deletedSameName.setIsActive(false);
+  em.persist(deletedSameName);em.flush();
+  assertEquals(1,service.getManagerDashboard(month.toString(),null,null,"Range dashboard customer",PageRequest.of(0,25)).getCustomers().size());
   var progress=dashboard.getCustomers().getFirst();assertEquals(customer.getId(),progress.getCustomerId());
   assertEquals(0,new BigDecimal("95000").compareTo(progress.getMonthlyPurchases()));assertEquals("RANGE_1",progress.getCurrentRangeCode());
   assertEquals(0,new BigDecimal("55000").compareTo(progress.getRemainingAmount()));
@@ -61,6 +66,10 @@ class CustomerRangeDashboardTest {
   assertEquals(new BigDecimal("10000.00"),result.getSalesReturns());
   assertEquals(new BigDecimal("85500.00"),result.getAmountAfterReturns());
   assertEquals(new BigDecimal("4500.00"),result.getCashDiscountAmount());
+  assertEquals(new BigDecimal("10000.00"),result.getInvoiceBillTotal());
+  assertEquals(new BigDecimal("10000.00"),result.getInvoiceNetTotal());
+  assertEquals(new BigDecimal("90000.00"),result.getWarehouseReviewBillTotal());
+  assertEquals(new BigDecimal("85500.00"),result.getWarehouseReviewNetTotal());
   assertEquals(new BigDecimal("85500.00"),result.getMonthlyPurchases());
   assertEquals(new BigDecimal("64500.00"),result.getRemainingAmount());
   assertEquals(new BigDecimal("10000"),merged.getNetTotal(),"Range adjustments must not change invoice totals");

@@ -82,6 +82,9 @@ public class Invoice extends BaseEntity implements com.nbh.erp.common.publicid.H
     @Column(name = "merged_invoice_id")
     private Long mergedInvoiceId;
 
+    @Column(name = "carried_to_invoice_id")
+    private Long carriedToInvoiceId;
+
     @Column(name="held_batch_id")
     private Long heldBatchId;
 

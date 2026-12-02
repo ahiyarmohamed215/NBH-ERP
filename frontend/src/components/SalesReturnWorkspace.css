@@ -96,6 +96,90 @@
   color: #64748b;
 }
 
+.sales-return-readonly-customer {
+  width: 100%;
+  padding: 0 11px !important;
+  background: #f8fafc !important;
+  cursor: default;
+}
+
+.sales-return-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.delivery-list-toolbar .sales-return-review-button {
+  background: #fef3c7;
+  color: #854d0e;
+  border: 1px solid #f3d68a;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.delivery-list-toolbar .sales-return-review-button:hover:not(:disabled) {
+  background: #fcebb5;
+  border-color: #d9b760;
+  color: #713f12;
+}
+.delivery-list-toolbar .sales-return-review-button:active:not(:disabled) {
+  background: #f8e4a3;
+  border-color: #cda54c;
+}
+.delivery-list-toolbar .sales-return-review-button:focus-visible {
+  outline: 2px solid #a16207;
+  outline-offset: 2px;
+}
+
+.sales-return-review-queue {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #ffffff;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.sales-return-review-queue .onhold-review-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--erp-border, #e2e8f0);
+  border-radius: 6px;
+  color: var(--erp-muted, #64748b);
+  background: #ffffff;
+  cursor: pointer;
+}
+.sales-return-review-queue .onhold-review-close:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.sales-return-review-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(1080px, calc(100vw - 24px));
+  height: min(800px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+  border: 1px solid var(--erp-border, #e2e8f0);
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.sales-return-review-dialog::backdrop {
+  background: rgb(15 23 42 / 50%);
+}
+.sales-return-review-dialog > .sales-return-workspace {
+  height: 100%;
+  box-sizing: border-box;
+}
+
 .sales-return-workspace .grn-form-body {
   padding: 12px;
   flex: 1;
@@ -1341,7 +1425,7 @@
 .sales-return-workspace .sales-return-reason-condition{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:0;align-items:start}
 .sales-return-workspace .sales-return-customer-date,.sales-return-workspace .sales-return-product-quantity{gap:8px;margin:0}
 .sales-return-workspace .sales-return-entry label{margin-bottom:6px!important}
-.sales-return-workspace :is(.sales-return-reason-heading,.sales-return-condition-heading){height:18px!important;margin-bottom:6px}
+.sales-return-workspace :is(.sales-return-reason-heading,.sales-return-condition-heading){height:24px!important;margin-bottom:6px}
 .sales-return-workspace :is(.sales-return-reason-heading,.sales-return-condition-heading)>label{margin:0!important}
 .sales-return-workspace .sales-return-entry-actions{padding:10px 12px;border-top:1px solid #dbeafe}
 @media(max-width:480px){.sales-return-workspace .sales-return-reason-condition{grid-template-columns:minmax(0,1fr)}}

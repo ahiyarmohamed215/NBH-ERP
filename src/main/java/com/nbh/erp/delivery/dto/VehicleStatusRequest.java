@@ -3,6 +3,7 @@ package com.nbh.erp.delivery.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDateTime;
 
 public record VehicleStatusRequest(
     @NotBlank(message = "Vehicle status is required")
@@ -12,5 +13,7 @@ public record VehicleStatusRequest(
 
     @NotBlank(message = "Status change reason is required")
     @Size(max = 1000, message = "Status change reason must be 1000 characters or fewer")
-    String reason
+    String reason,
+
+    LocalDateTime serviceEndsAt
 ) {}

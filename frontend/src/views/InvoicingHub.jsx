@@ -2,7 +2,7 @@ import InvoiceViewModal from '../components/InvoiceViewModal';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import InvoiceDetailsSummary from '../components/InvoiceDetailsSummary';
 import InvoiceTotals from '../components/InvoiceTotals';
-import InvoiceFilters,{InvoiceFilterTags} from '../components/InvoiceFilters';
+import InvoiceFilters, { InvoiceFilterTags } from '../components/InvoiceFilters';
 import './InvoicePresentation.css';
 import {invoiceDocumentStatus,invoiceDeliveryBadge} from '../utils/invoicePaymentDisplay';
 import {documentDate,documentDateTime} from '../utils/documentDateTime';
@@ -96,23 +96,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
   };
 
   const [currentTab, setCurrentTab] = useModuleTab('invoicing', normalizeSubTab(activeSubTab), 'sales', user);
-
-  useEffect(() => {
-    if (activeSubTab) {
-      setSelectedHeldIds([]);
-      setHeldStatusFilter('ALL');
-      setEditingOnhold(null);
-      setCurrentTab(normalizeSubTab(activeSubTab));
-    }
-  }, [activeSubTab]);
-
-  const handleTabClick = (tabId) => {
-    setSelectedHeldIds([]);setHeldStatusFilter('ALL');setEditingOnhold(null);
-    setCurrentTab(tabId);
-    if (onSubTabChange) {
-      onSubTabChange(tabId);
-    }
-  };
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
 
   // -------------------------------------------------------------
   // TAB 3: SALES (Commercial Invoices - Matching Screenshot)
@@ -129,14 +114,14 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
   // Filters matching screenshot
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [filterInvoicePayment,setFilterInvoicePayment]=useState('ALL');
+  const [filterInvoicePayment, setFilterInvoicePayment] = useState('ALL');
   const [filterDeliveryStatus,setFilterDeliveryStatus]=useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const invoiceFilters=[
     {key:'status',label:'Invoice Status',ariaLabel:'Invoice status',value:filterStatus,onChange:setFilterStatus,options:[['ALL','All Statuses'],['CREATED','Created'],['CANCELLED','Cancelled']]},
-    {key:'delivery',label:'Delivery Status',ariaLabel:'Invoice delivery status',value:filterDeliveryStatus,onChange:setFilterDeliveryStatus,options:[['ALL','All Delivery Statuses'],['PENDING','Pending'],['SCHEDULED','Scheduled'],['RESCHEDULED','Rescheduled'],['IN_TRANSIT','In Transit'],['DELIVERED','Delivered'],['PICKUP','Pickup'],['CANCELLED','Cancelled']]},
-    {key:'payment',label:'Payment Status',ariaLabel:'Invoice payment status',value:filterInvoicePayment,onChange:setFilterInvoicePayment,options:[['ALL','All Payment Statuses'],['PENDING','Pending'],['PARTIAL','Partially Paid'],['PAID','Paid']]},
+    {key:'delivery',label:'Delivery Status',ariaLabel:'Invoice delivery status',value:filterDeliveryStatus,onChange:setFilterDeliveryStatus,options:[['ALL','All Delivery'],['PENDING','Pending'],['SCHEDULED','Scheduled'],['RESCHEDULED','Rescheduled'],['IN_TRANSIT','On Delivery'],['DELIVERED','Delivered'],['PICKUP','Pickup'],['CANCELLED','Cancelled']]},
+    {key:'payment',label:'Payment Status',ariaLabel:'Invoice payment status',value:filterInvoicePayment,onChange:setFilterInvoicePayment,options:[['ALL','All Payment Statuses'],['PENDING','Unpaid'],['PARTIAL','Partially Paid'],['PAID','Paid'],['PAID_MORE','Overpaid']]},
   ];
   const clearInvoiceFilters=()=>{setFilterStatus('ALL');setFilterDeliveryStatus('ALL');setFilterInvoicePayment('ALL');setStartDate('');setEndDate('');setSearchQuery('');};
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -186,10 +171,10 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
     invoiceNumber: true,
     customer: true,
     date: true,
-    status: true,
+    total: true,
     payment: true,
     delivery: true,
-    total: true,
+    status: true,
   });
 
   // Load live invoices from backend
@@ -215,7 +200,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
         displayDate: documentDateTime(inv.createdAt || inv.invoiceDate),
         paymentType: inv.paymentType || (Number(inv.balanceAmount || 0) === 0 ? 'Full Payment' : 'Installment'),
         paymentMethod: inv.paymentMethod || '',
-        paymentStatus: inv.paymentStatus || (Number(inv.balanceAmount || 0)===0?'PAID':Number(inv.paidAmount || 0)>0?'PARTIAL':'PENDING'),
+        overpaidAmount: Number(inv.overpaidAmount || 0),
+        paymentStatus: inv.paymentStatus || (Number(inv.overpaidAmount || 0)>0?'PAID_MORE':Number(inv.balanceAmount || 0)===0?'PAID':Number(inv.paidAmount || 0)>0?'PARTIAL':'PENDING'),
         totalAmount: invoiceTotal(inv),
         netTotal: inv.netTotal,
         returnedAmount: inv.returnedAmount,
@@ -224,7 +210,12 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
         customerOutstandingBalance: inv.customerOutstandingBalance,
         previousOutstandingBalance: inv.previousOutstandingBalance,
         customerAdvanceBalance: inv.customerAdvanceBalance,
+        previousAdvanceBalance: inv.previousAdvanceBalance,
         advanceAppliedAmount: inv.advanceAppliedAmount,
+        carriedToInvoiceId: inv.carriedToInvoiceId || null,
+        carriedToInvoiceNumber: inv.carriedToInvoiceNumber || null,
+        carriedOutstandings: inv.carriedOutstandings || [],
+        carriedAdvances: inv.carriedAdvances || [],
         paidAmount: Number(inv.paidAmount || 0),
         balanceAmount: Number(inv.balanceAmount || 0),
         status: inv.status || (Number(inv.balanceAmount || 0) === 0 ? 'PAID' : 'PARTIAL'),
@@ -280,8 +271,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
         { header: 'Total (LKR)', accessor: 'total', align: 'right' },
         { header: 'Paid (LKR)', accessor: 'paid', align: 'right' },
         { header: 'Balance (LKR)', accessor: 'balance', align: 'right' },
-        { header: 'Status', accessor: 'status' },
         { header: 'Payment Status', accessor: 'paymentStatus' },
+        { header: 'Status', accessor: 'status' },
       ],
       data: filteredInvoices.map((inv) => ({
         number: escapeText(inv.invoiceNumber),
@@ -290,9 +281,16 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
         total: Number(invoiceTotal(inv)).toFixed(2),
         paid: Number(inv.paidAmount || 0).toFixed(2),
         balance: Number(inv.balanceAmount || 0).toFixed(2),
-        status: escapeText(invoiceDocumentStatus(inv)),paymentStatus:escapeText(invoiceDocumentStatus(inv)==='CANCELLED'?'—':inv.paymentStatus || 'PENDING'),
+        paymentStatus: escapeText(invoiceDocumentStatus(inv)==='CANCELLED'?'—':invoicePaymentValue(inv)),
+        status: escapeText(invoiceDocumentStatus(inv)),
       })),
     });
+  };
+
+  const invoicePaymentValue = (inv) => {
+    if (inv.paymentStatus === 'PAID_MORE' || Number(inv.overpaidAmount || 0) > 0) return 'PAID_MORE';
+    const ps = String(inv.paymentStatus || 'PENDING').toUpperCase();
+    return ps === 'UNPAID' ? 'PENDING' : ps;
   };
 
   // Filtered invoices
@@ -306,7 +304,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
       const delivery=invoiceDeliveryBadge(inv);
       const deliveryStatus=delivery.label==='Pickup'?'PICKUP':delivery.status==='OUT_FOR_DELIVERY'?'IN_TRANSIT':delivery.status;
       if(filterDeliveryStatus!=='ALL' && deliveryStatus!==filterDeliveryStatus)return false;
-      if(filterInvoicePayment!=='ALL' && (invoiceDocumentStatus(inv)==='CANCELLED' || inv.paymentStatus!==filterInvoicePayment))return false;
+      if(filterInvoicePayment!=='ALL' && (invoiceDocumentStatus(inv)==='CANCELLED' || invoicePaymentValue(inv)!==filterInvoicePayment))return false;
 
       if (startDate || endDate) {
         if (!matchesDateRange(inv.invoiceDate, startDate, endDate)) {
@@ -339,7 +337,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
       inv.paidAmount,
       inv.balanceAmount,
       invoiceDocumentStatus(inv),
-      invoiceDocumentStatus(inv)==='CANCELLED'?'—':inv.paymentStatus || 'PENDING',
+      invoiceDocumentStatus(inv)==='CANCELLED'?'—':invoicePaymentValue(inv),
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -753,6 +751,50 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
   // Workflow states: selection, warehouse adjustment, and dispatch note
   const [selectedHeldIds, setSelectedHeldIds] = useState([]);
 
+  const resetHeldDirectoryState = useCallback(() => {
+    setSelectedHeldIds([]);
+    setHeldStatusFilter('ALL');
+    setHeldOwnerScope('mine');
+    setEditingOnhold(null);
+    setWarehouseReviewQueue(false);
+    setStartInvoiceSelection(false);
+    setInitialInvoiceCustomer('');
+    heldLoadedScope.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (activeSubTab) {
+      const normalized = normalizeSubTab(activeSubTab);
+      if (normalized !== currentTabRef.current) {
+        resetHeldDirectoryState();
+      }
+      currentTabRef.current = normalized;
+      setCurrentTab(normalized);
+    }
+  }, [activeSubTab]);
+
+  const handleTabClick = (tabId) => {
+    resetHeldDirectoryState();
+    currentTabRef.current = tabId;
+    setCurrentTab(tabId);
+    if (onSubTabChange) {
+      onSubTabChange(tabId);
+    }
+  };
+
+  const openHeldInvoiceSelection = (initialCustomer = '') => {
+    resetHeldDirectoryState();
+    setInitialInvoiceCustomer(initialCustomer);
+    setStartInvoiceSelection(true);
+    setHeldOwnerScope('all');
+    setHeldSearchQuery('');
+    setHeldStatusFilter('STOCK_ADJUSTED');
+    currentTabRef.current = 'hold-bills';
+    setCurrentTab('hold-bills');
+    if (onSubTabChange) {
+      onSubTabChange('hold-bills');
+    }
+  };
 
   const loadHeldBills = async () => {
     const request=++heldRequest.current,scope=heldScope.current;
@@ -799,20 +841,10 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
     setSelectedInvoice(null);
     setEditingInvoice(null);
     const custId = inv.customerId || (inv.customer ? inv.customer.id : null);
-    setInitialInvoiceCustomer(custId ? String(custId) : (inv.customerName || ''));
-    handleTabClick('hold-bills');
-    setStartInvoiceSelection(true);
-    setWarehouseReviewQueue(false);
-    setHeldOwnerScope('all');
-    setHeldSearchQuery('');
-    setHeldStatusFilter('STOCK_ADJUSTED');
+    openHeldInvoiceSelection(custId ? String(custId) : (inv.customerName || ''));
   };
 
-  const handleCreateInvoiceFromSales=()=>{
-    setInitialInvoiceCustomer('');
-    handleTabClick('hold-bills');setStartInvoiceSelection(true);setWarehouseReviewQueue(false);
-    setHeldOwnerScope('all');setHeldSearchQuery('');setHeldStatusFilter('STOCK_ADJUSTED');
-  };
+  const handleCreateInvoiceFromSales = () => openHeldInvoiceSelection('');
 
   // Workflow Action 1: Send bill to warehouse
   const handleSendToWarehouse = async (heldBill) => {
@@ -864,9 +896,8 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
       const response=await salesApi.completeHeld(preview.sourceBillIds || selectedHeldIds,preview.expectedVersions,preview.packing,heldInvoiceCreationOptions(preview,options));
       const created=(response.data?.data || response.data)?.[0];
       addToast(`Invoice ${created?.invoiceNumber || ''} created from the selected held bills. Assign its delivery in Delivery.`, 'success');
-      setSelectedHeldIds([]);
-      await Promise.all([loadHeldBills(),loadBackendInvoices()]);
-      setCurrentTab('sales');
+      handleTabClick('sales');
+      await loadBackendInvoices();
     }catch(error){addToast(error.response?.data?.message || error.message || 'Unable to create invoice. Please try again.','error');}
     finally{setCreatingMergedInvoice(false);}
   };
@@ -1239,7 +1270,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     {visibleColumns.invoiceNumber && (
-                      <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                      <th className="erp-table-heading" style={{ width: '14%', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                         INVOICE #
                       </th>
                     )}
@@ -1248,28 +1279,32 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
                         CUSTOMER
                       </th>
                     )}
-                    {visibleColumns.total && (
-                      <th className="erp-table-heading onhold-money" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                        VALUES
-                      </th>
-                    )}
                     {visibleColumns.date && (
-                      <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                      <th className="erp-table-heading" style={{ width: '11%', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                         DATE
                       </th>
                     )}
-                    {visibleColumns.payment && <th className="erp-table-heading">PAYMENT</th>}
+                    {visibleColumns.total && (
+                      <th className="erp-table-heading onhold-money" style={{ width: '13%', textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                        VALUES
+                      </th>
+                    )}
+                    {visibleColumns.payment && (
+                      <th className="erp-table-heading" style={{ width: '12%', textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                        PAYMENT
+                      </th>
+                    )}
                     {visibleColumns.delivery && (
-                      <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                      <th className="erp-table-heading" style={{ width: '13%', textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                         DELIVERY
                       </th>
                     )}
                     {visibleColumns.status && (
-                      <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                      <th className="erp-table-heading" style={{ width: '11%', textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                         STATUS
                       </th>
                     )}
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
+                    <th className="erp-table-heading erp-table-actions" style={{ width: '10%', textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       ACTIONS
                     </th>
                   </tr>
@@ -1325,15 +1360,6 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
                           </td>
                         )}
 
-                        {/* Total */}
-                        {visibleColumns.total && (
-                          <td className="erp-table-cell onhold-money onhold-bill-total" style={{ textAlign: 'right' }}>
-                            LKR {Number(invoiceTotal(inv)).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </td>
-                        )}
-
-
-
                         {/* Date */}
                         {visibleColumns.date && (
                           <td className="erp-table-cell erp-table-date" style={{ color: '#475569', whiteSpace: 'nowrap' }}>
@@ -1341,17 +1367,33 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
                           </td>
                         )}
 
-                        {visibleColumns.payment && <td className="erp-table-cell">{invoiceDocumentStatus(inv)==='CANCELLED'?'—':<StatusBadge status={inv.paymentStatus || 'PENDING'} label={inv.paymentStatus==='PARTIAL'?'PARTIALLY PAID':undefined}/>}</td>}
+                        {/* Total */}
+                        {visibleColumns.total && (
+                          <td className="erp-table-cell onhold-money onhold-bill-total" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            LKR {Number(invoiceTotal(inv)).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        )}
+
+                        {/* Payment Status */}
+                        {visibleColumns.payment && (
+                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
+                            {invoiceDocumentStatus(inv)==='CANCELLED'?'—':(()=>{
+                              const ps=invoicePaymentValue(inv);
+                              return <StatusBadge status={ps==='PENDING'?'UNPAID':ps} label={ps==='PENDING'?'Unpaid':ps==='PARTIAL'?'Partially Paid':ps==='PAID_MORE'?'Overpaid':'Paid'}/>;
+                            })()}
+                          </td>
+                        )}
+
                         {/* Delivery Status */}
                         {visibleColumns.delivery && (
-                          <td className="erp-table-cell">
+                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
                             <StatusBadge {...invoiceDeliveryBadge(inv)}/>
                           </td>
                         )}
 
                         {/* Status */}
                         {visibleColumns.status && (
-                          <td className="erp-table-cell">
+                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
                             <StatusBadge status={invoiceDocumentStatus(inv)}/>
                           </td>
                         )}

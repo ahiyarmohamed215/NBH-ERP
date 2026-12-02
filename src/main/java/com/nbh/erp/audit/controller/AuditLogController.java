@@ -30,7 +30,7 @@ public class AuditLogController {
     private final AuditLogService auditLogService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('AUDIT_VIEW') or hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('AUDIT_VIEW')")
     @Operation(summary = "Search system audit logs with filters")
     public ResponseEntity<ApiResponse<PagedResponse<AuditLogDto>>> getAuditLogs(
             @RequestParam(required = false) String action,
@@ -49,7 +49,7 @@ public class AuditLogController {
     }
 
     @GetMapping("/day-summary")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('AUDIT_VIEW') or hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('AUDIT_VIEW')")
     @Operation(summary = "Get day summary of all activity and actions in the system")
     public ResponseEntity<ApiResponse<DaySummaryDto>> getDaySummary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date

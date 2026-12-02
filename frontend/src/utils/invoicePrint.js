@@ -6,6 +6,7 @@ import {invoiceReturnTotal,invoiceTotalAfterReturns,invoiceDirectReturnTotal,ret
 import {documentDateTime} from './documentDateTime.js';
 import {executeA4Print} from './customerPrintTemplates.js';
 import {invoiceDocumentStatus,invoicePaymentLabel} from './invoicePaymentDisplay.js';
+import {advanceOriginLabel,outstandingOriginLabel} from './invoiceBalanceOrigin.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;',
@@ -22,7 +23,7 @@ const money = value => Number(value || 0).toLocaleString('en-LK', {
 
 const fields = [['boxes', 'Box'], ['bags', 'Bag'], ['pBags', 'P. Bag'], ['othersText', 'Others']];
 
-export function invoicePrintHtml(invoice) {
+export function invoiceSheetsHtml(invoice) {
   const account = invoiceAccountSummary(invoice);
   const sections = invoice.warehouseSections?.length
     ? invoice.warehouseSections
@@ -67,7 +68,7 @@ export function invoicePrintHtml(invoice) {
   const appliedReturns = invoice.appliedSalesReturns || [];
   const directReturns = invoiceDirectReturnTotal(invoice);
   const returnTotal = invoiceReturnTotal(invoice);
-  const netInvoiceTotal = invoiceTotalAfterReturns(invoice);
+  const netInvoiceTotal = Math.max(0, invoiceTotalAfterReturns(invoice));
 
   const salesReturns = `<section class="sales-returns${appliedReturns.length ? '' : ' sales-returns-empty'}">
     <div class="sales-returns-head">
@@ -230,6 +231,25 @@ export function invoicePrintHtml(invoice) {
     </div>
   </header>`;
 
+  const carriedOutstandings = (invoice.carriedOutstandings || []).filter(e => Number(e.currentRemaining ?? e.amount ?? 0) > 0 || invoice.deliveryStatus === 'DELIVERED');
+  const carriedAdvances = (invoice.carriedAdvances || []).filter(e => Number(e.currentRemaining ?? e.amount ?? 0) > 0 || account.advanceApplied > 0);
+  const hasCarryOrigins = account.carryOutstanding > 0 || account.carryAdvance > 0;
+  const originLinesHtml = (showOut, showAdv, appliedOnly = false) => {
+    const parts = [];
+    if (showOut) {
+      carriedOutstandings.forEach(e => {
+        parts.push(`<div class="meta-sub payment-detail-origin"><span>${esc(outstandingOriginLabel(e))}</span><span>+ LKR ${money(e.currentRemaining ?? e.amount)}</span></div>`);
+      });
+    }
+    if (showAdv) {
+      carriedAdvances.forEach(e => {
+        const val = appliedOnly ? e.amount : (e.currentRemaining ?? e.amount);
+        parts.push(`<div class="meta-sub payment-detail-origin"><span>${esc(advanceOriginLabel(e))}</span><span>${appliedOnly ? '' : '− '}LKR ${money(val)}</span></div>`);
+      });
+    }
+    return parts.join('');
+  };
+
   const upperGrid = `<div class="upper-grid">
     <div class="upper-left">
       <div class="document-meta">
@@ -249,7 +269,8 @@ export function invoicePrintHtml(invoice) {
         </div>
         <div class="meta-card meta-payment${paymentMethod ? '' : ' no-payment-method'}">
           <span class="meta-label">Payment Details</span>
-          ${account.balanceAmount > 0 ? `<div class="invoice-payable">${account.advanceRemaining > 0 ? 'Advance Available' : 'Total Amount to Pay'}: <strong>LKR ${money(account.balanceAmount)}</strong></div>` : ''}
+          ${account.balanceAmount > 0 ? `<div class="invoice-payable">${account.advanceRemaining > 0 ? 'Advance Available' : 'Total Amount to Pay'}: <strong>LKR ${money(account.balanceAmount)}</strong></div>` : ((account.netTotal > 0 || account.paid > 0) ? `<div class="invoice-payable">Net Invoice Total: <strong>LKR ${money(account.netTotal)}</strong></div>` : '')}
+          ${account.pendingReturnCredit > 0 ? `<div class="invoice-payable">Pending Return Credit: <strong>LKR ${money(account.pendingReturnCredit)}</strong></div><div class="meta-sub payment-detail-line">Remains as Return Credit after delivery</div>` : ''}
           ${account.carryOutstanding > 0 || account.carryAdvance > 0 ? `<div class="meta-sub payment-detail-line">Invoice Total: <strong>LKR ${money(account.netTotal)}</strong></div><div class="meta-sub payment-detail-line">${account.carryAdvance > 0 ? 'Advance Brought Forward' : 'Previous Outstanding'}: <strong>LKR ${money(account.carryAdvance > 0 ? account.carryAdvance : account.carryOutstanding)}</strong></div>` : ''}
           ${account.advanceApplied > 0 ? `<div class="meta-sub payment-detail-line">Advance Applied: <strong>LKR ${money(account.advanceApplied)}</strong></div>` : ''}
           ${paymentMethod ? `<div class="payment-method"><strong>${esc(paymentMethod)}</strong></div>` : ''}
@@ -291,8 +312,9 @@ export function invoicePrintHtml(invoice) {
       ${row('Invoice Total Before Returns', invoice.netTotal ?? invoice.totalAmount)}
       ${row('Sales Return Deduction', returnTotal, false, 'return-deduction')}
       ${returnTotal > 0 ? row('Net Invoice Total', netInvoiceTotal) : (account.carryOutstanding > 0 || account.carryAdvance > 0 ? row('Invoice Total', netInvoiceTotal) : '')}
-      ${account.advanceApplied > 0 ? row('Advance Applied', account.advanceApplied) : ''}
-      ${account.carryAdvance > 0 || account.carryOutstanding > 0 ? row(account.carryAdvance > 0 ? 'Advance Brought Forward' : 'Previous Outstanding', account.carryAdvance > 0 ? account.carryAdvance : account.carryOutstanding) : ''}
+      ${account.advanceApplied > 0 ? `${row('Advance Applied', account.advanceApplied)}${!hasCarryOrigins ? originLinesHtml(false, true, true) : ''}` : ''}
+      ${account.carryAdvance > 0 || account.carryOutstanding > 0 ? `${row(account.carryAdvance > 0 ? 'Advance Brought Forward' : 'Previous Outstanding', account.carryAdvance > 0 ? account.carryAdvance : account.carryOutstanding)}${originLinesHtml(true, true)}` : ''}
+      ${account.pendingReturnCredit > 0 ? row('Pending Return Credit (On Delivery)', account.pendingReturnCredit, true) : ''}
       ${account.balanceAmount > 0 ? row(account.balanceLabel, account.balanceAmount, true) : ''}
     </div>
   </div>`;
@@ -576,8 +598,7 @@ export function invoicePrintHtml(invoice) {
     }
   }
 
-  // Render HTML sheets:
-  const sheetsHtml = pages.map(page => {
+  return pages.map(page => {
     let contentHtml = '';
 
     if (hasWarehouseSections) {
@@ -607,8 +628,10 @@ export function invoicePrintHtml(invoice) {
       </div>
     </section>`;
   }).join('');
+}
 
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(invoice.invoiceNumber || 'Sales Invoice')}</title><style>
+function wrapInvoicePrintHtml(sheetsHtml, title = 'Sales Invoice', buttonLabel = 'Print Invoice') {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>
 @page {
   size: A4 portrait;
   margin: 0;
@@ -756,6 +779,7 @@ h1 { font-size: 20px; line-height: 1.15; margin: 0 0 1px; font-weight: 800; lett
 .meta-payment .invoice-payable strong { display: block; margin-top: 3px; color: #0f172a; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .meta-payment .payment-detail-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 5px 0; font-size: 9px; line-height: 1.4; }
 .meta-payment .payment-detail-line strong { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.payment-detail-origin { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 2px 0; padding-left: 8px; font-size: 8px; line-height: 1.35; color: #64748b; }
 .meta-payment .payment-method { display: inline-block; margin-top: 7px; padding: 3px 7px; border: 1px solid #0284c7; border-radius: 4px; color: #0369a1; font-size: 9px; line-height: 1.3; }
 .meta-payment.no-payment-method .invoice-payable { text-align: center; padding: 10px; }
 
@@ -1194,9 +1218,19 @@ h3 { margin: 0; font-size: 11px; font-weight: 700; color: #0f172a; }
   }
 }
 </style></head><body>
-<div class="print-controls"><button data-print-action="print">Print Invoice</button><button data-print-action="close">Close</button></div>
+<div class="print-controls"><button data-print-action="print">${esc(buttonLabel)}</button><button data-print-action="close">Close</button></div>
 ${sheetsHtml}
 </body></html>`;
 }
 
-export const printInvoiceDocument = invoice => executeA4Print(invoicePrintHtml(invoice), invoice.invoiceNumber || 'Invoice');
+export const invoicePrintHtml = invoice =>
+  wrapInvoicePrintHtml(invoiceSheetsHtml(invoice), invoice?.invoiceNumber || 'Sales Invoice', 'Print Invoice');
+
+export const invoicesPrintHtml = (invoices = [], title = 'Delivery Invoices') =>
+  wrapInvoicePrintHtml((invoices || []).map(invoiceSheetsHtml).join(''), title, 'Print Invoices');
+
+export const printInvoiceDocument = invoice =>
+  executeA4Print(invoicePrintHtml(invoice), invoice.invoiceNumber || 'Invoice');
+
+export const printMultipleInvoicesDocument = (invoices = [], title = 'Delivery Invoices') =>
+  executeA4Print(invoicesPrintHtml(invoices, title), title);

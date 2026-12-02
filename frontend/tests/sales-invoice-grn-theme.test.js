@@ -113,12 +113,9 @@ test('sales invoice tab uses GRN style theme with payment methods, date range pi
     const hasAllTypes = allSelects.some((s) => [...s.options].some((o) => o.text === 'All Types' || o.value === 'Full Payment'));
     assert.equal(hasAllTypes, false, 'Payment Types (All Types, Full Payment) must be removed');
 
-    const openFilters=async()=>{if(!document.querySelector('[aria-label="Invoice filters panel"]'))await act(async()=>host.querySelector('[aria-label="Invoice filters"]').click());};
-    const doneFilters=async()=>{const done=[...document.querySelectorAll('[aria-label="Invoice filters panel"] button')].find(button=>button.textContent.trim()==='Done');if(done)await act(async()=>done.click());};
     assert.equal(host.querySelector('[aria-label="Invoice payment method"]'),null,'Individual filters stay out of the toolbar');
-    assert.equal(host.querySelector('[aria-label="Invoice filters"]').getAttribute('aria-expanded'),'false');
-    await openFilters();
-    // 3. Compact dropdowns share the panel; Invoice Status stays in the toolbar
+    const filtersBtn=host.querySelector('[aria-label="Invoice filters"]');
+    assert.ok(filtersBtn,'Compact Filters button must be present for Delivery Status and Payment Status');
     const paymentMethodBtn = document.querySelector('[role="combobox"][aria-label="Invoice payment method"]');
     assert.equal(paymentMethodBtn, null, 'Payment Methods filter button must not be present in GRN style');
 
@@ -133,13 +130,10 @@ test('sales invoice tab uses GRN style theme with payment methods, date range pi
     assert.equal(datePickerButton.textContent.trim(),'Date Range');
 
     // 6. Status dropdown shows the current selection
-    const statusBtn = document.querySelector('[role="combobox"][aria-label="Invoice status"]');
+    const statusBtn = host.querySelector('[role="combobox"][aria-label="Invoice status"]');
     assert.ok(statusBtn, 'Status filter button must be present in GRN style');
     assert.ok(statusBtn.textContent.includes('All Statuses'));
     assert.ok(host.querySelector('.invoice-directory-toolbar [aria-label="Invoice status"]'));
-    assert.equal(document.querySelector('[aria-label="Invoice filters panel"] [aria-label="Invoice status"]'),null);
-    assert.equal(document.querySelectorAll('[aria-label="Invoice filters panel"] [role="combobox"]').length,2);
-    await doneFilters();
 
     // 7. Verify Toolbar Print and Refresh icon buttons like GRN
     const printDirBtn = host.querySelector('button[aria-label="Print Sales Invoices Directory (A4)"]');
@@ -148,19 +142,9 @@ test('sales invoice tab uses GRN style theme with payment methods, date range pi
     const refreshBtn = host.querySelector('button[aria-label="Refresh invoice records"]');
     assert.ok(refreshBtn, 'Toolbar refresh records icon button must be present');
 
-    // 8. Keep payment amounts and method in the popup, with status in the table
+    // 8. Verify Payment column and table headings
     const tableHeadings = [...host.querySelectorAll('thead th.erp-table-heading')].map((th) => th.textContent.trim());
-    assert.ok(tableHeadings.includes('INVOICE #'));
-    assert.ok(tableHeadings.includes('CUSTOMER'));
-    assert.ok(tableHeadings.includes('DATE'));
-    assert.ok(!tableHeadings.includes('PAYMENT METHOD'), 'PAYMENT METHOD heading must not be in the table');
-    assert.ok(!tableHeadings.includes('PAYMENT TYPE'), 'PAYMENT TYPE heading must not be in the table');
-    assert.ok(tableHeadings.includes('VALUES') || tableHeadings.includes('TOTAL'), 'Heading VALUES or TOTAL must be present');
-    assert.ok(!tableHeadings.includes('PAID'));
-    assert.ok(!tableHeadings.includes('BALANCE'));
-    assert.ok(tableHeadings.includes('STATUS'));
-    assert.ok(tableHeadings.includes('DELIVERY'));
-    assert.ok(tableHeadings.includes('ACTIONS'));
+    assert.deepEqual(tableHeadings, ['INVOICE #', 'CUSTOMER', 'DATE', 'VALUES', 'PAYMENT', 'DELIVERY', 'STATUS', 'ACTIONS']);
 
     // 9. Verify Rows and Action icons in GRN theme
     const rows = host.querySelectorAll('tbody tr');
@@ -169,7 +153,7 @@ test('sales invoice tab uses GRN style theme with payment methods, date range pi
     const valueCell = rows[0].querySelector('td.onhold-bill-total');
     assert.ok(valueCell, 'Invoice row must have onhold-bill-total value cell');
     assert.ok(valueCell.classList.contains('onhold-money'), 'Invoice value cell must have onhold-money class');
-    const unpaid=[...rows].find(row=>row.textContent.includes('INV-2026-0002'));assert.equal(unpaid.querySelector('[data-status="PENDING"]').textContent.trim(),'PENDING');assert.ok(!unpaid.textContent.includes('PAYMENT PENDING'));assert.ok(unpaid.querySelector('[data-status="PENDING"]'));assert.ok(!unpaid.textContent.includes('COMPLETED'));assert.ok(unpaid.querySelector('[data-status="CREATED"]'));assert.ok(tableHeadings.includes('PAYMENT'));
+    const unpaid=[...rows].find(row=>row.textContent.includes('INV-2026-0002'));assert.equal(unpaid.querySelector('[data-status="PENDING"]').textContent.trim(),'PENDING');assert.ok(!unpaid.textContent.includes('PAYMENT PENDING'));assert.ok(unpaid.querySelector('[data-status="PENDING"]'));assert.ok(!unpaid.textContent.includes('COMPLETED'));assert.ok(unpaid.querySelector('[data-status="CREATED"]'));
 
     const firstRowActions = rows[0].querySelectorAll('.erp-table-icon-action');
     assert.equal(firstRowActions.length,2,'Only Edit and Print remain in the actions');
@@ -211,53 +195,32 @@ test('sales invoice tab uses GRN style theme with payment methods, date range pi
     await printWindow.happyDOM.close();
     await act(async()=>invoicePopup.querySelector('[aria-label="Close invoice details"]').click());
 
-    // 10. Choose a filter from the compact panel
-    await act(async () => {
-      host.querySelector('[aria-label="Invoice filters"]').click();
-    });
-
-    await act(async()=>document.querySelector('[role="combobox"][aria-label="Invoice payment status"]').click());
-    const pendingOption = [...document.querySelectorAll('[role="option"]')].find(
-      (opt) => opt.getAttribute('data-value') === 'PENDING'
-    );
-    assert.ok(pendingOption, 'Pending option must be selectable in Payment Status');
-    await act(async () => {
-      pendingOption.click();
-    });
+    // 10. Choose Delivery Status & Payment Status from the Filters popover
+    const openFilters=async()=>{if(!document.querySelector('[aria-label="Invoice filters panel"]'))await act(async()=>host.querySelector('[aria-label="Invoice filters"]').click());};
+    const doneFilters=async()=>{const done=[...document.querySelectorAll('[aria-label="Invoice filters panel"] button')].find(b=>b.textContent.trim()==='Done');if(done)await act(async()=>done.click());};
+    const choose=async(label,value)=>{if(label!=='Invoice status')await openFilters();await act(async()=>document.querySelector(`[role="combobox"][aria-label="${label}"]`).click());await act(async()=>document.querySelector(`[role="option"][data-value="${value}"]`).click());if(label!=='Invoice status')await doneFilters();};
+    await openFilters();
+    const paymentOpts=[...document.querySelectorAll('[role="combobox"][aria-label="Invoice payment status"]')].length ? (await act(async()=>document.querySelector('[role="combobox"][aria-label="Invoice payment status"]').click()), [...document.querySelectorAll('[role="option"]')].map(o=>o.textContent.trim())) : [];
+    assert.deepEqual(paymentOpts,['All Payment Statuses','Unpaid','Partially Paid','Paid','Overpaid']);
+    await act(async()=>document.querySelector('[role="option"][data-value="PENDING"]').click());
     await doneFilters();
-    assert.match(host.querySelector('[aria-label="Invoice filters"]').textContent,/Filters1/);
-    assert.ok(host.querySelector('[aria-label="Remove Payment Status: Pending filter"]'));
-
-    const filteredRows = host.querySelectorAll('tbody tr');
-    assert.equal(filteredRows.length, 1, 'Only Pending invoice should remain');
-    assert.ok(filteredRows[0].textContent.includes('INV-2026-0002'));
-    assert.ok(filteredRows[0].textContent.includes('Customer Two'));
-
-    // 11. Verify Reset button appears and resets filters
-    const resetBtn = [...host.querySelectorAll('button')].find((b) => b.textContent.trim()==='Clear All');
-    assert.ok(resetBtn, 'Reset button should appear when filter is active');
-    await act(async () => {
-      resetBtn.click();
-    });
-
-    await openFilters();await act(async()=>document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));assert.equal(document.querySelector('[aria-label="Invoice filters panel"]'),null);assert.equal(document.activeElement,host.querySelector('[aria-label="Invoice filters"]'));
-    const resetRows = host.querySelectorAll('tbody tr');
-    assert.equal(resetRows.length, 2, 'All 2 invoices should be shown after reset');
-    const choose=async(label,value)=>{if(label!=='Invoice status')await openFilters();await act(async()=>document.querySelector(`[role="combobox"][aria-label="${label}"]`).click());await act(async()=>document.querySelector(`[role="option"][data-value="${value}"]`).click());await doneFilters();};
+    assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-2026-0002/);
+    assert.ok(host.querySelector('[aria-label="Remove Payment Status: Unpaid filter"]'));
+    await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Clear All').click());assert.equal(host.querySelector('[aria-label="Active invoice filters"]'),null);
     await choose('Invoice delivery status','PENDING');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-2026-0002/);
+    assert.ok(host.querySelector('[aria-label="Remove Delivery Status: Pending filter"]'));
     await choose('Invoice delivery status','DELIVERED');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-2026-0001/);
     await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Clear All').click());assert.equal(host.querySelector('[aria-label="Active invoice filters"]'),null);
     await choose('Invoice status','CREATED');assert.equal(host.querySelectorAll('tbody tr').length,2,'Created includes both paid and unpaid invoices');
-    await choose('Invoice payment status','PENDING');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-2026-0002/);
-    assert.match(host.querySelector('[aria-label="Invoice filters"]').textContent,/Filters1/);
     await act(async()=>host.querySelector('[aria-label="Remove Invoice Status: Created filter"]').click());
-    assert.ok(host.querySelector('[aria-label="Remove Payment Status: Pending filter"]'));assert.match(host.querySelector('[aria-label="Invoice filters"]').textContent,/Filters1/);
+    assert.equal(host.querySelector('[aria-label="Active invoice filters"]'),null);
 
-    await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Clear All').click());assert.equal(host.querySelector('[aria-label="Active invoice filters"]'),null);
     await choose('Invoice status','CANCELLED');assert.ok(!host.querySelector('tbody').textContent.includes('INV-2026-0001'));assert.match(host.querySelector('.sales-table-empty').textContent,/No Invoices Match Your Filters/);assert.ok(host.querySelector('table.sales-table-is-empty'));
     await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Clear All').click());
-    sampleInvoices.push({...sampleInvoices[0],id:103,invoiceNumber:'INV-PICKUP',deliveryType:'PICKUP',deliveryTripStatus:'DELIVERED'},{...sampleInvoices[1],id:104,invoiceNumber:'INV-SCHEDULED',deliveryStatus:'OUT_FOR_DELIVERY',deliveryTripStatus:'SCHEDULED'});
+    sampleInvoices.push({...sampleInvoices[0],id:103,invoiceNumber:'INV-PICKUP',deliveryType:'PICKUP',deliveryTripStatus:'DELIVERED',paymentStatus:'PAID_MORE',overpaidAmount:50},{...sampleInvoices[1],id:104,invoiceNumber:'INV-SCHEDULED',deliveryStatus:'OUT_FOR_DELIVERY',deliveryTripStatus:'SCHEDULED'});
     await act(async()=>host.querySelector('[aria-label="Refresh invoice records"]').click());
+    await choose('Invoice payment status','PAID_MORE');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-PICKUP/);
+    await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Clear All').click());
     await choose('Invoice delivery status','PICKUP');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-PICKUP/);
     await choose('Invoice delivery status','SCHEDULED');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/INV-SCHEDULED/);
     await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()==='Clear All').click());assert.equal(host.querySelectorAll('tbody tr').length,4);

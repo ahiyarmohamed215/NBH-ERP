@@ -48,7 +48,7 @@ export default function VehicleDetailsModal({ vehicle = {}, onClose, onEdit, onC
         </button>
       )}
       {status !== 'DRAFT' && onChangeStatus && (
-        <button type="button" className="btn btn-glass erp-button purchase-inspection-warning" aria-label="Change vehicle status" disabled={Boolean(vehicle.deliveryAssigned)} title={vehicle.deliveryAssigned?'This vehicle is reserved until its delivery is completed or cancelled':undefined} onClick={onChangeStatus}>
+        <button type="button" className="btn btn-glass erp-button purchase-inspection-warning" aria-label="Change vehicle status" disabled={Boolean(vehicle.deliveryInTransit)} title={vehicle.deliveryInTransit ? 'Complete or cancel the in-transit delivery before changing this status' : undefined} onClick={onChangeStatus}>
           <RotateCw size={14} /> Change Status
         </button>
       )}

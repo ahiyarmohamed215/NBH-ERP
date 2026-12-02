@@ -103,4 +103,21 @@ public interface ProductRepository extends com.nbh.erp.common.repository.Recycla
             @Param("categoryId") Long categoryId,
             Pageable pageable
     );
+
+    @Query(value = "SELECT p FROM Product p " +
+            "LEFT JOIN FETCH p.category " +
+            "LEFT JOIN FETCH p.brand " +
+            "LEFT JOIN FETCH p.defaultSupplier " +
+            "LEFT JOIN FETCH p.defaultWarehouse " +
+            "WHERE p.deletedAt IS NULL AND (p.status IS NULL OR UPPER(p.status) <> 'DRAFT') " +
+            "AND (:query IS NULL OR :query = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :query, '%')) " +
+            "OR LOWER(p.sku) LIKE LOWER(CONCAT('%', :query, '%')) OR p.barcode LIKE CONCAT('%', :query, '%'))",
+            countQuery = "SELECT COUNT(p) FROM Product p WHERE p.deletedAt IS NULL " +
+            "AND (p.status IS NULL OR UPPER(p.status) <> 'DRAFT') " +
+            "AND (:query IS NULL OR :query = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :query, '%')) " +
+            "OR LOWER(p.sku) LIKE LOWER(CONCAT('%', :query, '%')) OR p.barcode LIKE CONCAT('%', :query, '%'))")
+    Page<Product> searchNonDraftProducts(
+            @Param("query") String query,
+            Pageable pageable
+    );
 }

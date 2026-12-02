@@ -59,7 +59,7 @@ public class CustomerDto {
     public static CustomerDto from(Customer c) {
         Set<com.nbh.erp.customergroup.entity.CustomerGroup> rawGroups = c.getCustomerGroups();
         List<com.nbh.erp.customergroup.entity.CustomerGroup> activeGroups = rawGroups != null
-                ? rawGroups.stream().filter(g -> Boolean.TRUE.equals(g.getIsActive())).toList()
+                ? rawGroups.stream().filter(g -> !g.isDeleted() && Boolean.TRUE.equals(g.getIsActive()) && !"DRAFT".equalsIgnoreCase(g.getStatus()) && !"INACTIVE".equalsIgnoreCase(g.getStatus())).toList()
                 : List.of();
 
         List<Long> groupIds = activeGroups.stream()
@@ -71,7 +71,7 @@ public class CustomerDto {
                 .filter(Objects::nonNull)
                 .toList();
 
-        com.nbh.erp.customergroup.entity.CustomerGroup activeGroup = (c.getCustomerGroup() != null && Boolean.TRUE.equals(c.getCustomerGroup().getIsActive()))
+        com.nbh.erp.customergroup.entity.CustomerGroup activeGroup = (c.getCustomerGroup() != null && !c.getCustomerGroup().isDeleted() && Boolean.TRUE.equals(c.getCustomerGroup().getIsActive()) && !"DRAFT".equalsIgnoreCase(c.getCustomerGroup().getStatus()) && !"INACTIVE".equalsIgnoreCase(c.getCustomerGroup().getStatus()))
                 ? c.getCustomerGroup()
                 : (!activeGroups.isEmpty() ? activeGroups.get(0) : null);
 

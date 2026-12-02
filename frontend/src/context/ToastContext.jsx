@@ -11,6 +11,12 @@ export const ToastProvider = ({ children }) => {
   const [isServerOutage, setIsServerOutage] = useState(false);
   const recentToastsRef = useRef(new Map()); // Map<string, number> for deduplication
   const outageIncidentRef = useRef({ active: false, lastNotifiedAt: 0, count: 0 });
+  const dismissTimersRef = useRef(new Set());
+
+  useEffect(() => () => {
+    dismissTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+    dismissTimersRef.current.clear();
+  }, []);
 
   const addToast = useCallback((rawMessage, type = 'success') => {
     if (!rawMessage) return;
@@ -79,9 +85,11 @@ export const ToastProvider = ({ children }) => {
     });
 
     const duration = toastType === 'error' ? 5000 : 4000;
-    setTimeout(() => {
+    const timerId = setTimeout(() => {
+      dismissTimersRef.current.delete(timerId);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, duration);
+    dismissTimersRef.current.add(timerId);
   }, []);
 
   useEffect(() => {

@@ -257,7 +257,7 @@ api.interceptors.response.use(
         if (url.includes('/users')) {
           window.dispatchEvent(new CustomEvent('erp:users_updated', { detail: payload }));
         }
-        if (url.includes('/sales-returns') || url.includes('/customers') || url.includes('/customer-groups') || url.includes('/routes') || url.includes('/customer-targets')) {
+        if (url.includes('/sales-returns') || url.includes('/customers') || url.includes('/customer-groups') || url.includes('/routes') || url.includes('/customer-targets') || url.includes('/customer-ranges') || url.includes('/recycle-bin/CUSTOMER_RANGE')) {
           window.dispatchEvent(new CustomEvent('erp:customers_updated', { detail: payload }));
           window.dispatchEvent(new CustomEvent('erp:targets_updated', { detail: payload }));
         }
@@ -862,20 +862,7 @@ export const quotationApi = {
 export const auditApi = {
   search: (params) => api.get('/audit-logs', { params }),
   getLogs: (params) => api.get('/audit-logs', { params }),
-  getDaySummary: (date) => api.get('/reports/day-summary', { params: date ? { date } : {} }),
-};
-
-export const reportApi = {
-  getDaySummary: (date) =>
-    api.get('/reports/day-summary', { params: date ? { date } : {} }),
-  getSalesSummary: (startDate, endDate) =>
-    api.get('/reports/sales-summary', { params: { startDate, endDate } }),
-  getInventoryValuation: (warehouseId) =>
-    api.get('/reports/inventory-valuation', { params: { warehouseId } }),
-  getOutstandingPayments: () =>
-    api.get('/reports/outstanding-payments'),
-  getExcelDownloadUrl: (warehouseId) =>
-    `${API_ORIGIN}/api/v1/reports/inventory/excel${warehouseId ? '?warehouseId=' + warehouseId : ''}`,
+  getDaySummary: (date) => api.get('/audit-logs/day-summary', { params: date ? { date } : {} }),
 };
 
 const normalizePdfUrl = (url = '') => {
@@ -1006,7 +993,7 @@ export const vehicleApi = {
   create: (data) => api.post('/vehicles', data),
   update: (id, data) => api.put(`/vehicles/${id}`, data),
   delete: (id) => api.delete(`/vehicles/${id}`),
-  changeStatus: (id, status, reason) => api.patch(`/vehicles/${id}/status`, { status, reason }),
+  changeStatus: (id, status, reason, serviceEndsAt) => api.patch(`/vehicles/${id}/status`, { status, reason, serviceEndsAt }),
 };
 
 export const deliveryRouteApi = {
@@ -1024,11 +1011,17 @@ export const deliveryApi = {
   search: (params) => api.get('/deliveries', { params }),
   getSummary: () => api.get('/deliveries/summary'),
   getPendingInvoices: () => api.get('/deliveries/pending-invoices'),
-  getPendingRejectedReturns: invoiceIds => api.get('/deliveries/pending-rejected-returns', {params:{invoiceIds:invoiceIds.join(',')},skipCache:true}),
+  getPendingRejectedReturns: (invoiceIds, deliveryId = null) => api.get('/deliveries/pending-rejected-returns', {params:{invoiceIds:invoiceIds.join(','),...(deliveryId ? {deliveryId} : {})},skipCache:true}),
   getById: (id) => api.get(`/deliveries/${id}`),
   create: (data) => api.post('/deliveries', data),
+  update: (id, data) => api.put(`/deliveries/${id}`, data),
   dispatch: (id, data) => api.post(`/deliveries/${id}/dispatch`, data || {}),
   getReconciliation: id=>api.get(`/deliveries/${id}/reconciliation`,{skipCache:true,skipDedupe:true}),
+  recordArrival: (id, data) => api.put(`/deliveries/${id}/arrival`, data),
+  recordOutcome: (id, invoiceId, data) => api.put(`/deliveries/${id}/invoices/${invoiceId}/outcome`, data),
+  recordCollection: (id, invoiceId, data, key) => api.post(`/deliveries/${id}/invoices/${invoiceId}/collections`, data, {headers:{'Idempotency-Key':key}}),
+  removeCollection: (id, collectionId) => api.delete(`/deliveries/${id}/collections/${collectionId}`),
+  recordReturn: (id, invoiceId, data, key) => api.post(`/deliveries/${id}/invoices/${invoiceId}/returns`, data, {headers:{'Idempotency-Key':key}}),
   complete: (id, data) => api.post(`/deliveries/${id}/complete`, data || {}),
   cancel: (id, data) => api.post(`/deliveries/${id}/cancel`, data || {}),
   reschedule: (id, data) => api.post(`/deliveries/${id}/reschedule`, data || {}),
@@ -1036,9 +1029,14 @@ export const deliveryApi = {
 
 export const customerMonthlyRangeApi = {
   getAllRanges: () => api.get('/customer-ranges'),
+  getRangeSets: () => api.get('/customer-ranges/sets', { skipCache: true }),
+  getRangeSet: (id) => api.get(`/customer-ranges/sets/${id}`, { skipCache: true }),
+  createRangeSet: (data) => api.post('/customer-ranges/sets', data),
+  updateRangeSet: (id, data) => api.put(`/customer-ranges/sets/${id}`, data),
+  activateRangeSet: (id, reason) => api.post(`/customer-ranges/sets/${id}/activate`, { reason }),
+  deactivateRangeSet: (id, reason) => api.post(`/customer-ranges/sets/${id}/deactivate`, { reason }),
   createRange: (data) => api.post('/customer-ranges', data),
   updateRange: (id, data) => api.put(`/customer-ranges/${id}`, data),
-  toggleStatus: (id, active) => api.patch(`/customer-ranges/${id}/status`, null, { params: { active } }),
   getAuditTrail: () => api.get('/customer-ranges/audit-trail'),
   getCustomerProgress: (customerId, cartTotal, yearMonth) =>
     api.get(`/customer-ranges/customer/${customerId}/progress`, {

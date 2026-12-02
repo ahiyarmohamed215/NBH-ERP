@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Users,
   Printer,
+  Sliders,
 } from 'lucide-react';
 import { recycleBinApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
@@ -36,6 +37,8 @@ const labels = {
   USER: 'Employee',
   CUSTOMER: 'Customer',
   CUSTOMER_GROUP: 'Customer group',
+  CUSTOMER_RANGE: 'Range tier',
+  CUSTOMER_RANGE_SET: 'Customer range',
 };
 
 const entityIcons = {
@@ -50,6 +53,8 @@ const entityIcons = {
   USER: Users,
   CUSTOMER: Users,
   CUSTOMER_GROUP: Users,
+  CUSTOMER_RANGE: Sliders,
+  CUSTOMER_RANGE_SET: Sliders,
 };
 
 export default function RecycleBinView() {

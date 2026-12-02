@@ -62,6 +62,12 @@ test('onhold directory uses GRN filters, date ranges, row details and adjusted-o
   assert.equal(cancelledPrint.disabled,false);
   await act(async()=>cancelledPrint.click());
   assert.equal(printed,7);
+  let normalizedScope=null;
+  await act(async()=>root.render(React.createElement(Table,{bills:[bills[0]],scope:'all',status:'ALL',query:'',user:{},onScopeChange:next=>{normalizedScope=next;},onStatusChange:()=>{},onQueryChange:()=>{},onView:()=>{},onPrint:()=>{}})));
+  assert.match(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/My Bills/);
+  assert.doesNotMatch(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/Select filter/);
+  assert.equal(normalizedScope,'mine','Directory mode normalizes leftover non-directory scope back to mine');
+  assert.equal([...host.querySelectorAll('thead th')].some(th=>th.textContent.trim()==='Staff'),false);
   const {salesApi}=await server.ssrLoadModule('/src/api/apiClient.js');
   salesApi.previewHeldMerge=async ids=>{assert.deepEqual(ids,[2]);return {data:{returnCredits:[{id:10,number:'CR-10',available:30}],salesReturns:[{returnId:1,returnNumber:'SR-1',id:10,number:'CR-10',available:30},{returnId:2,returnNumber:'SR-2',available:0,unavailableReason:'No unused credit for another invoice'}]}};};
   let mergeOptions;
@@ -74,6 +80,9 @@ test('onhold directory uses GRN filters, date ranges, row details and adjusted-o
   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Create Invoice').click());
   assert.equal(mergeOptions?.selectedReturnCreditIds,undefined,'Clicking Create Invoice directly creates the invoice without popup when no returns are added');
   await act(async()=>returnBtn.click());
+  const onholdTableCss=await import('node:fs').then(fs=>fs.readFileSync(new URL('../src/components/OnholdBillsTable.css',import.meta.url),'utf8'));
+  assert.match(onholdTableCss,/\.onhold-return-dialog\.glass-modal\{[^}]*1\.2in/, 'Sales Return dialog increases popup height by 1.2 inches');
+  assert.match(onholdTableCss,/\.onhold-return-table-frame\{[^}]*1\.2in/, 'Sales Return table frame increases max-height by 1.2 inches');
   assert.match(document.querySelector('[role="dialog"]').textContent,/SR-1/);
   assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent,/SR-2/,'Only credit available status SRs are shown');
   const addBtn = document.querySelector('[role="dialog"] .onhold-return-action-add');

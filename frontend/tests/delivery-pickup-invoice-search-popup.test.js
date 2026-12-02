@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React, { act } from 'react';
 import { createServer } from 'vite';
 import { Window } from 'happy-dom';
@@ -93,8 +94,46 @@ test('delivery pickup page has invoice search bar with dropdown, add to table bu
       ],
     };
 
+    let pickupTrip = {
+      id: 901,
+      deliveryNumber: 'PKP-2026-000001',
+      deliveryType: 'PICKUP',
+      status: 'DELIVERED',
+      pickupName: 'Kasun Perera',
+      pickupNic: '901234567V',
+      vehicleNumber: 'WP-CAB-1234',
+      pickupCollectedAt: '2026-11-29T10:15:00',
+      scheduledDate: '2026-11-29',
+      totalAmount: 15400,
+      totalInvoicesCount: 1,
+      notes: 'Collected at counter',
+      invoices: [invoice1],
+    };
+    let cancelCalls = 0, updateCalls = 0;
+
     apis.deliveryApi.getPendingInvoices = async () => ({ data: [invoice1, invoice2] });
-    apis.deliveryApi.search = async () => ({ data: [] });
+    apis.deliveryApi.search = async () => ({ data: [pickupTrip] });
+    apis.deliveryApi.getById = async () => ({ data: pickupTrip });
+    apis.deliveryApi.update = async (id, payload) => {
+      updateCalls++;
+      pickupTrip = {
+        ...pickupTrip,
+        pickupName: payload.pickupName,
+        pickupNic: payload.pickupNic,
+        vehicleNumber: payload.pickupVehicleNumber,
+        notes: payload.notes,
+      };
+      return { data: pickupTrip };
+    };
+    apis.deliveryApi.cancel = async (id, payload) => {
+      cancelCalls++;
+      pickupTrip = {
+        ...pickupTrip,
+        status: 'CANCELLED',
+        cancellationReason: payload.cancellationReason,
+      };
+      return { data: pickupTrip };
+    };
     apis.salesApi.getById = async (id) => {
       if (String(id) === '101' || id === 'inv-101') return { data: invoice1 };
       if (String(id) === '102' || id === 'inv-102') return { data: invoice2 };
@@ -135,6 +174,22 @@ test('delivery pickup page has invoice search bar with dropdown, add to table bu
       'Remarks textarea style must specify calc(1.5in - 1.5cm)'
     );
 
+    // 1b. Verify removed helper text, summary header above search bar, and Filter added invoices input
+    assert.equal(host.querySelector('input[aria-label="Filter pickup invoices"]'), null, 'Filter added invoices search bar must be removed');
+    assert.doesNotMatch(host.textContent, /Invoices for pickup|Pickup Value:|Confirm Pickup records the selected invoices as collected/i, 'Pickup helper label and top summary label must be removed');
+
+    // 1c. Verify search bar to table vertical spacing does not double-stack flex gap + picker margin
+    const styleEl = document.createElement('style');
+    styleEl.textContent = [
+      readFileSync(new URL('../src/components/DeliveryCompletionWorkspace.css', import.meta.url), 'utf8'),
+      readFileSync(new URL('../src/views/DeliveryTheme.css', import.meta.url), 'utf8'),
+    ].join('\n');
+    document.head.append(styleEl);
+    const pickupItemsPane = host.querySelector('.delivery-grn-workspace .delivery-items');
+    const pickupPicker = host.querySelector('.delivery-grn-workspace .delivery-group-picker');
+    assert.ok(['0', '0px'].includes(window.getComputedStyle(pickupItemsPane).gap), 'Pickup right pane must not add extra flex gap on top of picker margin');
+    assert.equal(window.getComputedStyle(pickupPicker).marginBottom, '8px', 'Pickup picker uses compact 8px bottom margin above table');
+
     // 2. Verify Search Bar and Dropdown
     const searchInput = host.querySelector('input[aria-label="Search invoice for pickup"]');
     assert.ok(searchInput, 'Invoice search bar for pickup should exist');
@@ -147,11 +202,20 @@ test('delivery pickup page has invoice search bar with dropdown, add to table bu
     assert.ok(host.textContent.includes('INV-2026-000101'), 'Dropdown should list pending invoices');
     assert.ok(host.textContent.includes('INV-2026-000102'), 'Dropdown should list second pending invoice');
 
-    // 3. Search and Add an invoice using the Search Bar and "Add to Table" button
+    // 3. Search, select dropdown row into search bar, then click "Add to Table" button
+    assert.equal(addToTableBtn.disabled, true, 'Add to Table stays disabled until a dropdown option is selected');
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(searchInput, '101');
       searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
+
+    const opt101 = [...host.querySelectorAll('[aria-label="Invoice search results"] [role="option"]')].find(o => o.textContent.includes('INV-2026-000101'));
+    assert.ok(opt101, 'Filtered invoice 101 option must appear in dropdown');
+    await act(async () => {
+      opt101.click();
+    });
+    assert.ok(searchInput.value.includes('INV-2026-000101'), 'Selected option must display in search bar before adding');
+    assert.equal(addToTableBtn.disabled, false, 'Add to Table enables after selecting invoice row');
 
     await act(async () => {
       addToTableBtn.click();
@@ -206,6 +270,51 @@ test('delivery pickup page has invoice search bar with dropdown, add to table bu
       table.textContent.includes('No invoices added'),
       'Table should show empty message after removing the invoice'
     );
+
+    // 6. Close Pickup editor and open PKP-2026-000001 popup to verify 2-line details with Cancelled reason, Pickup badge, Edit Pickup, and Cancel Pickup
+    await act(async () => host.querySelector('button[aria-label="Close delivery editor"]').click());
+    const pkpRow = [...host.querySelectorAll('table[aria-label="Delivery Trips"] tbody tr')].find(tr => tr.textContent.includes('PKP-2026-000001'));
+    assert.ok(pkpRow, 'Confirmed pickup row appears in Delivery Trips table');
+    await act(async () => pkpRow.click());
+
+    const pkpDialog = host.querySelector('[role="dialog"]');
+    assert.ok(pkpDialog, 'Pickup popup opens');
+    assert.equal(pkpDialog.querySelector('[data-status="DELIVERED"]')?.textContent.trim(), 'Pickup', 'Pickup popup header badge shows Pickup');
+    const pkpDetails = pkpDialog.querySelector('dl[aria-label="Delivery details"]');
+    assert.equal(pkpDetails.querySelectorAll('.purchase-inspection-detail-wide').length, 0, 'Pickup details align across two lines without wide overflow row');
+    assert.deepEqual(
+      [...pkpDetails.querySelectorAll('dt')].map(dt => dt.textContent.trim()),
+      ['Method', 'Pickup person', 'NIC', 'Vehicle', 'Collected at', 'Cancelled reason', 'Remarks']
+    );
+
+    const pkpActionLabels = [...pkpDialog.querySelectorAll('.purchase-inspection-detail-actions button')].map(b => b.textContent.trim());
+    assert.deepEqual(pkpActionLabels, ['Edit Pickup', 'Cancel Pickup'], 'Pickup status popup includes Edit and Cancel buttons');
+
+    // Edit Pickup from popup
+    await act(async () => pkpDialog.querySelector('button[aria-label="Edit Pickup"]').click());
+    const editPickupForm = host.querySelector('form[aria-label="Edit pickup"]');
+    assert.ok(editPickupForm, 'Edit Pickup form opens from Pickup popup Edit button');
+    assert.equal(editPickupForm.querySelector('input[aria-label="Pickup vehicle number"]')?.value, 'WP-CAB-1234', 'Edit Pickup populates vehicle number from vehicleNumber');
+    await act(async () => findButton('Save Changes').click());
+    assert.equal(updateCalls, 1);
+
+    // Re-open Pickup popup and test Cancel Pickup + Cancelled reason display
+    await act(async () => [...host.querySelectorAll('table[aria-label="Delivery Trips"] tbody tr')].find(tr => tr.textContent.includes('PKP-2026-000001')).click());
+    const cancelPickupBtn = host.querySelector('[role="dialog"] button[aria-label="Cancel Pickup"]');
+    assert.ok(cancelPickupBtn, 'Cancel Pickup button renders for pickup with Pickup status');
+    await act(async () => cancelPickupBtn.click());
+    const cancelPickupDialog = host.querySelector('[role="dialog"][aria-label="Cancel pickup"]');
+    assert.ok(cancelPickupDialog, 'Cancel pickup confirmation dialog opens');
+    assert.match(cancelPickupDialog.textContent, /PICKUP\s*→\s*CANCELLED/);
+    const cancelReason = cancelPickupDialog.querySelector('textarea[aria-label="Cancellation reason"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(cancelReason, 'Wrong invoice collected');
+      cancelReason.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await act(async () => cancelPickupDialog.querySelector('.supplier-status-confirm').click());
+    assert.equal(cancelCalls, 1);
+    assert.match(host.querySelector('[role="dialog"] dl[aria-label="Delivery details"]').textContent, /Cancelled reason.*Wrong invoice collected/s);
+    await act(async () => host.querySelector('[role="dialog"] [aria-label="Close Delivery details"]').click());
   } finally {
     await act(async () => root.unmount());
     await server.close();

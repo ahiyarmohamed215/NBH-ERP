@@ -153,6 +153,13 @@ public class InvoiceService {
         dto.setOverallDiscountAmount(invoice.getDiscountAmount().subtract(sources.stream().map(Invoice::getDiscountAmount).reduce(BigDecimal.ZERO,BigDecimal::add)));
 
         dto.setSourceHeldBills(sources.stream().map(b->new InvoiceDto.HeldBillSource(b.getId(),b.getHeldNumber(),"VOIDED".equals(invoice.getStatus())?"INVOICE_CANCELLED":"INVOICE_CREATED",b.getNetTotal(),b.getRecordVersion())).toList());
+        if (invoice.getId() != null && "PAID".equals(invoice.getStatus())) {
+            BigDecimal overpaid = payments.sumCashAdvanceFromInvoice(invoice.getId());
+            if (overpaid != null && overpaid.signum() > 0) {
+                dto.setOverpaidAmount(overpaid);
+                dto.setPaymentStatus("PAID_MORE");
+            }
+        }
         return accounts.enrich(dto);
     }
 
@@ -218,7 +225,8 @@ public class InvoiceService {
     }
 
     public record MergePreview(List<Long> sourceBillIds,List<String> sourceBills,String customerName,
-        List<InvoiceDto.InvoiceItemDto> items,BigDecimal totalAmount,String date,Map<Long,Long> expectedVersions,com.nbh.erp.sales.dto.InvoicePacking packing,BigDecimal cashDiscountBase,BigDecimal taxRate,List<com.nbh.erp.salesreturn.service.CreditNoteService.Credit> returnCredits,List<com.nbh.erp.salesreturn.service.CreditNoteService.ReturnOption> salesReturns) {}
+        List<InvoiceDto.InvoiceItemDto> items,BigDecimal totalAmount,String date,Map<Long,Long> expectedVersions,com.nbh.erp.sales.dto.InvoicePacking packing,BigDecimal cashDiscountBase,BigDecimal taxRate,List<com.nbh.erp.salesreturn.service.CreditNoteService.Credit> returnCredits,List<com.nbh.erp.salesreturn.service.CreditNoteService.ReturnOption> salesReturns,
+        BigDecimal previousOutstandingBalance,BigDecimal previousAdvanceBalance,List<InvoiceDto.CarriedBalanceEntry> carriedOutstandings,List<InvoiceDto.CarriedBalanceEntry> carriedAdvances) {}
     @Transactional(readOnly = true)
     public MergePreview previewHeldMerge(List<Long> ids) {
         SecurityUtils.requirePermission("SALES_EDIT");
@@ -227,8 +235,10 @@ public class InvoiceService {
         var first=bills.getFirst();
         for(var bill:bills){enforceAccess(bill);if(!"STOCK_ADJUSTED".equals(bill.getStatus()))throw new BusinessException("Only warehouse-reviewed held bills can be invoiced");
             if(!bill.getCustomer().getId().equals(first.getCustomer().getId()))throw new BusinessException("Select held bills for the same customer");}
+        var carry=accounts.previewCarryBalances(first.getCustomer().getId(),null);
         return new MergePreview(ids,bills.stream().map(Invoice::getDocumentNumber).toList(),first.getCustomer().getName(),
-            bills.stream().flatMap(b->b.getItems().stream()).map(InvoiceDto.InvoiceItemDto::from).toList(),bills.stream().map(Invoice::getNetTotal).reduce(BigDecimal.ZERO,BigDecimal::add),LocalDate.now(businessClock).toString(),bills.stream().collect(Collectors.toMap(Invoice::getId,Invoice::getRecordVersion)),reviewedPacking(bills),bills.stream().map(b->b.getSubtotal().subtract(b.getDiscountAmount())).reduce(BigDecimal.ZERO,BigDecimal::add),first.getTaxRate(),returnCredits.list().stream().filter(c->c.customerId().equals(first.getCustomer().getId()) && "ISSUED".equals(c.status()) && c.available().signum()>0).toList(),returnCredits.returnOptions(first.getCustomer().getId()));
+            bills.stream().flatMap(b->b.getItems().stream()).map(InvoiceDto.InvoiceItemDto::from).toList(),bills.stream().map(Invoice::getNetTotal).reduce(BigDecimal.ZERO,BigDecimal::add),LocalDate.now(businessClock).toString(),bills.stream().collect(Collectors.toMap(Invoice::getId,Invoice::getRecordVersion)),reviewedPacking(bills),bills.stream().map(b->b.getSubtotal().subtract(b.getDiscountAmount())).reduce(BigDecimal.ZERO,BigDecimal::add),first.getTaxRate(),returnCredits.list().stream().filter(c->c.customerId().equals(first.getCustomer().getId()) && "ISSUED".equals(c.status()) && c.available().signum()>0).toList(),returnCredits.returnOptions(first.getCustomer().getId()),
+            carry.previousOutstandingBalance(),carry.previousAdvanceBalance(),carry.outstandings(),carry.advances());
     }
 
     private com.nbh.erp.sales.dto.InvoicePacking reviewedPacking(List<Invoice> bills){
@@ -264,6 +274,16 @@ public class InvoiceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice", "invoiceNumber", idOrPublicId));
     }
 
+    private void populatePaymentHistory(Invoice invoice, InvoiceDto dto) {
+        if (invoice.getId() == null) return;
+        dto.setInvoicePayments(payments.findByInvoiceIdAndPaymentTypeAndStatusOrderByIdAsc(
+                invoice.getId(), "INVOICE_PAYMENT", "COMPLETED").stream().map(InvoiceDto.PaymentEntry::from).toList());
+        dto.setSettledOutstandingPayments(payments.findBySourceInvoiceIdAndPaymentTypeAndStatusOrderByIdAsc(
+                invoice.getId(), "INVOICE_PAYMENT", "COMPLETED").stream()
+                .filter(p -> p.getInvoice() != null && !invoice.getId().equals(p.getInvoice().getId()))
+                .map(InvoiceDto.SettledOutstandingEntry::from).toList());
+    }
+
     @Transactional(readOnly = true)
     public InvoiceDto getInvoiceByIdOrPublicId(String idOrPublicId) {
         Invoice invoice = findEntityByIdOrPublicId(idOrPublicId);
@@ -271,6 +291,7 @@ public class InvoiceService {
         var dto = withHeldSources(invoice);
         heldStaff.enrich(dto);
         populateHeldDetails(invoice, dto);
+        populatePaymentHistory(invoice, dto);
         return dto;
     }
 
@@ -281,6 +302,7 @@ public class InvoiceService {
         enforceAccess(invoice);
         var dto=withHeldSources(invoice);heldStaff.enrich(dto);
         populateHeldDetails(invoice,dto);
+        populatePaymentHistory(invoice,dto);
         return dto;
     }
 
@@ -654,7 +676,9 @@ public class InvoiceService {
         invoice.setNotes(invoice.getNotes() != null ? invoice.getNotes() + voidInfo : voidInfo);
 
         invoice.setBalanceAmount(BigDecimal.ZERO);
+        invoice.setCarriedToInvoiceId(null);
         Invoice saved = invoiceRepository.save(invoice);
+        accounts.releaseCarriedBalances(saved.getId());
         customerBalances.reconcile(invoice.getCustomer().getId());
         log.info("Invoice {} (ID {}) has been VOIDED. Stock and customer balances restored atomically.",
                 saved.getDocumentNumber(), saved.getId());
@@ -881,6 +905,20 @@ public class InvoiceService {
         }
         merged.setPackingBoxes(packing.boxes());merged.setPackingBags(packing.bags());
         merged.setPackingPBags(packing.pBags());merged.setPackingOthers(packing.others());merged.setPackingOthersText(packing.othersText());
+        var warehousePackingMap=new java.util.LinkedHashMap<Long,List<com.nbh.erp.sales.dto.InvoicePacking>>();
+        for(Invoice source:sources){
+            if(!source.getWarehousePacking().isEmpty()){
+                source.getWarehousePacking().forEach((whId,wp)->warehousePackingMap.computeIfAbsent(whId,ignored->new ArrayList<>()).add(wp.toDto()));
+            } else {
+                var itemWhIds=source.getItems().stream().map(i->i.fulfillmentWarehouse().getId()).distinct().toList();
+                Long whId=itemWhIds.size()==1?itemWhIds.getFirst():source.getWarehouse().getId();
+                var p=com.nbh.erp.sales.dto.InvoicePacking.from(source);
+                if(p.boxes()>0 || p.bags()>0 || p.pBags()>0 || p.others()>0 || p.othersText()!=null){
+                    warehousePackingMap.computeIfAbsent(whId,ignored->new ArrayList<>()).add(p);
+                }
+            }
+        }
+        warehousePackingMap.forEach((whId,list)->merged.getWarehousePacking().put(whId,com.nbh.erp.sales.entity.WarehousePacking.from(com.nbh.erp.sales.dto.InvoicePacking.sum(list))));
         merged.setDiscountAmount(merged.getDiscountAmount().add(additionalDiscount));
         if(cashRate.signum()>0 || additionalDiscount.signum()>0) {
             BigDecimal base=merged.getSubtotal().subtract(merged.getDiscountAmount());
@@ -929,6 +967,7 @@ public class InvoiceService {
         invoice.setStockDeducted(true);
         InvoiceBalances.recalculate(invoice);
         invoiceRepository.save(invoice);
+        accounts.claimCarryBalances(invoice);
         customerBalances.reconcile(customer.getId());
 
 

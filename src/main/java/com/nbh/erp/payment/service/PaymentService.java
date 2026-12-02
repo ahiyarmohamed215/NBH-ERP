@@ -38,6 +38,10 @@ public class PaymentService {
     private final AuditLogService auditLogService;
     private final com.nbh.erp.customer.service.CustomerBalanceService customerBalances;
     private final com.nbh.erp.payment.repository.PaymentAllocationRepository allocations;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nbh.erp.salesreturn.repository.CreditAllocationRepository creditAllocations;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nbh.erp.salesreturn.repository.CreditNoteRepository creditNotes;
 
     private PaymentDto toDto(Payment payment) {
         var dto=PaymentDto.from(payment);
@@ -55,10 +59,15 @@ public class PaymentService {
                         && source.getPaymentMethod().equals(payment.getPaymentMethod())).ifPresent(source -> {
                     dto.setSourceInvoiceId(source.getInvoice().getId());
                     dto.setSourceInvoiceNumber(source.getInvoice().getInvoiceNumber());
+                    dto.setSourceInvoiceDate(source.getInvoice().getInvoiceDate());
                     dto.setSourceInvoiceAmount(source.getInvoice().getNetTotal());
                     dto.setSourcePaymentNumber(source.getPaymentNumber());
                     dto.setCollectedAmount(source.getAmount().add(payment.getAmount()));
                 });
+            }
+            if (payment.getCarriedToInvoiceId() != null) {
+                invoiceRepository.findById(payment.getCarriedToInvoiceId())
+                        .ifPresent(inv -> dto.setCarriedToInvoiceNumber(inv.getInvoiceNumber()));
             }
         }
         return dto;
@@ -105,6 +114,11 @@ public class PaymentService {
     /** Called inside the delivery completion transaction; the trip lock prevents duplicate receipts. */
     @Transactional
     public PaymentDto receiveForDelivery(CreatePaymentRequest request){return receive(request);}
+
+    @Transactional
+    public PaymentDto receiveForDelivery(CreatePaymentRequest request, Invoice sourceInvoice, String sourcePaymentNumber, BigDecimal collectedAmount){
+        return receive(request, sourceInvoice, sourcePaymentNumber, collectedAmount);
+    }
 
     private PaymentDto receive(CreatePaymentRequest request){
         return receive(request,null,null,null);
@@ -209,15 +223,70 @@ public class PaymentService {
                 .notes((original.getNotes()==null?"":original.getNotes()+"; ")+(invoiceId==null?"Excess collection retained as customer advance":"Invoice collection")).build();
     }
 
+    /** Return excess sales return credit carried on an undelivered invoice back to its CreditNote so Advance Balance reflects payments only. */
+    @Transactional
+    public BigDecimal settleReturnCreditAdvance(Invoice invoice, String deliveryNumber, LocalDate paymentDate) {
+        if (invoice == null || !com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal effectiveTotal = com.nbh.erp.sales.service.InvoiceBalances.effectiveTotal(invoice);
+        BigDecimal surplus = invoice.getPaidAmount().subtract(effectiveTotal).max(BigDecimal.ZERO);
+        if (surplus.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal released = BigDecimal.ZERO;
+        if (creditAllocations != null && creditNotes != null) {
+            var applied = new java.util.ArrayList<>(creditAllocations.findByInvoiceIdAndReversedFalseOrderByIdAsc(invoice.getId()));
+            java.util.Collections.reverse(applied);
+            for (var allocation : applied) {
+                if (surplus.signum() <= 0) break;
+                BigDecimal revert = surplus.min(allocation.getAmount());
+                if (revert.signum() <= 0) continue;
+                var note = creditNotes.lockById(allocation.getCreditNote().getId()).orElseThrow();
+                note.setAppliedAmount(note.getAppliedAmount().subtract(revert).max(BigDecimal.ZERO));
+                note.setStatus("ISSUED");
+                creditNotes.save(note);
+                if (revert.compareTo(allocation.getAmount()) == 0) {
+                    allocation.setReversed(true);
+                } else {
+                    allocation.setAmount(allocation.getAmount().subtract(revert));
+                }
+                creditAllocations.save(allocation);
+                surplus = surplus.subtract(revert);
+                released = released.add(revert);
+            }
+        }
+        invoice.setPaidAmount(effectiveTotal);
+        com.nbh.erp.sales.service.InvoiceBalances.recalculate(invoice);
+        invoiceRepository.save(invoice);
+        customerBalances.reconcile(invoice.getCustomer().getId());
+        if (released.signum() > 0) {
+            auditLogService.log("RETURN_CREDIT_RELEASED", "Invoice", invoice.getInvoiceNumber(),
+                    "Returned unused sales return credit " + released + " from " + invoice.getInvoiceNumber() + " to credit note(s) on delivery " + deliveryNumber);
+        }
+        return released;
+    }
+
     /** Allocate existing, unspent advances once, using the same ledger as manual allocations. */
     @Transactional
     public BigDecimal applyAvailableAdvances(Long invoiceId) {
+        return applyAvailableAdvances(invoiceId, java.util.List.of(invoiceId), java.util.List.of());
+    }
+
+    @Transactional
+    public BigDecimal applyAvailableAdvances(Long invoiceId, java.util.Collection<Long> allowedCarryTargets, java.util.Collection<Long> tripSourceInvoiceIds) {
         Invoice invoice=invoiceRepository.findByIdForUpdate(invoiceId).orElseThrow();
         if(!com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus()))throw new BusinessException("Only posted invoices can use customer advances");
         customerRepository.findByIdForUpdate(invoice.getCustomer().getId()).orElseThrow();
         BigDecimal applied=BigDecimal.ZERO;
+        var targets=allowedCarryTargets==null?java.util.Set.of(invoiceId):new java.util.HashSet<>(allowedCarryTargets);
+        var tripSources=tripSourceInvoiceIds==null?java.util.Set.<Long>of():new java.util.HashSet<>(tripSourceInvoiceIds);
         var candidates=paymentRepository.findByCustomerId(invoice.getCustomer().getId()).stream()
-                .filter(p->"ADVANCE".equals(p.getPaymentType()) && "COMPLETED".equals(p.getStatus()))
+                .filter(p->"ADVANCE".equals(p.getPaymentType()) && "COMPLETED".equals(p.getStatus())
+                        && !"CREDIT_NOTE".equals(p.getPaymentMethod())
+                        && (p.getNotes()==null || !p.getNotes().startsWith("Advance deposit credited from Sales Return"))
+                        && ((p.getCarriedToInvoiceId()!=null && targets.contains(p.getCarriedToInvoiceId()))
+                            || (p.getCarriedToInvoiceId()==null && p.getSourceInvoice()!=null && tripSources.contains(p.getSourceInvoice().getId()))))
                 .sorted(java.util.Comparator.comparing(Payment::getId)).toList();
         for(var candidate:candidates) {
             if(invoice.getBalanceAmount().signum()<=0)break;
@@ -263,6 +332,7 @@ public class PaymentService {
 
 
         payment.setStatus("VOIDED");
+        payment.setCarriedToInvoiceId(null);
         String voidNote = String.format(" [VOIDED on %s: %s]", LocalDate.now(), reason != null ? reason : "Manual void");
         payment.setNotes(payment.getNotes() != null ? payment.getNotes() + voidNote : voidNote);
         Payment saved = paymentRepository.save(payment);

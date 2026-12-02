@@ -16,10 +16,14 @@ test('office editor permits increasing up to allocation and warehouse stock, and
  assert.equal(host.querySelector('[aria-label="Review warehouse filter"]'),null);assert.ok(host.querySelector('[aria-label="Close warehouse review"]'));
  assert.match(host.querySelector('.onhold-review-identity').textContent,/HLD-1/);assert.equal(host.querySelector('[aria-label="Box count 1"]'),null);
  const quantity=host.querySelector('[aria-label="Approved quantity SKU"]');assert.equal(quantity.dataset.max,'4');
- await fill(quantity,'5');assert.ok(saveButton().disabled);await fill(quantity,'4');assert.equal(saveButton().disabled,true,'A valid product still needs review');
- await fill(host.querySelector('[aria-label="Discount percentage SKU"]'),'10');await fill(host.querySelector('[aria-label="Discount amount SKU"]'),'2');
+ const qtyHint=host.querySelector('[aria-label="Available stock for SKU"]');assert.match(qtyHint.textContent,/Avail: 2 · Max: 4/);
+ await fill(quantity,'5');assert.equal(quantity.value,'4','Approved qty clamps to available maximum');assert.match(qtyHint.textContent,/Avail: 0 · Max: 4/);assert.ok(saveButton().disabled);await fill(quantity,'4');assert.equal(saveButton().disabled,true,'A valid product still needs review');
+ const discRate=host.querySelector('[aria-label="Discount percentage SKU"]'),discAmt=host.querySelector('[aria-label="Discount amount SKU"]');
+ await fill(discRate,'25');assert.equal(discRate.value,'20','Discount percentage clamps to 20%');
+ await fill(discRate,'0');await fill(discAmt,'99');assert.equal(discAmt.value,'8','Discount Rs. clamps to 20% of line gross');
+ await fill(discRate,'10');await fill(discAmt,'2');
  assert.match(host.querySelector('.onhold-editor-total').textContent,/34.00/);
- await fill(host.querySelector('[aria-label="Discount percentage SKU"]'),'20');assert.ok(saveButton().disabled);await fill(host.querySelector('[aria-label="Discount percentage SKU"]'),'10');
+ await fill(discRate,'20');assert.ok(saveButton().disabled);await fill(discRate,'10');
  await act(async()=>quantity.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));assert.equal(saveButton().disabled,false);
  await act(async()=>saveButton().click());assert.equal(saved,undefined,'Packing must be confirmed before saving');
  const modal=()=>document.querySelector('[role="dialog"]');const confirm=()=>modal().querySelector('[type="submit"]');
@@ -29,5 +33,19 @@ test('office editor permits increasing up to allocation and warehouse stock, and
  await act(async()=>confirm().click());assert.deepEqual(saved.warehousePacking,{'1':{boxes:2,bags:0,pBags:0,others:0}});
  assert.equal(saved.items[0].approvedQuantity,4);assert.equal(saved.items[0].discountRate,10);assert.equal(saved.items[0].discountAmount,2);assert.equal('physicalStock' in saved.items[0],false);
 
+ }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
+});
+test('warehouse review shows staff allocated available stock after subtracting other billed qty and enforces cap',async()=>{
+ const window=new Window();Object.assign(globalThis,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true});const {createRoot}=await import('react-dom/client');const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
+ try{const {salesApi}=await server.ssrLoadModule('/src/api/apiClient.js');const {default:Editor}=await server.ssrLoadModule('/src/views/OnholdBillEditor.jsx');
+ salesApi.getHeldReviewLimits=async()=>({data:{limits:[{productId:1,warehouseId:1,remainingQuantity:250}],stock:[{productId:1,warehouseId:1,availableForBill:1000,otherReserved:0}]}});
+ const bill={id:10,heldNumber:'HLD-300',recordVersion:1,status:'SENT_TO_WAREHOUSE',items:[{id:1,productId:1,warehouseId:1,productSku:'ALLOC-1',productName:'Allocated Item',quantity:20,unitPrice:100}]};
+ await act(async()=>root.render(React.createElement(Editor,{bill,user:{permissions:['SALES_EDIT']},onBack:()=>{},onSaved:()=>{}})));
+ const qty=host.querySelector('[aria-label="Approved quantity ALLOC-1"]');
+ const hint=host.querySelector('[aria-label="Available stock for ALLOC-1"]');
+ assert.equal(hint.textContent,'Avail: 230 · Max: 250');
+ await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(qty,'300');qty.dispatchEvent(new window.Event('input',{bubbles:true}));});
+ assert.equal(qty.value,'250','Cannot increase beyond remaining staff allocation');
+ assert.equal(hint.textContent,'Avail: 0 · Max: 250');
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });

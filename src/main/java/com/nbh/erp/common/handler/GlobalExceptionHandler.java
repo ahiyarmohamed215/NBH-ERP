@@ -72,7 +72,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException ex) {
         String reqId = RequestIdFilter.getCurrentRequestId();
-        log.warn("[{}] Business rule error: {}", reqId, ex.getMessage());
+        log.warn("[{}] Business rule                                                        error: {}", reqId, ex.getMessage());
         String msg = (ex.getMessage() != null && !ex.getMessage().isBlank())
                 ? ex.getMessage()
                 : "Unable to process this request. Please review the details and try again.";

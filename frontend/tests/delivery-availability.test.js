@@ -11,12 +11,24 @@ test('delivery selectors hide inactive routes, unavailable vehicles and inactive
  try {
   const {default:Workspace}=await server.ssrLoadModule('/src/components/DeliveryWorkspace.jsx');
   const routes=[{id:1,routeName:'Active route',isActive:true,status:'ACTIVE'}, {id:2,routeName:'Inactive route',isActive:false,status:'INACTIVE'}, {id:3,routeName:'Draft route',isActive:true,status:'DRAFT'}];
-  const vehicles=[{id:1,vehicleNumber:'AVAILABLE-1',isActive:true,status:'AVAILABLE'},{id:2,vehicleNumber:'GARAGE-2',isActive:true,status:'IN_GARAGE'},{id:3,vehicleNumber:'INACTIVE-3',isActive:false,status:'AVAILABLE'},{id:4,vehicleNumber:'RESERVED-4',isActive:true,status:'AVAILABLE',deliveryAssigned:true}];
+  const vehicles=[{id:1,vehicleNumber:'AVAILABLE-1',isActive:true,status:'AVAILABLE'},{id:2,vehicleNumber:'GARAGE-2',isActive:true,status:'IN_GARAGE'},{id:3,vehicleNumber:'INACTIVE-3',isActive:false,status:'AVAILABLE'},{id:4,vehicleNumber:'RESERVED-4',isActive:true,status:'AVAILABLE',deliveryAssigned:true},{id:5,vehicleNumber:'SERVICE-5',isActive:true,status:'IN_SERVICE',serviceEndsAt:'2099-12-01T14:00:00'}];
   const employees=[{id:1,fullName:'Active staff',isActive:true,approvalStatus:'APPROVED'},{id:2,fullName:'Inactive staff',isActive:false},{id:3,fullName:'Draft staff',isActive:true,status:'DRAFT'},{id:4,fullName:'Unapproved staff',isActive:true,approvalStatus:'PENDING'}];
-  await act(async()=>root.render(React.createElement(Workspace,{form:{},setForm:()=>{},routes,vehicles,employees,onClose:()=>{},onSave:()=>{}})));
+  const render = form => root.render(React.createElement(Workspace,{form,setForm:()=>{},routes,vehicles,employees,onClose:()=>{},onSave:()=>{}}));
+  await act(async()=>render({}));
   const get=label=>host.querySelector(`[aria-label="${label}"]`);
   await act(async()=>get('Delivery route').click());let options=[...document.querySelectorAll('[role="option"]')].map(node=>node.textContent).join(' ');assert.match(options,/Active route/);assert.doesNotMatch(options,/Inactive route|Draft route/);await act(async()=>get('Delivery route').click());
   await act(async()=>get('Vehicle').click());options=[...document.querySelectorAll('[role="option"]')].map(node=>node.textContent).join(' ');assert.match(options,/AVAILABLE-1/);assert.doesNotMatch(options,/GARAGE-2|INACTIVE-3|RESERVED-4/);await act(async()=>get('Vehicle').click());
+  const serviceOption = () => [...document.querySelectorAll('[aria-label="Vehicle options"] [role="option"]')].find(node=>node.textContent.includes('SERVICE-5'));
+  await act(async()=>get('Vehicle').click());
+  assert.match(serviceOption().textContent, /In Service.*Due 1 Dec 99 · 14:00/);
+  assert.ok(serviceOption().querySelector('.erp-status-badge[data-status="IN_SERVICE"]'));
+  assert.ok(document.querySelector('[aria-label="Vehicle options"] .erp-status-badge[data-status="AVAILABLE"]'));
+  assert.equal(serviceOption().disabled, true);
+  await act(async()=>render({plannedDeparture:'2099-12-01T14:00'}));
+  assert.equal(serviceOption().disabled, false);
+  assert.ok(serviceOption().querySelector('.erp-status-badge[data-status="AVAILABLE"]'));
+  assert.doesNotMatch(serviceOption().textContent, /Due|In Service/);
+  await act(async()=>get('Vehicle').click());
   for(const label of ['Driver','Delivery assistant']){
    await act(async()=>get(label).focus());options=[...document.querySelectorAll('[role="option"]')].map(node=>node.textContent).join(' ');assert.match(options,/Active staff/);assert.doesNotMatch(options,/Inactive staff|Draft staff|Unapproved staff/);await act(async()=>get(label).blur());
   }

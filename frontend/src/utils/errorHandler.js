@@ -179,9 +179,6 @@ export const getUserFriendlyErrorMessage = (error, context = '') => {
   if (ctx.includes('stock') || ctx.includes('inventory') || lowerUrl.includes('/inventory') || lowerUrl.includes('/stock')) {
     return "Unable to load stock information. Please try again.";
   }
-  if (ctx.includes('report') || lowerUrl.includes('/reports')) {
-    return "Unable to generate the report. Please try again.";
-  }
   if (ctx.includes('invoice') || lowerUrl.includes('/invoices')) {
     return "Unable to load invoices. Please try again.";
   }

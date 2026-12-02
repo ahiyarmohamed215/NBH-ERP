@@ -16,16 +16,18 @@
 .onhold-editor-toolbar>.erp-search-group{min-width:0!important;flex:1;max-width:440px;}
 .onhold-editor .erp-table-frame.onhold-editor-lines{flex:1;min-height:0;overflow:auto;background:#fff;scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent;}
 .onhold-editor .erp-table{width:100%;min-width:0;table-layout:fixed;}
-.onhold-editor .onhold-editor-lines table th:first-child{width:24%;}
-.onhold-editor .onhold-editor-lines table th:nth-child(2){width:12%;}
+.onhold-editor .onhold-editor-lines table th:first-child{width:23%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(2){width:11%;}
 .onhold-editor .onhold-editor-lines table th:nth-child(3){width:9%;}
-.onhold-editor .onhold-editor-lines table th:nth-child(4){width:12%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(4){width:14%;}
 .onhold-editor .onhold-editor-lines table th:nth-child(5){width:10%;}
-.onhold-editor .onhold-editor-lines table th:nth-child(6){width:12%;}
-.onhold-editor .onhold-editor-lines table th:nth-child(7){width:15%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(6){width:13%;}
+.onhold-editor .onhold-editor-lines table th:nth-child(7){width:14%;}
 .onhold-editor .onhold-editor-lines table th:last-child{width:6%;}
 .onhold-editor-product strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--erp-text);}
 .onhold-editor-product small{display:block;margin-top:3px;font-size:var(--erp-text-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--erp-muted);}
+.onhold-qty-hint{display:block;margin-top:3px;font-size:10.5px;line-height:1.25;color:var(--erp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.onhold-qty-hint[data-at-max="true"]{color:#b45309;}
 .onhold-editor :is(.onhold-quantity-input,.onhold-discount-input){width:100%;min-width:0;text-align:right;box-sizing:border-box;}
 .onhold-editor-number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
 .onhold-editor table.erp-table tr[data-removed=true]>td{background:#fff7ed;}

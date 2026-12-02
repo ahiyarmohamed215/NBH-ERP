@@ -53,7 +53,10 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
   const canSelect=!archive && !history && !posOnly && hasPermission(user,'SALES_EDIT') && Boolean(onSelect && onMerge);
   const showSelection=canSelect && selecting;
   useEffect(()=>{onWorkspaceChange?.(showSelection || showReviewQueue);return()=>onWorkspaceChange?.(false);},[showSelection,showReviewQueue,onWorkspaceChange]);
-  const showStaff=scope!=='mine';
+  const directoryScope=scope==='others'?'others':'mine';
+  const effectiveOwnerScope=showSelection || showReviewQueue?scope:directoryScope;
+  useEffect(()=>{if(!showSelection && !showReviewQueue && scope!=='mine' && scope!=='others')onScopeChange?.('mine');},[showSelection,showReviewQueue,scope,onScopeChange]);
+  const showStaff=effectiveOwnerScope!=='mine';
   const directoryColumnCount=showStaff?8:7;
   const effectiveStatus=showReviewQueue?'SENT_TO_WAREHOUSE':showSelection?'STOCK_ADJUSTED':status;
   const reviewedBills=bills.filter(b=>!b.originalCopy && b.status==='STOCK_ADJUSTED');
@@ -80,7 +83,7 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
 
     printA4Report({title:showReviewQueue?'Warehouse Review':archive?'Held Bills':'Onhold Bills',
 
-      metaItems:[{label:'Search',value:escape(query) || 'All Bills'},{label:'Owner',value:scope==='mine'?'My Bills':scope==='others'?'Other Bills':'All Onhold Bills'},
+      metaItems:[{label:'Search',value:escape(query) || 'All Bills'},{label:'Owner',value:effectiveOwnerScope==='mine'?'My Bills':effectiveOwnerScope==='others'?'Other Bills':'All Onhold Bills'},
 
         {label:'Route',value:escape(routeOptions.find(row=>row.id===route)?.name || 'All Routes')},{label:'Customer',value:escape(customers.find(row=>row.id===customer)?.name || 'All Customers')},{label:'Status',value:effectiveStatus==='ALL'?'All':escape(statusLabel(effectiveStatus))},{label:'Date range',value:escape(from || 'Any date')+' to '+escape(to || 'Any date')}],
 
@@ -118,9 +121,11 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
   const returnCustomer=selectedBills[0]?.customerId;
   const returnOwner=useRef(returnCustomer);returnOwner.current=returnCustomer;
   useEffect(()=>{setReturnIds([]);setReturnOptions([]);setReturnPicker(null);setReturnError('');},[returnCustomer]);
-  let returnBalance=invoiceTotal;
-  const appliedReturns=returnOptions.filter(credit=>credit.id!=null && !credit.unavailableReason && returnIds.includes(String(credit.id))).map(credit=>{const amount=Math.max(0,Math.min(returnBalance,Number(credit.available || 0)));returnBalance=Math.max(0,returnBalance-amount);return {...credit,amount};});
-  const returnAmount=invoiceTotal-returnBalance;
+  const selectedReturnCredits=returnOptions.filter(credit=>credit.id!=null && !credit.unavailableReason && returnIds.includes(String(credit.id)));
+  const returnAmount=Math.round(selectedReturnCredits.reduce((sum,credit)=>sum+Number(credit.available || 0),0)*100)/100;
+  const appliedReturns=selectedReturnCredits.map(credit=>({...credit,amount:Math.round(Number(credit.available || 0)*100)/100}));
+  const returnBalance=Math.max(0,Math.round((invoiceTotal-returnAmount)*100)/100);
+  const pendingReturnCredit=Math.max(0,Math.round((returnAmount-invoiceTotal)*100)/100);
   const returnProductCount=appliedReturns.reduce((sum,r)=>sum+(Number(r.productCount!=null?r.productCount:(r.items?.length || 1))),0);
   const openReturns=async()=>{
     if(returnBusy || merging)return;
@@ -223,7 +228,7 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
 
 
 
-        {!showSelection && !showReviewQueue && <FilterSelect value={scope} onChange={e=>onScopeChange(e.target.value)} aria-label="Onhold bill owner"><option value="mine">My Bills</option><option value="others">Other Bills</option></FilterSelect>}
+        {!showSelection && !showReviewQueue && <FilterSelect value={directoryScope} onChange={e=>onScopeChange(e.target.value)} aria-label="Onhold bill owner"><option value="mine">My Bills</option><option value="others">Other Bills</option></FilterSelect>}
 
         {!showSelection && !showReviewQueue && <FilterSelect value={status} onChange={e=>changeStatus(e.target.value)} aria-label="Onhold bill status">
 
@@ -245,7 +250,7 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
 
         </FilterSelect>}
 
-        {(query || route || customer || (!showSelection && !showReviewQueue && status!=='ALL') || from || to || (!showReviewQueue && scope!==(showSelection?'all':'mine'))) && <button type="button" className="erp-button onhold-reset" title="Reset all filters to default" onClick={()=>{onQueryChange('');setRoute('');automaticCustomer.current=false;setCustomer('');changeStatus(showReviewQueue?'SENT_TO_WAREHOUSE':showSelection?'STOCK_ADJUSTED':'ALL');onScopeChange(showSelection || showReviewQueue?'all':'mine');setFrom('');setTo('');}}><X size={13}/>Reset</button>}
+        {(query || route || customer || (!showSelection && !showReviewQueue && status!=='ALL') || from || to || (!showReviewQueue && !showSelection && directoryScope!=='mine')) && <button type="button" className="erp-button onhold-reset" title="Reset all filters to default" onClick={()=>{onQueryChange('');setRoute('');automaticCustomer.current=false;setCustomer('');changeStatus(showReviewQueue?'SENT_TO_WAREHOUSE':showSelection?'STOCK_ADJUSTED':'ALL');onScopeChange(showSelection || showReviewQueue?'all':'mine');setFrom('');setTo('');}}><X size={13}/>Reset</button>}
 
 
 
@@ -342,6 +347,11 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
                 <span className="onhold-sales-return-pill onhold-sales-return-deduction" title="Sales return credit applied to invoice">
                   Deduction: <strong>LKR {returnAmount.toFixed(2)}</strong>
                 </span>
+                {pendingReturnCredit > 0 && (
+                  <span className="onhold-sales-return-pill onhold-sales-return-cash" title="Excess sales return credit above invoice total; moves to Advance Balance after delivery">
+                    Pending Return Credit: <strong>LKR {pendingReturnCredit.toFixed(2)}</strong>
+                  </span>
+                )}
                 {discountValue > 0 && (
                   <span className="onhold-sales-return-pill onhold-sales-return-discount" title="Overall discount given">
                     Disc: <strong>{discountRate}% (LKR {discountValue.toFixed(2)})</strong>
@@ -393,6 +403,12 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
           <span>{returnAmount > 0 ? 'Amount Due' : 'Net Invoice Total'}</span>
           <strong>LKR {(returnAmount > 0 ? returnBalance : invoiceTotal).toFixed(2)}</strong>
         </div>
+        {pendingReturnCredit > 0 && (
+          <div className="onhold-invoice-total" title="Excess sales return credit above invoice total; moves to Advance Balance after delivery">
+            <span>Pending Return Credit</span>
+            <strong style={{ color: '#0284c7' }}>LKR {pendingReturnCredit.toFixed(2)}</strong>
+          </div>
+        )}
         <div className="onhold-invoice-submit-actions">
         <button type="button" className="erp-button erp-button-primary" disabled={loading || merging || !canMerge || !discountValid || !cashValid} onClick={()=>onMerge({discountPercent:discountRate,cashDiscountPercent:cashRate,...(returnIds.length?{selectedReturnCreditIds:returnIds}:{})})}><Layers size={15}/>{merging?'Creating…':'Create Invoice'}</button></div>
       </div>
@@ -516,7 +532,7 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
           </tbody>
         </table>
       </div>
-      <div className="onhold-return-due">Amount Due <strong>LKR {returnBalance.toFixed(2)}</strong></div>
+      <div className="onhold-return-due">Amount Due <strong>LKR {returnBalance.toFixed(2)}</strong>{pendingReturnCredit > 0 && <> · Pending Return Credit (On Delivery) <strong>LKR {pendingReturnCredit.toFixed(2)}</strong></>}</div>
       <footer><span>{appliedReturns.length} selected · LKR {returnAmount.toFixed(2)}</span><div style={{display:'flex',gap:'8px',marginLeft:'auto'}}>{returnIds.length > 0 && <button type="button" className="erp-button erp-button-secondary" onClick={()=>setReturnIds([])}>Clear</button>}<button type="button" autoFocus className="erp-button erp-button-primary" onClick={()=>setReturnPicker(null)}>Apply & Close</button></div></footer>
     </section></div>,document.body)}
     {pendingRemoval && <RemovalDialog item={{name:pendingRemoval.heldNumber,sku:pendingRemoval.customerName}} title="Remove onhold bill?" description="Remove this bill from the invoice selection? The saved onhold bill will remain available." confirmLabel="Remove Bill" busy={merging} onClose={()=>setPendingRemoval(null)} onConfirm={()=>{selectBill(pendingRemoval,false);setPendingRemoval(null);}}/>}

@@ -18,6 +18,7 @@ import java.util.List;
 @AllArgsConstructor
 public class DeliveryDto {
     private Long id;
+    private Long recordVersion;
     private String deliveryNumber;
     private String deliveryType;
     private String pickupName;
@@ -47,8 +48,12 @@ public class DeliveryDto {
     private String assistantStaffPhone;
 
     private LocalDate scheduledDate;
+    private LocalDateTime plannedDeparture;
+    private LocalDateTime plannedArrival;
     private LocalDateTime departureTime;
     private LocalDateTime returnTime;
+    private LocalDateTime reportedArrivalTime;
+    private String arrivalRemarks;
     private Integer tripDurationMinutes;
 
     private String status;
@@ -71,10 +76,14 @@ public class DeliveryDto {
     private List<Long> invoiceIds;
     private List<Long> specialInvoiceIds;
     private List<String> invoiceNumbers;
+    private List<String> notDeliveredInvoiceNumbers;
+    private List<InvoicePaymentTerms> invoicePaymentTerms;
     private List<InvoiceDto> invoices;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    public record InvoicePaymentTerms(String invoiceNumber, String method, BigDecimal amount) {}
 
     public static DeliveryDto from(Delivery d) {
         return from(d, false);
@@ -112,6 +121,7 @@ public class DeliveryDto {
 
         return DeliveryDto.builder()
                 .id(d.getId())
+                .recordVersion(d.getRecordVersion())
                 .rejectedReturns(d.getRejectedReturns().stream().filter(r -> !"CANCELLED".equals(r.getStatus())).map(RejectedReturnDto::from).toList())
                 .deliveryNumber(d.getDeliveryNumber())
                 .deliveryType(d.getDeliveryType())
@@ -134,8 +144,12 @@ public class DeliveryDto {
                 .assistantStaffName(assistantName)
                 .assistantStaffPhone(assistantPhone)
                 .scheduledDate(d.getScheduledDate())
+                .plannedDeparture(d.getPlannedDeparture())
+                .plannedArrival(d.getPlannedArrival())
                 .departureTime(d.getDepartureTime())
                 .returnTime(d.getReturnTime())
+                .reportedArrivalTime(d.getReportedArrivalTime())
+                .arrivalRemarks(d.getArrivalRemarks())
                 .tripDurationMinutes(d.getTripDurationMinutes())
                 .status(d.getStatus())
                 .totalInvoicesCount(d.getTotalInvoicesCount() != null ? d.getTotalInvoicesCount() : invIds.size())

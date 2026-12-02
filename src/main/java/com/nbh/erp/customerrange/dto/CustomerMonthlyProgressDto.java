@@ -38,6 +38,10 @@ public class CustomerMonthlyProgressDto {
     private BigDecimal provisionalCashDiscount;
     private BigDecimal invoiceOverallDiscount;
     private BigDecimal invoiceCashDiscount;
+    private BigDecimal invoiceBillTotal;
+    private BigDecimal invoiceNetTotal;
+    private BigDecimal warehouseReviewBillTotal;
+    private BigDecimal warehouseReviewNetTotal;
     private BigDecimal taxAdjustment;
     private BigDecimal amountBeforeReturns;
     private java.util.List<ReviewedBill> reviewedBills;

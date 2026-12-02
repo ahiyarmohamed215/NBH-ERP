@@ -31,9 +31,12 @@ public class PaymentDto {
     private String advancePaymentNumber;
     private Long sourceInvoiceId;
     private String sourceInvoiceNumber;
+    private java.time.LocalDate sourceInvoiceDate;
     private BigDecimal sourceInvoiceAmount;
     private String sourcePaymentNumber;
     private BigDecimal collectedAmount;
+    private Long carriedToInvoiceId;
+    private String carriedToInvoiceNumber;
     private String paymentMethod;
     private String referenceNumber;
     private LocalDate paymentDate;
@@ -68,9 +71,11 @@ public class PaymentDto {
                 .paymentType(p.getPaymentType())
                 .sourceInvoiceId(p.getSourceInvoice() != null ? p.getSourceInvoice().getId() : null)
                 .sourceInvoiceNumber(p.getSourceInvoice() != null ? p.getSourceInvoice().getInvoiceNumber() : null)
+                .sourceInvoiceDate(p.getSourceInvoice() != null ? p.getSourceInvoice().getInvoiceDate() : null)
                 .sourceInvoiceAmount(p.getSourceInvoice() != null ? p.getSourceInvoice().getNetTotal() : null)
                 .sourcePaymentNumber(p.getSourcePaymentNumber())
                 .collectedAmount(p.getCollectedAmount())
+                .carriedToInvoiceId(p.getCarriedToInvoiceId())
                 .voucherNo(p.getPaymentNumber())
                 .notes(p.getNotes())
                 .createdAt(p.getCreatedAt())

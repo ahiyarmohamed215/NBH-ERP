@@ -56,12 +56,8 @@ test('Enterprise Route Table - All required routes are defined', () => {
   assert.ok(paths.includes('/delivery/routes'));
   assert.ok(paths.includes('/delivery/vehicles'));
 
-  // Reports
-  assert.ok(paths.includes('/reports/sales'));
-  assert.ok(paths.includes('/reports/inventory'));
-  assert.ok(paths.includes('/reports/purchasing'));
-  assert.ok(paths.includes('/reports/customers'));
-  assert.ok(paths.includes('/reports/day-summary'));
+  // Reports removed
+  assert.equal(paths.some((p) => p === '/reports' || p.startsWith('/reports/')), false);
 
   // Employees
   assert.ok(paths.includes('/employees'));
@@ -94,6 +90,10 @@ test('matchRoute - Matches exact path and maps to module view and tab', () => {
   assert.equal(r5.route.view, 'customers');
   assert.equal(r5.route.tab, 'targets');
 
+  const r5b = matchRoute('/customers/customer-range');
+  assert.equal(r5b.route.view, 'customers');
+  assert.equal(r5b.route.tab, 'customer-range');
+
   const r6 = matchRoute('/purchasing/grn');
   assert.equal(r6.route.view, 'purchasing');
   assert.equal(r6.route.tab, 'grn');
@@ -102,9 +102,8 @@ test('matchRoute - Matches exact path and maps to module view and tab', () => {
   assert.equal(r7.route.view, 'payments');
   assert.equal(r7.route.tab, 'advance-payments');
 
-  const r8 = matchRoute('/reports/day-summary');
-  assert.equal(r8.route.view, 'reports');
-  assert.equal(r8.route.tab, 'day-summary');
+  assert.equal(matchRoute('/reports').route, null);
+  assert.equal(matchRoute('/reports/day-summary').route, null);
 
   const rQuotations = matchRoute('/quotations');
   assert.equal(rQuotations.route.view, 'invoicing');
@@ -166,7 +165,6 @@ test('buildUrl - Generates canonical clean paths from view, tab, and params', ()
   assert.equal(buildUrl('customers', 'groups'), '/customers/groups');
   assert.equal(buildUrl('purchasing', 'grn'), '/purchasing/grn');
   assert.equal(buildUrl('payments', 'advance-payments'), '/payments/advances');
-  assert.equal(buildUrl('reports', 'day-summary'), '/reports/day-summary');
   assert.equal(buildUrl('employees', 'roles'), '/employees/roles');
 });
 

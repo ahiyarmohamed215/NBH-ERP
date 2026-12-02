@@ -1354,6 +1354,7 @@ const QuotationView = React.forwardRef(function QuotationView(props, ref) {
                             placeholder="Valid date"
                             ariaLabel="Valid Until"
                             className="quotation-validity-input"
+                            shortYear
                             required
                           />
                         </div>

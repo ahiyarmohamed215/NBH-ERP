@@ -82,6 +82,8 @@ class RegressionIntegrationTest {
  void principal(User u) { var p=UserPrincipal.create(u); SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(p,null,p.getAuthorities())); }
  @AfterEach void cleanup() { SecurityContextHolder.clearContext(); org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes(); }
  CreateInvoiceRequest sale(boolean held) { return CreateInvoiceRequest.builder().customerId(customer.getId()).warehouseId(warehouse.getId()).paymentType("CREDIT").paidAmount(BigDecimal.ZERO).hold(held).items(List.of(CreateInvoiceRequest.CreateInvoiceItemRequest.builder().productId(product.getId()).quantity(n("2")).unitPrice(n("10")).build())).build(); }
+ InvoiceDto markDelivered(InvoiceDto dto) { var entity=invoiceRepository.findById(dto.getId()).orElseThrow();entity.setDeliveryStatus("DELIVERED");invoiceRepository.saveAndFlush(entity);return invoices.getInvoiceById(dto.getId()); }
+ InvoiceDto deliveredSale(boolean held) { return markDelivered(invoices.createInvoice(sale(held))); }
  @Test void inactiveCustomerIsHiddenAndExistingDocumentsCannotBeUsed() {
   var invoice = invoices.createInvoice(sale(false));
   var held = invoices.createInvoice(sale(true));
@@ -138,7 +140,7 @@ class RegressionIntegrationTest {
  }
  @Autowired com.nbh.erp.salesreturn.service.CreditNoteService returnCreditService;
  @Test void returnCreditStatusTracksPartialApplicationAndReversal() {
-  var original=invoices.createInvoice(sale(false));
+  var original=deliveredSale(false);
   var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(original.getItems().getFirst().getId(),n("1"))));
   var returned=returns.createCustomerReturn(request).getFirst();
   assertEquals("GOOD_RETURN",returned.getStatus());
@@ -169,10 +171,10 @@ class RegressionIntegrationTest {
  @Test void customerReturnUsesNewestInvoicesAndAppliesCreditOnlyToNextMergedInvoice() {
   var olderReq=sale(false);olderReq.setInvoiceDate(LocalDate.now().minusDays(2));olderReq.setCashDiscount(true);olderReq.setDiscountAmount(n("3"));
   var oldLine=olderReq.getItems().getFirst();oldLine.setQuantity(n("5"));oldLine.setDiscountRate(n("10"));oldLine.setDiscountAmount(n("2"));
-  var older=invoices.createInvoice(olderReq);
+  var older=markDelivered(invoices.createInvoice(olderReq));
   var newerReq=sale(false);newerReq.setInvoiceDate(LocalDate.now().minusDays(1));newerReq.setCashDiscount(true);newerReq.setDiscountAmount(n("2"));
   var newLine=newerReq.getItems().getFirst();newLine.setQuantity(n("3"));newLine.setDiscountRate(n("5"));newLine.setDiscountAmount(n("0.5"));
-  var newer=invoices.createInvoice(newerReq);
+  var newer=markDelivered(invoices.createInvoice(newerReq));
   assertEquals(0,n("38").compareTo(older.getNetTotal()));assertEquals(0,n("24.7").compareTo(newer.getNetTotal()));
   var stockBeforeReturn=stock.getAvailableStock(warehouse.getId(),product.getId());
   var eligible=returns.eligibleLines(customer.getId(),product.getSku());assertEquals(newer.getId(),eligible.getFirst().invoiceId());
@@ -188,6 +190,11 @@ class RegressionIntegrationTest {
   var replay=returns.createCustomerReturn(request);assertEquals(documents.stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto::getId).toList(),replay.stream().map(com.nbh.erp.salesreturn.dto.SalesReturnDto::getId).toList());
   assertEquals(0,stockBeforeReturn.add(n("5")).compareTo(stock.getAvailableStock(warehouse.getId(),product.getId())),"Retry must not restock twice");
   org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  var other=invoices.createInvoice(sale(false));
+  var otherFetched=invoices.getInvoiceById(other.getId());
+  assertEquals(0,otherFetched.getCustomerAdvanceBalance().signum(),"Unapplied sales return credit must not become customer advance");
+  assertTrue(otherFetched.getAppliedSalesReturns().isEmpty());
+  assertEquals(0,otherFetched.getNetTotal().add(otherFetched.getPreviousOutstandingBalance()).compareTo(otherFetched.getTotalAmountToPay()),"Invoice must not reduce by unapplied sales returns");
   var heldReq=sale(true);heldReq.getItems().getFirst().setQuantity(n("5"));var held=invoices.createInvoice(heldReq);var source=invoiceRepository.findById(held.getId()).orElseThrow();source.setStatus("STOCK_ADJUSTED");invoiceRepository.saveAndFlush(source);
   var credits=new java.util.HashMap<Long,BigDecimal>();documents.forEach(document->credits.put(document.getCreditNoteId(),document.getAvailableCredit()));
   var merged=invoices.completeHeldInvoices(List.of(source.getId()),null,new com.nbh.erp.sales.dto.InvoicePacking(0,0,0,0),true,credits).getFirst();
@@ -199,7 +206,7 @@ class RegressionIntegrationTest {
  }
 
  @Test void damagedCustomerReturnDoesNotRestock() {
-  var invoice=invoices.createInvoice(sale(false));
+  var invoice=deliveredSale(false);
   var before=stock.getAvailableStock(warehouse.getId(),product.getId());
   var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Damaged",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"DAMAGED")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(invoice.getItems().getFirst().getId(),n("1"))));
   var returned=returns.createCustomerReturn(request).getFirst();
@@ -221,7 +228,7 @@ class RegressionIntegrationTest {
  }
 
  @Test void cancelSalesReturnReversesStockAndInvoiceReturn() {
-  var invoice=invoices.createInvoice(sale(false));
+  var invoice=deliveredSale(false);
   var before=stock.getAvailableStock(warehouse.getId(),product.getId());
   var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(invoice.getItems().getFirst().getId(),n("1"))));
   var returned=returns.createCustomerReturn(request).getFirst();
@@ -239,9 +246,9 @@ class RegressionIntegrationTest {
   var stale=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Return",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(-99L,n("1"))));
   assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->returns.createCustomerReturn(stale));
  }
- @Test void returnUsesOriginalPriceAndReconcilesDebt() { var invoice=invoices.createInvoice(sale(false));var result=returns.createSalesReturn(returnRequest(invoice,"1"));assertEquals(0,n("10").compareTo(result.getTotalAmount()));assertEquals(0,n("10").compareTo(customers.findById(customer.getId()).orElseThrow().getCurrentBalance())); }
- @Test void repeatReturnCannotExceedSale() { var invoice=invoices.createInvoice(sale(false));returns.createSalesReturn(returnRequest(invoice,"2"));assertThrows(RuntimeException.class,()->returns.createSalesReturn(returnRequest(invoice,"1"))); }
- @Test void paidInvoiceAllowsReturn() { var req=sale(false);req.setPaidAmount(n("20"));req.setPaymentType("CASH");var invoice=invoices.createInvoice(req);assertEquals("PAID",invoice.getStatus());assertEquals(0,n("10").compareTo(returns.createSalesReturn(returnRequest(invoice,"1")).getTotalAmount())); }
+ @Test void returnUsesOriginalPriceAndReconcilesDebt() { var invoice=deliveredSale(false);var result=returns.createSalesReturn(returnRequest(invoice,"1"));assertEquals(0,n("10").compareTo(result.getTotalAmount()));assertEquals(0,n("10").compareTo(customers.findById(customer.getId()).orElseThrow().getCurrentBalance())); }
+ @Test void repeatReturnCannotExceedSale() { var invoice=deliveredSale(false);returns.createSalesReturn(returnRequest(invoice,"2"));assertThrows(RuntimeException.class,()->returns.createSalesReturn(returnRequest(invoice,"1"))); }
+ @Test void paidInvoiceAllowsReturn() { var req=sale(false);req.setPaidAmount(n("20"));req.setPaymentType("CASH");var invoice=markDelivered(invoices.createInvoice(req));assertEquals("PAID",invoice.getStatus());assertEquals(0,n("10").compareTo(returns.createSalesReturn(returnRequest(invoice,"1")).getTotalAmount())); }
  @Test void purchaseOrderDateIsAutomaticAndEditsKeepItsCreationTimestamp() {
   var request=new PurchaseOrderRequest(supplier.getId(),warehouse.getId(),null,null,null,"Automatic date","DRAFT",List.of(new PurchaseOrderRequest.Line(product.getId(),n("2"),n("4"))));
   var po=orders.save(null,request);assertNotNull(po.createdAt());assertEquals(LocalDate.now(),po.orderDate());assertEquals(po.createdAt().toLocalDate(),po.orderDate());
@@ -930,7 +937,7 @@ class RegressionIntegrationTest {
  }
 
  @Test void customerDraftPersistsWithoutAccountingAndSubmitsOnceWithTheSameReturnNumber() {
-  var invoice=invoices.createInvoice(sale(false));
+  var invoice=deliveredSale(false);
   var before=stock.getAvailableStock(warehouse.getId(),product.getId());
   var invoiceBalance=invoiceRepository.findById(invoice.getId()).orElseThrow().getBalanceAmount();
   var lineId=invoice.getItems().getFirst().getId();
@@ -979,7 +986,7 @@ class RegressionIntegrationTest {
  }
 
  @Test void createdReturnCanBeEditedWhileCreditIsUnused(){
-  var invoice=invoices.createInvoice(sale(false));
+  var invoice=deliveredSale(false);
   var line=invoice.getItems().getFirst().getId();
   var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("1"),"RESTOCKABLE","Wrong item")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(line,n("1"))));
   var created=returns.createCustomerReturn(request).getFirst();assertTrue(returns.getReturnDocument(created.getId()).getEditable());
@@ -987,7 +994,7 @@ class RegressionIntegrationTest {
   assertEquals("DAMAGED",result.getCondition());assertTrue(result.getEditable());assertEquals(0,n("10").compareTo(result.getAvailableCredit()));
  }
  @Test void lockedBatchPartCannotBeRemovedThroughEditingAnotherPart(){
-  var older=invoices.createInvoice(sale(false));var newer=invoices.createInvoice(sale(false));
+  var older=deliveredSale(false);var newer=deliveredSale(false);
   var request=new com.nbh.erp.salesreturn.dto.CustomerReturnRequest(customer.getId(),LocalDate.now(),"Wrong item",List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ProductReturn(product.getId(),n("3"),"RESTOCKABLE","Wrong item")),List.of(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(newer.getItems().getFirst().getId(),n("2")),new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(older.getItems().getFirst().getId(),n("1"))));
   var parts=returns.createCustomerReturn(request);var first=parts.getFirst();
   var target=invoices.createInvoice(sale(false));returnCreditService.apply(first.getCreditNoteId(),target.getId(),n("1"));
@@ -1006,7 +1013,7 @@ class RegressionIntegrationTest {
    stock.increaseStock(warehouse.getId(),p.getId(),n("100"),n("4"),"GRN","SR-OPEN","Test stock");all.add(p);
   }
   var sale=sale(false);sale.setItems(all.subList(0,3).stream().map(p->CreateInvoiceRequest.CreateInvoiceItemRequest.builder().productId(p.getId()).quantity(n("2")).unitPrice(n("10")).build()).toList());
-  var older=invoices.createInvoice(sale);var newer=invoices.createInvoice(sale(false));
+  var older=markDelivered(invoices.createInvoice(sale));var newer=deliveredSale(false);
   var allocations=new ArrayList<com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation>();
   allocations.add(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(newer.getItems().getFirst().getId(),n("2")));
   for(var line:older.getItems())allocations.add(new com.nbh.erp.salesreturn.dto.CustomerReturnRequest.ExpectedAllocation(line.getId(),n("1")));

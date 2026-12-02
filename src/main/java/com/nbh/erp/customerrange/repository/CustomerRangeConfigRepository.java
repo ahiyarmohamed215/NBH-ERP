@@ -16,9 +16,17 @@ public interface CustomerRangeConfigRepository extends JpaRepository<CustomerRan
 
     List<CustomerRangeConfig> findByIsActiveTrueOrderByMinSpendAsc();
 
+    List<CustomerRangeConfig> findByRangeSetIdAndDeletedAtIsNullOrderByDisplayOrderAscMinSpendAsc(Long rangeSetId);
+
+    List<CustomerRangeConfig> findByRangeSetIdOrderByDisplayOrderAscMinSpendAsc(Long rangeSetId);
+
+    Optional<CustomerRangeConfig> findFirstByRangeCodeAndRangeSetIsNullOrderByIdAsc(String rangeCode);
+
     Optional<CustomerRangeConfig> findByRangeCode(String rangeCode);
 
     boolean existsByRangeCode(String rangeCode);
+
+    boolean existsByRangeCodeAndIdNot(String rangeCode, Long id);
 
     boolean existsByMinSpend(BigDecimal minSpend);
 

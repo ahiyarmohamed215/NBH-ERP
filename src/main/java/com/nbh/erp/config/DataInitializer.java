@@ -125,7 +125,6 @@ public class DataInitializer implements ApplicationRunner {
                 new PermItem("QUOTATION", "QUOTATION_MANAGE", "Create, edit, delete, and convert quotations to invoices"),
                 new PermItem("PAYMENT", "PAYMENT_CREATE", "Record customer invoice payments"),
                 new PermItem("PAYMENT", "PAYMENT_VIEW", "View payment receipts and transaction records"),
-                new PermItem("REPORT", "REPORT_VIEW", "Access business analytics, sales, and inventory reports"),
                 new PermItem("AUDIT", "AUDIT_VIEW", "View system security and data change audit logs"),
                 new PermItem("DELIVERY", "DELIVERY_VIEW", "View delivery trips, dispatches, and routes"),
                 new PermItem("DELIVERY", "DELIVERY_MANAGE", "Create, dispatch, deliver, and cancel delivery trips and routes"),

@@ -8,19 +8,22 @@ import com.nbh.erp.customerrange.dto.*;
 import com.nbh.erp.customerrange.entity.CustomerMonthlySummary;
 import com.nbh.erp.customerrange.entity.CustomerRangeAuditLog;
 import com.nbh.erp.customerrange.entity.CustomerRangeConfig;
+import com.nbh.erp.customerrange.entity.CustomerRangeSet;
 import com.nbh.erp.customerrange.repository.CustomerMonthlySummaryRepository;
 import com.nbh.erp.customerrange.repository.CustomerRangeAuditLogRepository;
 import com.nbh.erp.customerrange.repository.CustomerRangeConfigRepository;
+import com.nbh.erp.customerrange.repository.CustomerRangeSetRepository;
 import com.nbh.erp.sales.entity.Invoice;
 import com.nbh.erp.sales.repository.InvoiceRepository;
 import com.nbh.erp.salesreturn.entity.SalesReturn;
 import com.nbh.erp.salesreturn.repository.SalesReturnRepository;
 import com.nbh.erp.salesreturn.repository.CreditNoteRepository;
 import com.nbh.erp.security.SecurityUtils;
+import com.nbh.erp.sequence.service.DocumentSequenceService;
 import com.nbh.erp.user.entity.User;
 import com.nbh.erp.user.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -38,13 +41,13 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class CustomerRangeService {
 
     public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Colombo");
 
     private final CustomerRangeConfigRepository rangeConfigRepository;
+    private final CustomerRangeSetRepository rangeSetRepository;
     private final CustomerMonthlySummaryRepository summaryRepository;
     private final CustomerRangeAuditLogRepository auditLogRepository;
     private final CustomerRepository customerRepository;
@@ -52,6 +55,44 @@ public class CustomerRangeService {
     private final SalesReturnRepository salesReturnRepository;
     private final CreditNoteRepository creditNoteRepository;
     private final UserRepository userRepository;
+    private final DocumentSequenceService documentSequenceService;
+
+    @Autowired
+    public CustomerRangeService(
+            CustomerRangeConfigRepository rangeConfigRepository,
+            CustomerRangeSetRepository rangeSetRepository,
+            CustomerMonthlySummaryRepository summaryRepository,
+            CustomerRangeAuditLogRepository auditLogRepository,
+            CustomerRepository customerRepository,
+            InvoiceRepository invoiceRepository,
+            SalesReturnRepository salesReturnRepository,
+            CreditNoteRepository creditNoteRepository,
+            UserRepository userRepository,
+            DocumentSequenceService documentSequenceService) {
+        this.rangeConfigRepository = rangeConfigRepository;
+        this.rangeSetRepository = rangeSetRepository;
+        this.summaryRepository = summaryRepository;
+        this.auditLogRepository = auditLogRepository;
+        this.customerRepository = customerRepository;
+        this.invoiceRepository = invoiceRepository;
+        this.salesReturnRepository = salesReturnRepository;
+        this.creditNoteRepository = creditNoteRepository;
+        this.userRepository = userRepository;
+        this.documentSequenceService = documentSequenceService;
+    }
+
+    public CustomerRangeService(
+            CustomerRangeConfigRepository rangeConfigRepository,
+            CustomerMonthlySummaryRepository summaryRepository,
+            CustomerRangeAuditLogRepository auditLogRepository,
+            CustomerRepository customerRepository,
+            InvoiceRepository invoiceRepository,
+            SalesReturnRepository salesReturnRepository,
+            CreditNoteRepository creditNoteRepository,
+            UserRepository userRepository) {
+        this(rangeConfigRepository, null, summaryRepository, auditLogRepository, customerRepository,
+                invoiceRepository, salesReturnRepository, creditNoteRepository, userRepository, null);
+    }
 
     // =========================================================================
     // 1. Range Configuration CRUD & Audit Log
@@ -60,7 +101,10 @@ public class CustomerRangeService {
     @Transactional(readOnly = true)
     public List<CustomerRangeConfigDto> getAllRanges() {
         String currentMonth = getCurrentYearMonth();
-        List<CustomerRangeConfig> configs = rangeConfigRepository.findAllByOrderByDisplayOrderAscMinSpendAsc();
+        List<CustomerRangeConfig> configs = rangeConfigRepository.findAllByOrderByDisplayOrderAscMinSpendAsc()
+                .stream()
+                .filter(c -> !c.isDeleted() && !Boolean.TRUE.equals(c.getDraft()) && Boolean.TRUE.equals(c.getIsActive()))
+                .toList();
 
         return configs.stream().map(c -> {
             long count = summaryRepository.countByYearMonthAndCurrentRangeId(currentMonth, c.getId());
@@ -69,54 +113,448 @@ public class CustomerRangeService {
     }
 
     @Transactional(readOnly = true)
+    public List<CustomerRangeSetDto> getAllRangeSets() {
+        if (rangeSetRepository == null) return List.of();
+        String currentMonth = getCurrentYearMonth();
+        return rangeSetRepository.findAllByDeletedAtIsNullOrderByIsActiveDescCreatedAtDesc()
+                .stream()
+                .map(set -> mapRangeSetDto(set, currentMonth))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public CustomerRangeSetDto getRangeSet(Long id) {
+        CustomerRangeSet set = findRangeSetOrThrow(id);
+        set.requireNotDeleted();
+        return mapRangeSetDto(set, getCurrentYearMonth());
+    }
+
+    @Transactional
+    public CustomerRangeSetDto createRangeSet(SaveCustomerRangeSetRequest request) {
+        boolean draft = request != null && request.isDraftRequested();
+        String setName = validateRangeSetName(request, draft);
+        List<ValidatedTierInput> tiers = validateRangeSetTiers(request, draft);
+        ensureBaselineRange0();
+
+        String setCode = generateSetCode();
+        CustomerRangeSet set = rangeSetRepository.save(CustomerRangeSet.builder()
+                .setCode(setCode)
+                .name(setName)
+                .isActive(false)
+                .draft(draft)
+                .build());
+
+        List<CustomerRangeConfig> savedTiers = new ArrayList<>();
+        for (int i = 0; i < tiers.size(); i++) {
+            int tierNumber = i + 1;
+            ValidatedTierInput tier = tiers.get(i);
+            savedTiers.add(rangeConfigRepository.save(CustomerRangeConfig.builder()
+                    .rangeSet(set)
+                    .rangeCode("RANGE_" + tierNumber)
+                    .name("Range " + tierNumber)
+                    .minSpend(tier.minSpend())
+                    .displayOrder(tierNumber)
+                    .isActive(false)
+                    .draft(draft)
+                    .description(tier.description())
+                    .build()));
+        }
+
+        recordAuditLog(draft ? "CREATE_RANGE_SET_DRAFT" : "CREATE_RANGE_SET", set.getId(),
+                String.format("%s range set '%s' with %d tiers (%s)",
+                        draft ? "Saved draft" : "Created",
+                        setCode,
+                        savedTiers.size(),
+                        draft ? "Draft" : "Inactive"));
+        log.info("{} customer range set {} with {} tiers (draft={})",
+                draft ? "Saved draft" : "Created", setCode, savedTiers.size(), draft);
+        return mapRangeSetDto(set, savedTiers, getCurrentYearMonth());
+    }
+
+    @Transactional
+    public CustomerRangeSetDto updateRangeSet(Long id, SaveCustomerRangeSetRequest request) {
+        CustomerRangeSet set = findRangeSetOrThrow(id);
+        set.requireNotDeleted();
+        boolean currentlyDraft = Boolean.TRUE.equals(set.getDraft());
+        boolean draftRequested = request != null && request.isDraftRequested();
+        if (!currentlyDraft && draftRequested) {
+            throw new BusinessException("An existing range cannot be changed to a draft");
+        }
+        boolean nextDraft = currentlyDraft && draftRequested;
+        String nextName = validateRangeSetName(request, nextDraft);
+        List<ValidatedTierInput> nextTiers = validateRangeSetTiers(request, nextDraft);
+        ensureBaselineRange0();
+
+        List<CustomerRangeConfig> existingTiers = rangeConfigRepository
+                .findByRangeSetIdAndDeletedAtIsNullOrderByDisplayOrderAscMinSpendAsc(id);
+
+        if (nextTiers.size() < existingTiers.size()) {
+            for (int i = nextTiers.size(); i < existingTiers.size(); i++) {
+                CustomerRangeConfig removed = existingTiers.get(i);
+                if (summaryRepository.countSummaryReferencesForRange(removed.getId()) > 0) {
+                    throw new BusinessException(String.format(
+                            "Cannot remove %s (%s) because customer monthly history references it. Create a new Range instead.",
+                            removed.getName() != null ? removed.getName() : removed.getRangeCode(),
+                            removed.getRangeCode()));
+                }
+            }
+        }
+
+        // Clear unique composite keys temporarily before rewriting thresholds and auto-codes in order
+        for (CustomerRangeConfig existing : existingTiers) {
+            existing.setRangeCode("TMP_" + existing.getId());
+            existing.setMinSpend(null);
+            rangeConfigRepository.save(existing);
+        }
+        rangeConfigRepository.flush();
+
+        boolean activeFlag = !nextDraft && Boolean.TRUE.equals(set.getIsActive());
+        set.setName(nextName);
+        set.setDraft(nextDraft);
+        set.setIsActive(activeFlag);
+        rangeSetRepository.save(set);
+
+        List<CustomerRangeConfig> updatedTiers = new ArrayList<>();
+        for (int i = 0; i < nextTiers.size(); i++) {
+            int tierNumber = i + 1;
+            ValidatedTierInput input = nextTiers.get(i);
+            CustomerRangeConfig entity = i < existingTiers.size()
+                    ? existingTiers.get(i)
+                    : CustomerRangeConfig.builder().rangeSet(set).build();
+            entity.setRangeSet(set);
+            entity.setRangeCode("RANGE_" + tierNumber);
+            entity.setName("Range " + tierNumber);
+            entity.setMinSpend(input.minSpend());
+            entity.setDisplayOrder(tierNumber);
+            entity.setIsActive(activeFlag);
+            entity.setDraft(nextDraft);
+            entity.setDescription(input.description());
+            updatedTiers.add(rangeConfigRepository.save(entity));
+        }
+
+        if (nextTiers.size() < existingTiers.size()) {
+            List<CustomerRangeConfig> toDelete = existingTiers.subList(nextTiers.size(), existingTiers.size());
+            rangeConfigRepository.deleteAll(toDelete);
+        }
+        rangeConfigRepository.flush();
+        rangeSetRepository.flush();
+
+        if (activeFlag) {
+            synchronizeMonth(getCurrentYearMonth());
+        }
+
+        recordAuditLog(nextDraft ? "UPDATE_RANGE_SET_DRAFT" : "UPDATE_RANGE_SET", set.getId(),
+                String.format("Updated %s range set '%s' (%d tiers)",
+                        nextDraft ? "draft" : (currentlyDraft ? "finalized" : "existing"),
+                        set.getSetCode(),
+                        updatedTiers.size()));
+        return mapRangeSetDto(set, updatedTiers, getCurrentYearMonth());
+    }
+
+    @Transactional
+    public CustomerRangeSetDto activateRangeSet(Long id, String reason) {
+        String requiredReason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
+        CustomerRangeSet target = findRangeSetOrThrow(id);
+        target.requireNotDeleted();
+        if (Boolean.TRUE.equals(target.getDraft())) {
+            throw new BusinessException("Continue and save the draft range in Edit before activating");
+        }
+
+        List<CustomerRangeConfig> targetTiers = rangeConfigRepository
+                .findByRangeSetIdAndDeletedAtIsNullOrderByDisplayOrderAscMinSpendAsc(id);
+        if (targetTiers.isEmpty()) {
+            throw new BusinessException("Add at least one range tier before activating");
+        }
+
+        ensureBaselineRange0();
+
+        List<CustomerRangeSet> allSets = rangeSetRepository.findAllActiveOrInactiveForUpdate();
+        for (CustomerRangeSet s : allSets) {
+            boolean willBeActive = Objects.equals(s.getId(), id);
+            if (!willBeActive && Boolean.TRUE.equals(s.getIsActive())) {
+                s.setStatusReason("Replaced when " + target.getSetCode() + " was activated");
+            }
+            s.setIsActive(willBeActive);
+            rangeSetRepository.save(s);
+        }
+
+        List<CustomerRangeConfig> allConfigs = rangeConfigRepository.findAllByOrderByDisplayOrderAscMinSpendAsc();
+        for (CustomerRangeConfig config : allConfigs) {
+            if (config.isDeleted()) continue;
+            if ("RANGE_0".equalsIgnoreCase(config.getRangeCode())) {
+                config.setIsActive(true);
+                config.setDraft(false);
+            } else if (config.getRangeSet() != null && Objects.equals(config.getRangeSet().getId(), id)) {
+                config.setIsActive(true);
+                config.setDraft(false);
+            } else {
+                config.setIsActive(false);
+            }
+            rangeConfigRepository.save(config);
+        }
+
+        target.setDraft(false);
+        target.setStatusReason(requiredReason);
+        rangeSetRepository.save(target);
+        rangeConfigRepository.flush();
+        rangeSetRepository.flush();
+
+        String currentMonth = getCurrentYearMonth();
+        synchronizeMonth(currentMonth);
+
+        recordAuditLog("ACTIVATE_RANGE_SET", target.getId(),
+                String.format("Activated range set '%s'; all other range sets marked inactive. Reason: %s", target.getSetCode(), requiredReason));
+        return mapRangeSetDto(target, targetTiers, currentMonth);
+    }
+
+    @Transactional
+    public CustomerRangeSetDto deactivateRangeSet(Long id, String reason) {
+        String requiredReason = com.nbh.erp.common.dto.StatusChangeRequest.requireReason(reason);
+        CustomerRangeSet target = findRangeSetOrThrow(id);
+        target.requireNotDeleted();
+        if (Boolean.TRUE.equals(target.getDraft())) {
+            throw new BusinessException("Continue and save the draft range in Edit before changing status");
+        }
+        ensureBaselineRange0();
+
+        target.setIsActive(false);
+        target.setStatusReason(requiredReason);
+        rangeSetRepository.save(target);
+
+        List<CustomerRangeConfig> targetTiers = rangeConfigRepository
+                .findByRangeSetIdAndDeletedAtIsNullOrderByDisplayOrderAscMinSpendAsc(id);
+        for (CustomerRangeConfig tier : targetTiers) {
+            tier.setIsActive(false);
+            rangeConfigRepository.save(tier);
+        }
+        rangeConfigRepository.flush();
+        rangeSetRepository.flush();
+
+        String currentMonth = getCurrentYearMonth();
+        synchronizeMonth(currentMonth);
+
+        recordAuditLog("DEACTIVATE_RANGE_SET", target.getId(),
+                String.format("Deactivated range set '%s'. Reason: %s", target.getSetCode(), requiredReason));
+        return mapRangeSetDto(target, targetTiers, currentMonth);
+    }
+
+    private CustomerRangeSet findRangeSetOrThrow(Long id) {
+        if (rangeSetRepository == null) {
+            throw new ResourceNotFoundException("CustomerRangeSet", "id", id);
+        }
+        return rangeSetRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("CustomerRangeSet", "id", id));
+    }
+
+    private CustomerRangeSetDto mapRangeSetDto(CustomerRangeSet set, String yearMonth) {
+        List<CustomerRangeConfig> tiers = rangeConfigRepository
+                .findByRangeSetIdAndDeletedAtIsNullOrderByDisplayOrderAscMinSpendAsc(set.getId());
+        return mapRangeSetDto(set, tiers, yearMonth);
+    }
+
+    private CustomerRangeSetDto mapRangeSetDto(CustomerRangeSet set, List<CustomerRangeConfig> tiers, String yearMonth) {
+        boolean isActive = !Boolean.TRUE.equals(set.getDraft()) && Boolean.TRUE.equals(set.getIsActive());
+        long totalCustomers = 0L;
+        List<CustomerRangeConfigDto> tierDtos = new ArrayList<>();
+        for (CustomerRangeConfig tier : tiers) {
+            long count = isActive
+                    ? summaryRepository.countByYearMonthAndCurrentRangeId(yearMonth, tier.getId())
+                    : 0L;
+            totalCustomers += count;
+            tierDtos.add(CustomerRangeConfigDto.from(tier, count));
+        }
+        return CustomerRangeSetDto.from(set, tierDtos, totalCustomers);
+    }
+
+    private record ValidatedTierInput(BigDecimal minSpend, String description) {}
+
+    private String validateRangeSetName(SaveCustomerRangeSetRequest request, boolean draft) {
+        String trimmedName = request != null && request.getName() != null ? request.getName().trim() : "";
+        if (trimmedName.length() > 120) {
+            throw new BusinessException("Range name must be 120 characters or fewer");
+        }
+        boolean hasTiers = request != null && request.getTiers() != null && !request.getTiers().isEmpty();
+        if (draft) {
+            if (trimmedName.isEmpty() && !hasTiers) {
+                throw new BusinessException("Enter a range name or add at least one range level before saving a draft");
+            }
+            return trimmedName.isEmpty() ? null : trimmedName;
+        }
+        if (trimmedName.length() < 2) {
+            throw new BusinessException("Range name must be at least 2 characters");
+        }
+        return trimmedName;
+    }
+
+    private List<ValidatedTierInput> validateRangeSetTiers(SaveCustomerRangeSetRequest request, boolean draft) {
+        if (request == null || request.getTiers() == null || request.getTiers().isEmpty()) {
+            if (draft) {
+                return List.of();
+            }
+            throw new BusinessException("Add at least one range tier before saving");
+        }
+        List<ValidatedTierInput> result = new ArrayList<>();
+        BigDecimal previousThreshold = BigDecimal.ZERO;
+        int previousThresholdTierNumber = 0;
+        for (int i = 0; i < request.getTiers().size(); i++) {
+            int tierNumber = i + 1;
+            SaveCustomerRangeSetRequest.RangeTierInput row = request.getTiers().get(i);
+            BigDecimal rawSpend = row != null ? row.getMinSpend() : null;
+            BigDecimal scaled = null;
+            if (rawSpend == null) {
+                if (!draft) {
+                    throw new BusinessException("Range " + tierNumber + " threshold must be greater than LKR 0.00");
+                }
+            } else {
+                if (rawSpend.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new BusinessException("Range " + tierNumber + " threshold must be greater than LKR 0.00");
+                }
+                scaled = rawSpend.setScale(2, RoundingMode.HALF_UP);
+                if (previousThresholdTierNumber > 0 && scaled.compareTo(previousThreshold) <= 0) {
+                    throw new BusinessException(String.format(
+                            "Range %d threshold must be higher than Range %d (Rs. %s)",
+                            tierNumber,
+                            previousThresholdTierNumber,
+                            previousThreshold.setScale(2, RoundingMode.HALF_UP)));
+                }
+                previousThreshold = scaled;
+                previousThresholdTierNumber = tierNumber;
+            }
+            String desc = row != null && row.getDescription() != null && !row.getDescription().isBlank()
+                    ? row.getDescription().trim()
+                    : null;
+            if (desc != null && desc.length() > 255) {
+                throw new BusinessException("Range " + tierNumber + " description must be 255 characters or fewer");
+            }
+            result.add(new ValidatedTierInput(scaled, desc));
+        }
+        return result;
+    }
+
+    private String generateSetCode() {
+        if (documentSequenceService != null) {
+            String candidate = documentSequenceService.generateRangeSetNumber();
+            while (rangeSetRepository.existsBySetCode(candidate)) {
+                candidate = documentSequenceService.generateRangeSetNumber();
+            }
+            return candidate;
+        }
+        int seq = 1;
+        String candidate;
+        do {
+            candidate = String.format("RNG-%d-%06d", LocalDate.now(BUSINESS_ZONE).getYear(), seq++);
+        } while (rangeSetRepository.existsBySetCode(candidate));
+        return candidate;
+    }
+
+    private CustomerRangeConfig ensureBaselineRange0() {
+        Optional<CustomerRangeConfig> existing = rangeConfigRepository.findFirstByRangeCodeAndRangeSetIsNullOrderByIdAsc("RANGE_0");
+        if (existing.isEmpty()) {
+            existing = rangeConfigRepository.findByRangeCode("RANGE_0");
+        }
+        if (existing.isPresent()) {
+            CustomerRangeConfig base = existing.get();
+            boolean changed = false;
+            if (base.isDeleted()) {
+                base.setDeletedAt(null);
+                changed = true;
+            }
+            if (!Boolean.TRUE.equals(base.getIsActive())) {
+                base.setIsActive(true);
+                changed = true;
+            }
+            if (Boolean.TRUE.equals(base.getDraft())) {
+                base.setDraft(false);
+                changed = true;
+            }
+            return changed ? rangeConfigRepository.save(base) : base;
+        }
+        return rangeConfigRepository.save(CustomerRangeConfig.builder()
+                .rangeCode("RANGE_0")
+                .name("Range 0")
+                .minSpend(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
+                .displayOrder(0)
+                .isActive(true)
+                .draft(false)
+                .description("Default starting tier")
+                .build());
+    }
+
+    @Transactional(readOnly = true)
     public List<CustomerRangeConfig> getActiveRanges() {
-        List<CustomerRangeConfig> list = rangeConfigRepository.findByIsActiveTrueOrderByMinSpendAsc();
+        List<CustomerRangeConfig> list = rangeConfigRepository.findByIsActiveTrueOrderByMinSpendAsc()
+                .stream().filter(c -> !c.isDeleted() && !Boolean.TRUE.equals(c.getDraft())).toList();
         if (list.isEmpty()) {
             ensureDefaultRanges();
-            return rangeConfigRepository.findByIsActiveTrueOrderByMinSpendAsc();
+            return rangeConfigRepository.findByIsActiveTrueOrderByMinSpendAsc()
+                    .stream().filter(c -> !c.isDeleted() && !Boolean.TRUE.equals(c.getDraft())).toList();
         }
         return list;
     }
 
     @Transactional
     public CustomerRangeConfigDto createRange(CreateCustomerRangeConfigRequest request) {
-        if (request.getMinSpend() == null || request.getMinSpend().compareTo(BigDecimal.ZERO) < 0) {
-            throw new BusinessException("Monthly purchase threshold must be non-negative");
-        }
+        boolean draft = request.isDraftRequested();
+        String trimmedName = request.getName() != null ? request.getName().trim() : "";
+        String trimmedCode = request.getRangeCode() != null ? request.getRangeCode().trim().toUpperCase() : "";
+        String trimmedDescription = request.getDescription() != null ? request.getDescription().trim() : "";
 
-        if (rangeConfigRepository.existsByMinSpend(request.getMinSpend())) {
-            throw new BusinessException("A range with monthly threshold Rs. " + request.getMinSpend() + " already exists");
+        if (draft && trimmedName.isEmpty() && trimmedCode.isEmpty() && request.getMinSpend() == null && trimmedDescription.isEmpty()) {
+            throw new BusinessException("Enter at least one range tier detail to save a draft");
         }
-
-        String rangeCode = request.getRangeCode();
-        if (rangeCode == null || rangeCode.trim().isEmpty()) {
-            long count = rangeConfigRepository.count();
-            rangeCode = "RANGE_" + (count);
-        } else {
-            rangeCode = rangeCode.trim().toUpperCase();
-            if (rangeConfigRepository.existsByRangeCode(rangeCode)) {
-                throw new BusinessException("Range code '" + rangeCode + "' already exists");
+        if (!draft && trimmedName.isEmpty()) {
+            throw new BusinessException("Range name is required");
+        }
+        if (request.getMinSpend() == null) {
+            if (!draft) {
+                throw new BusinessException("Monthly purchase threshold is required");
             }
+        } else {
+            if (request.getMinSpend().compareTo(BigDecimal.ZERO) < 0) {
+                throw new BusinessException("Monthly purchase threshold must be non-negative");
+            }
+            if (rangeConfigRepository.existsByMinSpend(request.getMinSpend())) {
+                throw new BusinessException("A range with monthly threshold Rs. " + request.getMinSpend() + " already exists");
+            }
+            if (!draft) {
+                validateThresholdOrder(null, request.getDisplayOrder(), request.getMinSpend());
+            }
+        }
+
+        String rangeCode = trimmedCode;
+        if (rangeCode.isEmpty()) {
+            long seq = rangeConfigRepository.count();
+            String prefix = draft ? "RANGE_DRAFT_" : "RANGE_";
+            do {
+                rangeCode = prefix + seq;
+                seq++;
+            } while (rangeConfigRepository.existsByRangeCode(rangeCode));
+        } else if (rangeConfigRepository.existsByRangeCode(rangeCode)) {
+            throw new BusinessException("Range code '" + rangeCode + "' already exists");
         }
 
         int displayOrder = request.getDisplayOrder() != null ? request.getDisplayOrder() : (int) rangeConfigRepository.count();
 
         CustomerRangeConfig entity = CustomerRangeConfig.builder()
                 .rangeCode(rangeCode)
-                .name(request.getName().trim())
-                .minSpend(request.getMinSpend().setScale(2, RoundingMode.HALF_UP))
+                .name(trimmedName.isEmpty() ? null : trimmedName)
+                .minSpend(request.getMinSpend() != null ? request.getMinSpend().setScale(2, RoundingMode.HALF_UP) : null)
                 .displayOrder(displayOrder)
-                .isActive(request.getIsActive() == null || request.getIsActive())
+                .isActive(!draft)
+                .draft(draft)
                 .description(request.getDescription())
                 .build();
 
         CustomerRangeConfig saved = rangeConfigRepository.save(entity);
 
-        recordAuditLog("CREATE_RANGE", saved.getId(),
-                String.format("Created range '%s' (%s) with monthly threshold Rs. %s",
-                        saved.getName(), saved.getRangeCode(), saved.getMinSpend()));
+        recordAuditLog(draft ? "CREATE_RANGE_DRAFT" : "CREATE_RANGE", saved.getId(),
+                String.format("%s range '%s' (%s) with monthly threshold %s",
+                        draft ? "Saved draft" : "Created",
+                        saved.getName() != null ? saved.getName() : "—",
+                        saved.getRangeCode(),
+                        saved.getMinSpend() != null ? "Rs. " + saved.getMinSpend() : "—"));
 
-        log.info("Customer range created: {} ({}) threshold {}", saved.getName(), saved.getRangeCode(), saved.getMinSpend());
+        log.info("Customer range created: {} ({}) threshold {} draft={}", saved.getName(), saved.getRangeCode(), saved.getMinSpend(), draft);
         return CustomerRangeConfigDto.from(saved, 0);
     }
 
@@ -124,57 +562,147 @@ public class CustomerRangeService {
     public CustomerRangeConfigDto updateRange(Long id, UpdateCustomerRangeConfigRequest request) {
         CustomerRangeConfig config = rangeConfigRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("CustomerRangeConfig", "id", id));
+        config.requireNotDeleted();
 
-        if ("RANGE_0".equalsIgnoreCase(config.getRangeCode()) || config.getDisplayOrder() == 0) {
-            if (request.getMinSpend().compareTo(BigDecimal.ZERO) != 0) {
+        boolean currentlyDraft = Boolean.TRUE.equals(config.getDraft());
+        boolean draftRequested = request.isDraftRequested();
+        if (!currentlyDraft && draftRequested) {
+            throw new BusinessException("An existing range tier cannot be changed to a draft");
+        }
+        boolean keepDraft = currentlyDraft && draftRequested;
+
+        String trimmedName = request.getName() != null ? request.getName().trim() : "";
+        String trimmedCode = request.getRangeCode() != null ? request.getRangeCode().trim().toUpperCase() : "";
+        String trimmedDescription = request.getDescription() != null ? request.getDescription().trim() : "";
+
+        if (keepDraft && trimmedName.isEmpty() && trimmedCode.isEmpty() && request.getMinSpend() == null && trimmedDescription.isEmpty()) {
+            throw new BusinessException("Enter at least one range tier detail to save a draft");
+        }
+        if (!keepDraft && trimmedName.isEmpty()) {
+            throw new BusinessException("Range name is required");
+        }
+
+        if ("RANGE_0".equalsIgnoreCase(config.getRangeCode()) || Integer.valueOf(0).equals(config.getDisplayOrder())) {
+            if (request.getMinSpend() == null || request.getMinSpend().compareTo(BigDecimal.ZERO) != 0) {
                 throw new BusinessException("Baseline Range 0 must always start at Rs. 0.00");
             }
         }
 
-        if (request.getMinSpend().compareTo(BigDecimal.ZERO) < 0) {
-            throw new BusinessException("Monthly purchase threshold must be non-negative");
+        if (request.getMinSpend() == null) {
+            if (!keepDraft) {
+                throw new BusinessException("Monthly purchase threshold is required");
+            }
+        } else {
+            if (request.getMinSpend().compareTo(BigDecimal.ZERO) < 0) {
+                throw new BusinessException("Monthly purchase threshold must be non-negative");
+            }
+            if (rangeConfigRepository.existsByMinSpendAndIdNot(request.getMinSpend(), id)) {
+                throw new BusinessException("Another range with monthly threshold Rs. " + request.getMinSpend() + " already exists");
+            }
+            if (!keepDraft) {
+                validateThresholdOrder(
+                        id,
+                        request.getDisplayOrder() != null ? request.getDisplayOrder() : config.getDisplayOrder(),
+                        request.getMinSpend()
+                );
+            }
         }
 
-        if (rangeConfigRepository.existsByMinSpendAndIdNot(request.getMinSpend(), id)) {
-            throw new BusinessException("Another range with monthly threshold Rs. " + request.getMinSpend() + " already exists");
+        if (currentlyDraft && !trimmedCode.isEmpty() && !trimmedCode.equals(config.getRangeCode())) {
+            if (rangeConfigRepository.existsByRangeCodeAndIdNot(trimmedCode, id)) {
+                throw new BusinessException("Range code '" + trimmedCode + "' already exists");
+            }
+            config.setRangeCode(trimmedCode);
         }
 
-        String oldDetails = String.format("Name: %s, Threshold: %s, Active: %s",
-                config.getName(), config.getMinSpend(), config.getIsActive());
+        String oldDetails = String.format("Name: %s, Threshold: %s, Draft: %s",
+                config.getName(), config.getMinSpend(), config.getDraft());
 
-        config.setName(request.getName().trim());
-        config.setMinSpend(request.getMinSpend().setScale(2, RoundingMode.HALF_UP));
+        config.setName(trimmedName.isEmpty() ? null : trimmedName);
+        config.setMinSpend(request.getMinSpend() != null ? request.getMinSpend().setScale(2, RoundingMode.HALF_UP) : null);
         if (request.getDisplayOrder() != null) config.setDisplayOrder(request.getDisplayOrder());
-        if (request.getIsActive() != null) config.setIsActive(request.getIsActive());
+        if (keepDraft) {
+            config.setDraft(true);
+            config.setIsActive(false);
+        } else {
+            config.setDraft(false);
+            config.setIsActive(true);
+        }
         if (request.getDescription() != null) config.setDescription(request.getDescription());
 
         CustomerRangeConfig saved = rangeConfigRepository.save(config);
 
         recordAuditLog("UPDATE_RANGE", saved.getId(),
-                String.format("Updated range '%s'. Was [%s], now [Name: %s, Threshold: %s, Active: %s]",
-                        saved.getName(), oldDetails, saved.getName(), saved.getMinSpend(), saved.getIsActive()));
+                String.format("Updated range '%s'. Was [%s], now [Name: %s, Threshold: %s, Draft: %s]",
+                        saved.getName(), oldDetails, saved.getName(), saved.getMinSpend(), saved.getDraft()));
 
         long customerCount = summaryRepository.countByYearMonthAndCurrentRangeId(getCurrentYearMonth(), saved.getId());
         return CustomerRangeConfigDto.from(saved, customerCount);
     }
 
-    @Transactional
-    public CustomerRangeConfigDto toggleRangeStatus(Long id, boolean active) {
-        CustomerRangeConfig config = rangeConfigRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("CustomerRangeConfig", "id", id));
+    private void validateThresholdOrder(Long editingId, Integer displayOrder, BigDecimal minSpend) {
+        List<CustomerRangeConfig> existing = rangeConfigRepository.findAllByOrderByDisplayOrderAscMinSpendAsc()
+                .stream()
+                .filter(r -> !r.isDeleted() && !Boolean.TRUE.equals(r.getDraft()) && r.getMinSpend() != null)
+                .toList();
 
-        if ("RANGE_0".equalsIgnoreCase(config.getRangeCode()) && !active) {
-            throw new BusinessException("Baseline Range 0 cannot be deactivated");
+        if (editingId == null) {
+            existing.stream()
+                    .max(Comparator.comparing(CustomerRangeConfig::getMinSpend))
+                    .ifPresent(prev -> {
+                        if (minSpend.compareTo(prev.getMinSpend()) <= 0) {
+                            String prevName = prev.getName() != null && !prev.getName().isBlank() ? prev.getName() : prev.getRangeCode();
+                            throw new BusinessException(String.format(
+                                    "Monthly threshold must be higher than %s (Rs. %s)",
+                                    prevName,
+                                    prev.getMinSpend().setScale(2, RoundingMode.HALF_UP)
+                            ));
+                        }
+                    });
+            return;
         }
 
-        config.setIsActive(active);
-        CustomerRangeConfig saved = rangeConfigRepository.save(config);
+        int currentIdx = -1;
+        for (int i = 0; i < existing.size(); i++) {
+            if (Objects.equals(existing.get(i).getId(), editingId)) {
+                currentIdx = i;
+                break;
+            }
+        }
 
-        recordAuditLog("STATUS_CHANGE", saved.getId(),
-                String.format("Range '%s' (%s) set to active=%s", saved.getName(), saved.getRangeCode(), active));
+        CustomerRangeConfig prev = null;
+        CustomerRangeConfig next = null;
+        if (currentIdx >= 0) {
+            if (currentIdx > 0) prev = existing.get(currentIdx - 1);
+            if (currentIdx < existing.size() - 1) next = existing.get(currentIdx + 1);
+        } else {
+            int order = displayOrder != null ? displayOrder : Integer.MAX_VALUE;
+            prev = existing.stream()
+                    .filter(r -> !Objects.equals(r.getId(), editingId) && (r.getDisplayOrder() != null ? r.getDisplayOrder() : 0) < order)
+                    .max(Comparator.comparing(CustomerRangeConfig::getMinSpend))
+                    .orElse(null);
+            next = existing.stream()
+                    .filter(r -> !Objects.equals(r.getId(), editingId) && (r.getDisplayOrder() != null ? r.getDisplayOrder() : 0) > order)
+                    .min(Comparator.comparing(CustomerRangeConfig::getMinSpend))
+                    .orElse(null);
+        }
 
-        long count = summaryRepository.countByYearMonthAndCurrentRangeId(getCurrentYearMonth(), saved.getId());
-        return CustomerRangeConfigDto.from(saved, count);
+        if (prev != null && minSpend.compareTo(prev.getMinSpend()) <= 0) {
+            String prevName = prev.getName() != null && !prev.getName().isBlank() ? prev.getName() : prev.getRangeCode();
+            throw new BusinessException(String.format(
+                    "Monthly threshold must be higher than %s (Rs. %s)",
+                    prevName,
+                    prev.getMinSpend().setScale(2, RoundingMode.HALF_UP)
+            ));
+        }
+        if (next != null && minSpend.compareTo(next.getMinSpend()) >= 0) {
+            String nextName = next.getName() != null && !next.getName().isBlank() ? next.getName() : next.getRangeCode();
+            throw new BusinessException(String.format(
+                    "Monthly threshold must be lower than %s (Rs. %s)",
+                    nextName,
+                    next.getMinSpend().setScale(2, RoundingMode.HALF_UP)
+            ));
+        }
     }
 
     @Transactional(readOnly = true)
@@ -254,6 +782,8 @@ public class CustomerRangeService {
                 .amountAfterReturns(calculation.qualifying()).cashDiscountRate(new BigDecimal("5.00"))
                 .cashDiscountAmount(calculation.cashDiscount()).provisionalCashDiscount(calculation.provisionalDiscount())
                 .invoiceOverallDiscount(calculation.overallDiscount()).invoiceCashDiscount(calculation.actualCashDiscount())
+                .invoiceBillTotal(calculation.invoiceBillTotal()).invoiceNetTotal(calculation.invoiceNetTotal())
+                .warehouseReviewBillTotal(calculation.reviewBillTotal()).warehouseReviewNetTotal(calculation.reviewNetTotal())
                 .taxAdjustment(calculation.taxAdjustment()).amountBeforeReturns(calculation.beforeReturns())
                 .reviewedBills(calculation.contributions().stream().map(c -> new CustomerMonthlyProgressDto.ReviewedBill(
                         c.bill().getId(), c.bill().getHeldNumber()!=null?c.bill().getHeldNumber():c.bill().getInvoiceNumber(),
@@ -438,9 +968,14 @@ public class CustomerRangeService {
         Page<CustomerMonthlySummary> summariesPage = summaryRepository.searchMonthlySummaries(
                 targetMonth, rangeId, staffId, search, pageable);
 
-        List<StaffCustomerTargetDto> customerDtos = summariesPage.getContent().stream()
-                .map(s -> mapToStaffCustomerTargetDto(s, activeRanges))
-                .toList();
+        Map<Long, StaffCustomerTargetDto> uniqueCustomers = new LinkedHashMap<>();
+        for (CustomerMonthlySummary summary : summariesPage.getContent()) {
+            StaffCustomerTargetDto dto = mapToStaffCustomerTargetDto(summary, activeRanges);
+            if (dto.getCustomerId() != null) {
+                uniqueCustomers.putIfAbsent(dto.getCustomerId(), dto);
+            }
+        }
+        List<StaffCustomerTargetDto> customerDtos = new ArrayList<>(uniqueCustomers.values());
 
         long nearTargetCount = customerDtos.stream()
                 .filter(c -> Boolean.TRUE.equals(c.getIsCloseToTarget()) && !Boolean.TRUE.equals(c.getIsHighestRange()))
@@ -581,7 +1116,9 @@ public class CustomerRangeService {
 
     private record MonthlyCalculation(List<Invoice> bills, List<RangeContributions.Contribution> contributions,
             BigDecimal reviewedTotal, BigDecimal returns, BigDecimal beforeReturns, BigDecimal provisionalDiscount,
-            BigDecimal overallDiscount, BigDecimal actualCashDiscount, BigDecimal taxAdjustment, BigDecimal qualifying) {
+            BigDecimal overallDiscount, BigDecimal actualCashDiscount, BigDecimal taxAdjustment,
+            BigDecimal invoiceBillTotal, BigDecimal invoiceNetTotal,
+            BigDecimal reviewBillTotal, BigDecimal reviewNetTotal, BigDecimal qualifying) {
         BigDecimal cashDiscount() { return provisionalDiscount.add(actualCashDiscount); }
     }
 
@@ -594,7 +1131,10 @@ public class CustomerRangeService {
         var c=periodCalculation(customerId,start,end);
         return CustomerMonthlyProgressDto.builder().monthlyPurchases(c.qualifying()).reviewedBillTotal(c.reviewedTotal())
                 .salesReturns(c.returns()).amountBeforeReturns(c.beforeReturns()).provisionalCashDiscount(c.provisionalDiscount())
-                .invoiceOverallDiscount(c.overallDiscount()).invoiceCashDiscount(c.actualCashDiscount()).taxAdjustment(c.taxAdjustment())
+                .invoiceOverallDiscount(c.overallDiscount()).invoiceCashDiscount(c.actualCashDiscount())
+                .invoiceBillTotal(c.invoiceBillTotal()).invoiceNetTotal(c.invoiceNetTotal())
+                .warehouseReviewBillTotal(c.reviewBillTotal()).warehouseReviewNetTotal(c.reviewNetTotal())
+                .taxAdjustment(c.taxAdjustment())
                 .invoiceCount(c.bills().size()).reviewedBills(c.contributions().stream().map(row->new CustomerMonthlyProgressDto.ReviewedBill(
                     row.bill().getId(),row.bill().getHeldNumber()!=null?row.bill().getHeldNumber():row.bill().getInvoiceNumber(),RangeContributions.reviewedAt(row.bill()).toLocalDate(),
                     row.reviewedAmount(),row.stage(),row.invoiceNumber(),row.overallDiscount(),row.cashDiscount(),row.taxAdjustment(),row.amount())).toList())
@@ -641,16 +1181,28 @@ public class CustomerRangeService {
         var contributions = RangeContributions.calculate(bills,invoiceRepository);
         BigDecimal total=BigDecimal.ZERO, before=BigDecimal.ZERO, provisional=BigDecimal.ZERO;
         BigDecimal overall=BigDecimal.ZERO, cash=BigDecimal.ZERO, tax=BigDecimal.ZERO;
+        BigDecimal invoiceGross=BigDecimal.ZERO, invoiceNet=BigDecimal.ZERO;
+        BigDecimal reviewGross=BigDecimal.ZERO, reviewNet=BigDecimal.ZERO;
         for (var c : contributions) {
             total=total.add(c.reviewedAmount()); before=before.add(c.amount());
             overall=overall.add(c.overallDiscount()); tax=tax.add(c.taxAdjustment());
-            if ("WAREHOUSE_REVIEWED".equals(c.stage())) provisional=provisional.add(c.cashDiscount());
-            else cash=cash.add(c.cashDiscount());
+            if ("WAREHOUSE_REVIEWED".equals(c.stage())) {
+                provisional=provisional.add(c.cashDiscount());
+                reviewGross=reviewGross.add(c.reviewedAmount());
+                reviewNet=reviewNet.add(c.amount());
+            } else {
+                cash=cash.add(c.cashDiscount());
+                invoiceGross=invoiceGross.add(c.reviewedAmount());
+                invoiceNet=invoiceNet.add(c.amount());
+            }
         }
         BigDecimal returns=RangeContributions.money(salesReturnRepository.getCustomerReturnsBetween(customerId,start,end));
         return new MonthlyCalculation(contributions.stream().map(RangeContributions.Contribution::bill).toList(),contributions,
                 RangeContributions.money(total), returns, RangeContributions.money(before), RangeContributions.money(provisional),
-                RangeContributions.money(overall), RangeContributions.money(cash), RangeContributions.money(tax),before.subtract(returns).max(BigDecimal.ZERO).setScale(2,RoundingMode.HALF_UP));
+                RangeContributions.money(overall), RangeContributions.money(cash), RangeContributions.money(tax),
+                RangeContributions.money(invoiceGross), RangeContributions.money(invoiceNet),
+                RangeContributions.money(reviewGross), RangeContributions.money(reviewNet),
+                before.subtract(returns).max(BigDecimal.ZERO).setScale(2,RoundingMode.HALF_UP));
     }
 
     public CustomerRangeConfig determineRangeForAmount(List<CustomerRangeConfig> ranges, BigDecimal amount) {
@@ -766,6 +1318,7 @@ public class CustomerRangeService {
         try { YearMonth.parse(targetMonth); }
         catch (java.time.format.DateTimeParseException e) { throw new BusinessException("Select a valid calculation month"); }
         for (Customer customer : customerRepository.findByIsActiveTrue()) {
+            if (customer.isDeleted() || Boolean.TRUE.equals(customer.getDraft())) continue;
             recalculateSummary(customer, targetMonth, null);
         }
     }
@@ -782,6 +1335,7 @@ public class CustomerRangeService {
         }
         List<Customer> allCustomers = customerRepository.findByIsActiveTrue();
         for (Customer c : allCustomers) {
+            if (c.isDeleted() || Boolean.TRUE.equals(c.getDraft())) continue;
             Optional<CustomerMonthlySummary> existing = summaryRepository.findByCustomerIdAndYearMonth(c.getId(), targetMonth);
             if (existing.isEmpty()) {
                 // Serialize first-time creation when two dashboard requests arrive together.
@@ -818,12 +1372,22 @@ public class CustomerRangeService {
 
     private void ensureDefaultRanges() {
         if (rangeConfigRepository.count() == 0) {
-            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeCode("RANGE_0").name("Range 0").minSpend(BigDecimal.ZERO).displayOrder(0).isActive(true).description("Default starting tier").build());
-            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeCode("RANGE_1").name("Range 1").minSpend(BigDecimal.valueOf(50000)).displayOrder(1).isActive(true).description("Bronze tier purchasing target").build());
-            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeCode("RANGE_2").name("Range 2").minSpend(BigDecimal.valueOf(150000)).displayOrder(2).isActive(true).description("Silver tier purchasing target").build());
-            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeCode("RANGE_3").name("Range 3").minSpend(BigDecimal.valueOf(300000)).displayOrder(3).isActive(true).description("Gold tier purchasing target").build());
-            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeCode("RANGE_4").name("Range 4").minSpend(BigDecimal.valueOf(500000)).displayOrder(4).isActive(true).description("Platinum tier purchasing target").build());
-            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeCode("RANGE_5").name("Range 5").minSpend(BigDecimal.valueOf(1000000)).displayOrder(5).isActive(true).description("Diamond VIP purchasing target").build());
+            rangeConfigRepository.save(CustomerRangeConfig.builder()
+                    .rangeCode("RANGE_0").name("Range 0").minSpend(BigDecimal.ZERO).displayOrder(0)
+                    .isActive(true).description("Default starting tier").build());
+            CustomerRangeSet defaultSet = null;
+            if (rangeSetRepository != null && rangeSetRepository.count() == 0) {
+                defaultSet = rangeSetRepository.save(CustomerRangeSet.builder()
+                        .setCode(generateSetCode())
+                        .name("Default Monthly Ranges")
+                        .isActive(true)
+                        .build());
+            }
+            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeSet(defaultSet).rangeCode("RANGE_1").name("Range 1").minSpend(BigDecimal.valueOf(50000)).displayOrder(1).isActive(true).description("Bronze tier purchasing target").build());
+            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeSet(defaultSet).rangeCode("RANGE_2").name("Range 2").minSpend(BigDecimal.valueOf(150000)).displayOrder(2).isActive(true).description("Silver tier purchasing target").build());
+            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeSet(defaultSet).rangeCode("RANGE_3").name("Range 3").minSpend(BigDecimal.valueOf(300000)).displayOrder(3).isActive(true).description("Gold tier purchasing target").build());
+            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeSet(defaultSet).rangeCode("RANGE_4").name("Range 4").minSpend(BigDecimal.valueOf(500000)).displayOrder(4).isActive(true).description("Platinum tier purchasing target").build());
+            rangeConfigRepository.save(CustomerRangeConfig.builder().rangeSet(defaultSet).rangeCode("RANGE_5").name("Range 5").minSpend(BigDecimal.valueOf(1000000)).displayOrder(5).isActive(true).description("Diamond VIP purchasing target").build());
         }
     }
 }

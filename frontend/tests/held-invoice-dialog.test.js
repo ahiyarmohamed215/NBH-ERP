@@ -29,8 +29,9 @@ test('invoice preview carries page settings and applies only manually selected r
   assert.equal(form.querySelector('[aria-label="Use return credit CR-10"]').checked,false);
   await act(async()=>form.querySelector('[aria-label="Use return credit CR-10"]').click());
   await act(async()=>form.querySelector('[aria-label="Use return credit CR-11"]').click());
-  await submit();assert.deepEqual(submitted.options.returnCredits,{10:60,11:25.5});
+  await submit();assert.deepEqual(submitted.options.returnCredits,{10:60,11:50});
   assert.match(form.querySelector('.held-confirm-due').textContent,/0.00/);
+  assert.match(form.querySelector('.held-confirm-pending-return').textContent,/24.50/);
   await act(async()=>form.querySelector('[aria-label="Use return credit CR-10"]').click());
   await submit();assert.deepEqual(submitted.options.returnCredits,{11:50});
   await act(async()=>root.render(React.createElement(Dialog,{...props,busy:true})));

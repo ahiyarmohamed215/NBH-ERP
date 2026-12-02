@@ -48,7 +48,7 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
 
     let vehiclesList = [
       { id: 101, vehicleNumber: 'WP-CAB-4821', model: 'Isuzu Elf 4-Ton Truck', vehicleType: 'TRUCK', capacityKg: 4000, status: 'AVAILABLE', notes: 'Prime heavy truck' },
-      { id: 102, vehicleNumber: 'WP-DA-9150', model: 'Toyota HiAce Delivery Van', vehicleType: 'VAN', capacityKg: 1500, status: 'IN_SERVICE', notes: 'Regular oil service' },
+      { id: 102, vehicleNumber: 'WP-DA-9150', model: 'Toyota HiAce Delivery Van', vehicleType: 'VAN', capacityKg: 1500, status: 'IN_SERVICE', deliveryAssigned: true, deliveryInTransit: false, notes: 'Regular oil service' },
       { id: 103, vehicleNumber: 'SP-LK-3320', model: 'Mitsubishi Canter 3.5T Lorry', vehicleType: 'LORRY', capacityKg: 3500, status: 'IN_GARAGE', notes: 'Brake overhaul' },
       { id: 104, vehicleNumber: 'WP-BIKE-001', model: 'Honda CD 110', vehicleType: 'MOTORCYCLE', capacityKg: 50, status: 'DRAFT', notes: 'Pending registration' }
     ];
@@ -66,9 +66,9 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
     apis.vehicleApi.getAll = async () => ({ data: vehiclesList });
 
     let statusChangeCalledWith = null;
-    apis.vehicleApi.changeStatus = async (id, status, reason) => {
-      statusChangeCalledWith = { id, status, reason };
-      vehiclesList = vehiclesList.map(v => v.id === id ? { ...v, status, statusReason: reason } : v);
+    apis.vehicleApi.changeStatus = async (id, status, reason, serviceEndsAt) => {
+      statusChangeCalledWith = { id, status, reason, serviceEndsAt };
+      vehiclesList = vehiclesList.map(v => v.id === id ? { ...v, status, statusReason: reason, serviceEndsAt } : v);
       return { data: vehiclesList.find(v => v.id === id) };
     };
 
@@ -215,11 +215,14 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
     const confirmBtn = statusDialog.querySelector('.supplier-status-confirm');
     assert.ok(confirmBtn.disabled, 'Confirm status change should be disabled without a reason');
 
-    // Select IN_GARAGE
-    await act(async () => {
-      newStatusSelect.value = 'IN_GARAGE';
-      newStatusSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
-    });
+    const newStatusTrigger = statusDialog.querySelector('button[aria-label="New status"]');
+    await act(async () => newStatusTrigger.click());
+    const statusOptions = document.querySelector('[aria-label="New status options"]');
+    const backdrop = statusDialog.closest('.purchasing-status-backdrop');
+    assert.ok(Number(statusOptions.parentElement.style.zIndex) > Number(backdrop.style.zIndex), 'Status options are above the dialog backdrop');
+    assert.deepEqual([...statusOptions.querySelectorAll('[role="option"]')].map(option => option.textContent.trim()), ['In Service', 'In Garage']);
+    await act(async () => statusOptions.querySelector('[data-value="IN_GARAGE"]').click());
+    assert.equal(newStatusTrigger.textContent.trim(), 'In Garage');
 
     // Enter reason
     const reasonTextarea = statusDialog.querySelector('textarea[aria-label="Status change reason"]');
@@ -242,7 +245,8 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
     assert.deepEqual(statusChangeCalledWith, {
       id: 101,
       status: 'IN_GARAGE',
-      reason: 'Scheduled suspension repair and painting'
+      reason: 'Scheduled suspension repair and painting',
+      serviceEndsAt: null
     });
 
     // Reason dialog should be closed
@@ -271,12 +275,41 @@ test('delivery vehicle status filter, supplier-style popup view, and status chan
 
     await act(async () => [...host.querySelectorAll('tbody tr')].find(row => row.textContent.includes('WP-CAB-4821')).click());
     assert.match(host.querySelector('[aria-label="Vehicle details"]').textContent, /Scheduled suspension repair and painting/);
+    await act(async () => host.querySelector('[aria-label="Change vehicle status"]').click());
+    const serviceDialog = host.querySelector('.supplier-status-dialog');
+    await act(async () => {
+      const target = serviceDialog.querySelector('select[aria-label="New status"]');
+      target.value = 'IN_SERVICE';
+      target.dispatchEvent(new window.Event('change', { bubbles: true }));
+      const reason = serviceDialog.querySelector('textarea[aria-label="Status change reason"]');
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(reason, 'Engine maintenance');
+      reason.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    const saveService = serviceDialog.querySelector('.supplier-status-confirm');
+    assert.ok(saveService.disabled, 'Service status requires a completion date and time');
+    const completionInput = serviceDialog.querySelector('[aria-label="Expected service completion"]').parentElement.querySelector('input[tabindex="-1"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(completionInput, '2099-12-01T14:00');
+      completionInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    assert.equal(saveService.disabled, false);
+    await act(async () => saveService.click());
+    assert.deepEqual(statusChangeCalledWith, { id: 101, status: 'IN_SERVICE', reason: 'Engine maintenance', serviceEndsAt: '2099-12-01T14:00:00' });
     await act(async () => host.querySelector('[aria-label="Close vehicle details"]').click());
     await act(async () => [...host.querySelectorAll('tbody tr')].find(row => row.textContent.includes('WP-BIKE-001')).click());
     const draftModal = host.querySelector('[aria-label="Vehicle details"]');
     assert.equal(draftModal.querySelector('[aria-label="Change vehicle status"]'), null);
     assert.ok(draftModal.querySelector('[aria-label="Edit vehicle"]'));
     assert.ok(draftModal.querySelector('[aria-label="Delete vehicle"]'));
+
+    await act(async () => host.querySelector('[aria-label="Close vehicle details"]').click());
+    await act(async () => [...host.querySelectorAll('tbody tr')].find(row => row.textContent.includes('WP-DA-9150')).click());
+    const reservedChange = host.querySelector('[aria-label="Change vehicle status"]');
+    assert.equal(reservedChange.disabled, false);
+    await act(async () => reservedChange.click());
+    const reservedDialog = host.querySelector('.supplier-status-dialog');
+    assert.deepEqual([...reservedDialog.querySelectorAll('select[aria-label="New status"] option')].map(option => option.value), ['IN_GARAGE']);
+    assert.match(reservedDialog.textContent, /Scheduled deliveries stay assigned/);
 
   } finally {
     await act(async () => new Promise(resolve => setTimeout(resolve, 5100)));

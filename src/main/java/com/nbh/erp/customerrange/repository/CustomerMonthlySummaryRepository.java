@@ -23,16 +23,16 @@ public interface CustomerMonthlySummaryRepository extends JpaRepository<Customer
 
     List<CustomerMonthlySummary> findByCustomerIdOrderByYearMonthDesc(Long customerId);
 
-    @Query("SELECT COUNT(s) FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.yearMonth = :yearMonth AND s.currentRange.id = :rangeId")
+    @Query("SELECT COUNT(DISTINCT s.customer.id) FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.customer.deletedAt IS NULL AND (s.customer.draft IS NULL OR s.customer.draft = false) AND s.yearMonth = :yearMonth AND s.currentRange.id = :rangeId")
     long countByYearMonthAndCurrentRangeId(@Param("yearMonth") String yearMonth, @Param("rangeId") Long rangeId);
 
-    @Query("SELECT COUNT(s) FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.yearMonth = :yearMonth AND s.qualifyingPurchases > 0")
+    @Query("SELECT COUNT(DISTINCT s.customer.id) FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.customer.deletedAt IS NULL AND (s.customer.draft IS NULL OR s.customer.draft = false) AND s.yearMonth = :yearMonth AND s.qualifyingPurchases > 0")
     long countActivePurchasersByYearMonth(@Param("yearMonth") String yearMonth);
 
-    @Query("SELECT COALESCE(SUM(s.qualifyingPurchases), 0) FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.yearMonth = :yearMonth")
+    @Query("SELECT COALESCE(SUM(s.qualifyingPurchases), 0) FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.customer.deletedAt IS NULL AND (s.customer.draft IS NULL OR s.customer.draft = false) AND s.yearMonth = :yearMonth")
     BigDecimal getTotalQualifyingSalesByYearMonth(@Param("yearMonth") String yearMonth);
 
-    @Query("SELECT s FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.yearMonth = :yearMonth " +
+    @Query("SELECT DISTINCT s FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.customer.deletedAt IS NULL AND (s.customer.draft IS NULL OR s.customer.draft = false) AND s.yearMonth = :yearMonth " +
             "AND (:rangeId IS NULL OR s.currentRange.id = :rangeId) " +
             "AND (:staffId IS NULL OR s.assignedStaff.id = :staffId) " +
             "AND (:search IS NULL OR :search = '' OR " +
@@ -47,7 +47,7 @@ public interface CustomerMonthlySummaryRepository extends JpaRepository<Customer
             Pageable pageable
     );
 
-    @Query("SELECT s FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.yearMonth = :yearMonth " +
+    @Query("SELECT DISTINCT s FROM CustomerMonthlySummary s WHERE s.customer.isActive = true AND s.customer.deletedAt IS NULL AND (s.customer.draft IS NULL OR s.customer.draft = false) AND s.yearMonth = :yearMonth " +
             "AND s.assignedStaff.id = :staffId " +
             "AND (:rangeId IS NULL OR s.currentRange.id = :rangeId) " +
             "AND (:search IS NULL OR :search = '' OR " +
@@ -61,6 +61,9 @@ public interface CustomerMonthlySummaryRepository extends JpaRepository<Customer
             @Param("search") String search,
             Pageable pageable
     );
+
+    @Query("SELECT COUNT(s) FROM CustomerMonthlySummary s WHERE s.currentRange.id = :rangeId OR s.highestRangeAchieved.id = :rangeId")
+    long countSummaryReferencesForRange(@Param("rangeId") Long rangeId);
 
     @Query("SELECT s.assignedStaff.id AS staffId, " +
             "s.assignedStaff.fullName AS staffName, " +

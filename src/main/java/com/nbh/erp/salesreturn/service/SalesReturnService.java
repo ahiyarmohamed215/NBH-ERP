@@ -100,6 +100,35 @@ public class SalesReturnService {
 
     @Transactional(readOnly=true)
     public java.util.List<com.nbh.erp.salesreturn.dto.ReturnableLine> eligibleLines(Long customerId,String query,Long excludeDraftId) {
+        return eligibleLines(customerId,query,excludeDraftId,null);
+    }
+
+    @Transactional(readOnly=true)
+    public java.util.List<com.nbh.erp.salesreturn.dto.ReturnableLine> eligibleLinesForDelivery(Long customerId,Long deliveryId,String query) {
+        return eligibleLines(customerId,query,null,deliveryId);
+    }
+
+    private static boolean isReturnableInvoice(Invoice invoice) {
+        if (invoice == null || !com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) {
+            return false;
+        }
+        String ds = invoice.getDeliveryStatus() == null ? "" : invoice.getDeliveryStatus().trim().toUpperCase(java.util.Locale.ROOT);
+        String tripStatus = invoice.getDelivery() != null && invoice.getDelivery().getStatus() != null
+                ? invoice.getDelivery().getStatus().trim().toUpperCase(java.util.Locale.ROOT)
+                : null;
+        String tripType = invoice.getDelivery() != null && invoice.getDelivery().getDeliveryType() != null
+                ? invoice.getDelivery().getDeliveryType().trim().toUpperCase(java.util.Locale.ROOT)
+                : null;
+        if (tripStatus != null && !Set.of("IN_TRANSIT", "DELIVERED").contains(tripStatus)) {
+            return false;
+        }
+        if ("PICKUP".equals(tripType) && "DELIVERED".equals(tripStatus)) {
+            return true;
+        }
+        return Set.of("DELIVERED", "PICKUP", "OUT_FOR_DELIVERY", "IN_TRANSIT").contains(ds);
+    }
+
+    private java.util.List<com.nbh.erp.salesreturn.dto.ReturnableLine> eligibleLines(Long customerId,String query,Long excludeDraftId,Long deliveryId) {
         var customer=customerRepository.findById(customerId).orElseThrow(()->new ResourceNotFoundException("Customer","id",customerId));CustomerRepository.requireActive(customer);
         String search=query==null?"":query.trim().toLowerCase(java.util.Locale.ROOT);
         var draftedRemaining=new java.util.HashMap<Long,BigDecimal>();
@@ -111,8 +140,11 @@ public class SalesReturnService {
             }
         }
         var result=new java.util.ArrayList<com.nbh.erp.salesreturn.dto.ReturnableLine>();
-        for(var invoice:invoiceRepository.findReturnableCustomerInvoices(customerId)) {
-          if(invoice.getInvoiceDate().isAfter(LocalDate.now(CustomerRangeServiceZone.ZONE)))continue;
+        var candidateInvoices=deliveryId==null?invoiceRepository.findReturnableCustomerInvoices(customerId):invoiceRepository.findReturnableCustomerInvoicesForDelivery(customerId,deliveryId);
+        for(var invoice:candidateInvoices) {
+          boolean deliveryEligible=isReturnableInvoice(invoice)
+                  || (deliveryId!=null && invoice.getDelivery()!=null && deliveryId.equals(invoice.getDelivery().getId()) && ("OUT_FOR_DELIVERY".equals(invoice.getDeliveryStatus()) || "IN_TRANSIT".equals(invoice.getDeliveryStatus())));
+          if(!deliveryEligible || invoice.getInvoiceDate().isAfter(LocalDate.now(CustomerRangeServiceZone.ZONE)))continue;
           for(var line:invoice.getItems()) {
             var product=line.getProduct();
             if(!search.isEmpty() && !(product.getName()+" "+product.getSku()).toLowerCase(java.util.Locale.ROOT).contains(search))continue;
@@ -125,7 +157,8 @@ public class SalesReturnService {
                 draftedRemaining.put(product.getId(),drafted.subtract(deduct));
             }
             if(available.signum()<=0)continue;
-            result.add(new com.nbh.erp.salesreturn.dto.ReturnableLine(invoice.getId(),invoice.getInvoiceNumber(),invoice.getInvoiceDate(),line.getId(),product.getId(),product.getSku(),product.getName(),line.fulfillmentWarehouse().getName(),line.getQuantity(),returned,available,line.getUnitPrice(),line.getDiscountRate(),line.getDiscountAmount().divide(line.getQuantity(),6,java.math.RoundingMode.HALF_UP),invoice.getSubtotal().signum()==0?BigDecimal.ZERO:invoice.getDiscountAmount().multiply(new BigDecimal("100")).divide(invoice.getSubtotal(),6,java.math.RoundingMode.HALF_UP),invoice.getSubtotal().signum()==0?BigDecimal.ZERO:invoice.getCashDiscountAmount().multiply(new BigDecimal("100")).divide(invoice.getSubtotal(),6,java.math.RoundingMode.HALF_UP),invoice.getTaxRate(),invoice.getSubtotal().signum()==0?BigDecimal.ZERO:line.getTotalPrice().multiply(invoice.getNetTotal()).divide(line.getQuantity().multiply(invoice.getSubtotal()),12,java.math.RoundingMode.HALF_UP)));
+            String invoiceDeliveryType=invoice.getDelivery()!=null?invoice.getDelivery().getDeliveryType():null;
+            result.add(new com.nbh.erp.salesreturn.dto.ReturnableLine(invoice.getId(),invoice.getInvoiceNumber(),invoice.getInvoiceDate(),line.getId(),product.getId(),product.getSku(),product.getName(),line.fulfillmentWarehouse().getName(),line.getQuantity(),returned,available,line.getUnitPrice(),line.getDiscountRate(),line.getDiscountAmount().divide(line.getQuantity(),6,java.math.RoundingMode.HALF_UP),invoice.getSubtotal().signum()==0?BigDecimal.ZERO:invoice.getDiscountAmount().multiply(new BigDecimal("100")).divide(invoice.getSubtotal(),6,java.math.RoundingMode.HALF_UP),invoice.getSubtotal().signum()==0?BigDecimal.ZERO:invoice.getCashDiscountAmount().multiply(new BigDecimal("100")).divide(invoice.getSubtotal(),6,java.math.RoundingMode.HALF_UP),invoice.getTaxRate(),invoice.getSubtotal().signum()==0?BigDecimal.ZERO:line.getTotalPrice().multiply(invoice.getNetTotal()).divide(line.getQuantity().multiply(invoice.getSubtotal()),12,java.math.RoundingMode.HALF_UP),invoice.getDeliveryStatus(),invoiceDeliveryType));
         }
         }
         return result;
@@ -168,10 +201,19 @@ public class SalesReturnService {
             if(!used.add(product.productId()))throw new BusinessException("Add each product once");
             String productReason=product.reason()==null || product.reason().isBlank()?request.reason():product.reason();
             if(!Set.of("RESTOCKABLE","DAMAGED","REJECTED").contains(product.conditionType()))throw new BusinessException("Choose a valid return condition");
-            if("REJECTED".equals(product.conditionType())){requireRejectedProduct(product.productId());rejected.add(product);continue;}
+            if("REJECTED".equals(product.conditionType())){
+                requireRejectedProduct(product.productId());
+                boolean hasEligibleInvoiceProduct=candidates.stream()
+                        .filter(inv->isReturnableInvoice(inv) && !inv.getInvoiceDate().isAfter(request.returnDate()))
+                        .flatMap(inv->inv.getItems().stream())
+                        .anyMatch(item->item.getProduct()!=null && product.productId().equals(item.getProduct().getId())
+                                && item.getQuantity().subtract(lockedReturnedQuantity(item.getId())).signum()>0);
+                if(!hasEligibleInvoiceProduct)throw new BusinessException("Only products from On Delivery, Delivered, or Pickup invoices for this customer can be added to a sales return.");
+                rejected.add(product);continue;
+            }
             BigDecimal left=product.quantity();
             for(var invoice:candidates) {
-                if(!com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus()) || invoice.getInvoiceDate().isAfter(request.returnDate()))continue;
+                if(!isReturnableInvoice(invoice) || invoice.getInvoiceDate().isAfter(request.returnDate()))continue;
                 for(var line:invoice.getItems().stream().sorted(java.util.Comparator.comparing(com.nbh.erp.sales.entity.InvoiceItem::getId).reversed()).toList()) {
                     if(left.signum()==0 || !line.getProduct().getId().equals(product.productId()))continue;
                     var available=line.getQuantity().subtract(lockedReturnedQuantity(line.getId()));
@@ -187,7 +229,7 @@ public class SalesReturnService {
                     var item=new CreateSalesReturnRequest.CreateSalesReturnItemRequest();item.setInvoiceItemId(line.getId());item.setProductId(product.productId());item.setQuantity(quantity);item.setUnitPrice(BigDecimal.ZERO);item.setConditionType(product.conditionType());item.setReason(productReason);part.getItems().add(item);
                 }
             }
-            if(left.signum()>0)throw new BusinessException("No eligible invoice quantity remains for product "+product.productId()+". Refresh the invoice search.");
+            if(left.signum()>0)throw new BusinessException("No eligible delivered invoice quantity remains for product "+product.productId()+". Refresh the invoice search.");
         }
         var expected=new java.util.HashMap<Long,BigDecimal>();
         for(var line:request.expectedAllocations())if(expected.put(line.invoiceItemId(),line.quantity())!=null)throw new BusinessException("Duplicate invoice allocation");
@@ -241,7 +283,12 @@ public class SalesReturnService {
             if(line.quantity()==null || line.quantity().signum()<=0 || line.quantity().stripTrailingZeros().scale()>3)throw new BusinessException("Enter a positive return quantity with at most three decimal places");
             if(!Set.of("RESTOCKABLE","DAMAGED","REJECTED").contains(line.conditionType()))throw new BusinessException("Choose a valid return condition");
             BigDecimal amount=BigDecimal.ZERO,left=line.quantity();
-            if(!"REJECTED".equals(line.conditionType())) {
+            if("REJECTED".equals(line.conditionType())) {
+                boolean hasEligibleProduct=available.stream().anyMatch(source->source.productId().equals(line.productId()) && source.availableQuantity().signum()>0);
+                if(!hasEligibleProduct) {
+                    throw new BusinessException("Only products from On Delivery, Delivered, or Pickup invoices for this customer can be added to a sales return.");
+                }
+            } else {
                 for(var source:available) {
                     if(!source.productId().equals(line.productId()) || left.signum()==0)continue;
                     var quantity=left.min(source.availableQuantity());left=left.subtract(quantity);
@@ -249,7 +296,7 @@ public class SalesReturnService {
                 }
                 if(left.signum()>0) {
                     BigDecimal maxAvail=line.quantity().subtract(left);
-                    throw new BusinessException("Return quantity "+line.quantity()+" exceeds available invoice quantity ("+maxAvail+") for product "+line.productId()+". Other active drafts or returns may have reserved invoice quantity.");
+                    throw new BusinessException("Return quantity "+line.quantity()+" exceeds available delivered invoice quantity ("+maxAvail+") for product "+line.productId()+". Other active drafts or returns may have reserved invoice quantity.");
                 }
             }
             amount=amount.setScale(2,java.math.RoundingMode.HALF_UP);total=total.add(amount);
@@ -415,17 +462,20 @@ public class SalesReturnService {
         var ticket=idempotency.reserve("createSalesReturn",request);
         if(ticket!=null && ticket.getResourceId()!=null) return getSalesReturnById(ticket.getResourceId());
 
-        SalesReturnDto result=processReturn(request,false);
+        boolean carryForward = "CREDIT_NOTE".equalsIgnoreCase(request.getReturnType());
+        SalesReturnDto result=processReturn(request,carryForward);
         return idempotency.complete(ticket,result.getId(),result);
     }
 
     /** Delivery completion already holds the trip and invoice locks. */
     @Transactional
-    public SalesReturnDto createForDelivery(CreateSalesReturnRequest request){return processReturn(request,false);}
+    public SalesReturnDto createForDelivery(CreateSalesReturnRequest request){return processReturn(request,"CREDIT_NOTE".equalsIgnoreCase(request.getReturnType()),null,false);}
 
     public Product requireRejectedProduct(Long productId) {
         if(productId==null)throw new BusinessException("Select a product for the rejected return");
-        return productRepository.findById(productId).orElseThrow(()->new BusinessException("Product not found"));
+        var product=productRepository.findById(productId).orElseThrow(()->new BusinessException("Product not found"));
+        if("DRAFT".equalsIgnoreCase(product.getStatus()))throw new BusinessException("Draft products cannot be returned");
+        return product;
     }
 
     private SalesReturnItem rejectedItem(SalesReturn record,Long productId,BigDecimal quantity,String reason) {
@@ -437,15 +487,22 @@ public class SalesReturnService {
     }
 
     private SalesReturnDto processReturn(CreateSalesReturnRequest request,boolean carryForward) {
-        return processReturn(request,carryForward,null);
+        return processReturn(request,carryForward,null,true);
     }
 
     private SalesReturnDto processReturn(CreateSalesReturnRequest request,boolean carryForward,SalesReturn draft) {
+        return processReturn(request,carryForward,draft,true);
+    }
+
+    private SalesReturnDto processReturn(CreateSalesReturnRequest request,boolean carryForward,SalesReturn draft,boolean requireDelivered) {
         Invoice invoice = invoiceRepository.findByIdForUpdate(request.getInvoiceId())
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", request.getInvoiceId()));
 
         if (!com.nbh.erp.sales.service.InvoiceBalances.POSTED.contains(invoice.getStatus())) {
             throw new BusinessException("Returns require a posted invoice");
+        }
+        if (requireDelivered && !isReturnableInvoice(invoice)) {
+            throw new BusinessException("Sales returns can only be created for on delivery, delivered invoices, or pickup invoices");
         }
 
         if(!java.util.Set.of("REFUND","CREDIT_NOTE").contains(request.getReturnType().toUpperCase())) throw new BusinessException("Invalid return type");
@@ -542,18 +599,6 @@ public class SalesReturnService {
             creditNoteRepository.save(CreditNote.builder().creditNoteNumber(sequenceService.generateCreditNoteNumber())
                 .salesReturn(savedReturn).customer(savedReturn.getCustomer()).amount(refund).status("ISSUED").issueDate(retDate)
                 .createdBy(getCurrentUsername()).updatedBy(getCurrentUsername()).build());
-        } else if("ADVANCE".equalsIgnoreCase(savedReturn.getReturnType()) && refund.signum()>0) {
-            paymentRepository.save(com.nbh.erp.payment.entity.Payment.builder()
-                .paymentNumber(sequenceService.generateAdvanceVoucherNumber())
-                .paymentType("ADVANCE")
-                .customer(savedReturn.getCustomer())
-                .amount(refund)
-                .paymentMethod("CASH")
-                .referenceNumber(savedReturn.getReturnNumber())
-                .paymentDate(retDate)
-                .status("COMPLETED")
-                .notes("Advance deposit credited from Sales Return " + returnNumber + " (Invoice: " + invoice.getInvoiceNumber() + ")")
-                .build());
         }
         customerBalances.reconcile(invoice.getCustomer().getId());
         auditLogService.log("SALES_RETURN","SalesReturn",returnNumber,"Returned "+grandTotal+", refund/credit "+refund);

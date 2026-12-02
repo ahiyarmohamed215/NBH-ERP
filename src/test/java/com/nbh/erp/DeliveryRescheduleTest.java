@@ -40,6 +40,13 @@ class DeliveryRescheduleTest {
         var seq = mock(DocumentSequenceService.class);
         var idempotency = mock(IdempotencyService.class);
 
+        var invoice = com.nbh.erp.sales.entity.Invoice.builder()
+                .id(77L)
+                .invoiceNumber("INV-RESCH-77")
+                .customer(com.nbh.erp.customer.entity.Customer.builder().id(8L).isActive(true).build())
+                .warehouse(com.nbh.erp.warehouse.entity.Warehouse.builder().id(1L).code("WH-1").name("Main").build())
+                .deliveryStatus("SCHEDULED")
+                .build();
         var vehicle = Vehicle.builder().id(10L).vehicleNumber("WP-CA-1234").status("ON_DELIVERY").build();
         var delivery = Delivery.builder()
                 .id(1L)
@@ -50,10 +57,11 @@ class DeliveryRescheduleTest {
                 .route(com.nbh.erp.delivery.entity.DeliveryRoute.builder().id(3L).isActive(true).status("ACTIVE").build())
                 .driver(com.nbh.erp.user.entity.User.builder().id(4L).isActive(true).build())
                 .assistantStaff(com.nbh.erp.user.entity.User.builder().id(5L).isActive(true).build())
-                .invoices(new ArrayList<>())
+                .invoices(new ArrayList<>(java.util.List.of(invoice)))
                 .build();
 
         when(deliveries.findByIdForUpdate(1L)).thenReturn(Optional.of(delivery));
+        when(vehicles.findByIdForUpdate(10L)).thenReturn(Optional.of(vehicle));
         when(deliveries.save(any(Delivery.class))).thenAnswer(call -> call.getArgument(0));
 
         var service = new DeliveryService(idempotency, deliveries, mock(com.nbh.erp.salesreturn.repository.SalesReturnRepository.class), mock(com.nbh.erp.salesreturn.service.CreditNoteService.class), mock(com.nbh.erp.customer.service.CustomerBalanceService.class), mock(com.nbh.erp.payment.service.PaymentService.class), routes, vehicles, users, warehouses, invoices, audit, seq);
@@ -75,19 +83,39 @@ class DeliveryRescheduleTest {
         var result = service.rescheduleDelivery(1L, rescheduleReq);
 
         assertEquals("RESCHEDULED", result.getStatus());
+        assertEquals("RESCHEDULED", invoice.getDeliveryStatus());
         assertEquals(LocalDate.of(2026, 10, 27), result.getScheduledDate());
         assertEquals(LocalDate.of(2026, 10, 27), result.getRescheduledDate());
         assertEquals("Driver was unwell, trip postponed", result.getRescheduleReason());
         assertEquals("ON_DELIVERY", vehicle.getStatus());
 
         // 3. Rescheduled trip can be dispatched when it goes
+        var departedAt = LocalDateTime.of(2026, 10, 27, 8, 30);
+        var revisedArrival = departedAt.plusHours(4);
         var dispatchReq = UpdateDeliveryStatusRequest.builder()
-                .departureTime(LocalDateTime.of(2026, 10, 27, 8, 30))
+                .departureTime(departedAt)
+                .plannedArrival(revisedArrival)
                 .notes("Departed safely on route")
                 .build();
 
+        var earlierTrip = Delivery.builder().id(9L).status("IN_TRANSIT").build();
+        when(deliveries.findActiveTripsForVehicleExcluding(10L, 1L)).thenReturn(java.util.List.of(earlierTrip));
+        assertThrows(BusinessException.class, () -> service.dispatchDelivery(1L, dispatchReq));
+        assertEquals("RESCHEDULED", delivery.getStatus());
+        when(deliveries.findActiveTripsForVehicleExcluding(10L, 1L)).thenReturn(java.util.List.of());
+
+        var invalidDispatch = UpdateDeliveryStatusRequest.builder()
+                .departureTime(departedAt)
+                .plannedArrival(departedAt.minusMinutes(1))
+                .build();
+        assertThrows(BusinessException.class, () -> service.dispatchDelivery(1L, invalidDispatch));
+        assertEquals("RESCHEDULED", delivery.getStatus());
+
         var dispatched = service.dispatchDelivery(1L, dispatchReq);
         assertEquals("IN_TRANSIT", dispatched.getStatus());
+        assertEquals(departedAt, dispatched.getDepartureTime());
+        assertEquals(revisedArrival, dispatched.getPlannedArrival());
+        assertEquals("OUT_FOR_DELIVERY", invoice.getDeliveryStatus());
         assertEquals("ON_DELIVERY", vehicle.getStatus());
         assertEquals("Departed safely on route", dispatched.getNotes());
     }

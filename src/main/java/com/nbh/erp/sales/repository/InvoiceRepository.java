@@ -47,11 +47,30 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     @Query("select i from Invoice i where (i.reviewedAt is not null or i.status in ('STOCK_ADJUSTED','MERGED')) and i.status not in ('CANCELLED','VOIDED') and not exists (select v.id from Invoice v where v.id=i.mergedInvoiceId and v.status='VOIDED') and i.invoiceDate between :start and :end order by i.invoiceDate,i.id")
     List<Invoice> findReviewedRangeBillsInMonth(@Param("start") LocalDate start,@Param("end") LocalDate end);
 
-    @Query("select distinct i from Invoice i join fetch i.items line join fetch line.product where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') order by i.invoiceDate desc,i.id desc")
+    @Query("select distinct i from Invoice i join fetch i.items line join fetch line.product left join i.delivery d " +
+            "where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') " +
+            "and (i.deliveryStatus in ('DELIVERED','PICKUP','OUT_FOR_DELIVERY','IN_TRANSIT') " +
+            "or (d is not null and upper(d.deliveryType)='PICKUP' and d.status='DELIVERED')) " +
+            "and (d is null or d.status in ('IN_TRANSIT','DELIVERED')) " +
+            "order by i.invoiceDate desc,i.id desc")
     List<Invoice> findReturnableCustomerInvoices(@Param("customerId") Long customerId);
 
+    @Query("select distinct i from Invoice i join fetch i.items line join fetch line.product left join i.delivery d " +
+            "where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') " +
+            "and (i.deliveryStatus in ('DELIVERED','PICKUP','OUT_FOR_DELIVERY','IN_TRANSIT') " +
+            "or (d is not null and upper(d.deliveryType)='PICKUP' and d.status='DELIVERED') " +
+            "or (:deliveryId is not null and d.id=:deliveryId and i.deliveryStatus in ('OUT_FOR_DELIVERY','IN_TRANSIT'))) " +
+            "and (d is null or d.status in ('IN_TRANSIT','DELIVERED')) " +
+            "order by i.invoiceDate desc,i.id desc")
+    List<Invoice> findReturnableCustomerInvoicesForDelivery(@Param("customerId") Long customerId, @Param("deliveryId") Long deliveryId);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @Query("select i from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') order by i.id")
+    @Query("select i from Invoice i " +
+            "where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') " +
+            "and (i.deliveryStatus in ('DELIVERED','PICKUP','OUT_FOR_DELIVERY','IN_TRANSIT') " +
+            "or i.delivery in (select d from Delivery d where upper(d.deliveryType)='PICKUP' and d.status='DELIVERED')) " +
+            "and (i.delivery is null or i.delivery in (select d2 from Delivery d2 where d2.status in ('IN_TRANSIT','DELIVERED'))) " +
+            "order by i.id")
     List<Invoice> lockReturnableCustomerInvoices(@Param("customerId") Long customerId);
 
     java.util.List<Invoice> findByStatusIn(java.util.Collection<String> statuses);
@@ -77,6 +96,16 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     @Query("select coalesce(sum(i.balanceAmount),0) from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID') and i.deliveryStatus='DELIVERED'")
     BigDecimal outstandingForCustomer(@Param("customerId") Long customerId);
+
+    @Query("""
+            select min(i.id) from Invoice i
+            where i.customer.id = :customerId and i.invoiceNumber is not null
+              and i.status in ('COMPLETED', 'PARTIAL', 'PAID')
+              and coalesce(i.deliveryStatus, 'PENDING') in
+                  ('PENDING', 'SCHEDULED', 'RESCHEDULED', 'OUT_FOR_DELIVERY', 'IN_TRANSIT')
+            """)
+    Long nextUndeliveredInvoiceId(@Param("customerId") Long customerId);
+
     @Query("select coalesce(sum(i.balanceAmount),0) from Invoice i where i.customer.id=:customerId and i.status in ('COMPLETED','PARTIAL','PAID')")
     BigDecimal postedBalanceForCustomer(@Param("customerId") Long customerId);
     List<Invoice> findByStatus(String status);
@@ -112,6 +141,29 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.createdAt DESC")
     List<Invoice> findOutstandingByCustomerId(@Param("customerId") Long customerId);
+
+    @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND i.id <> :excludeId AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.invoiceDate ASC, i.id ASC")
+    List<Invoice> findPreviousOutstandingOrderFifo(@Param("customerId") Long customerId, @Param("excludeId") Long excludeId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND i.id <> :excludeId AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.invoiceDate ASC, i.id ASC")
+    List<Invoice> lockPreviousOutstandingOrderFifo(@Param("customerId") Long customerId, @Param("excludeId") Long excludeId);
+
+    @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND (:excludeId IS NULL OR i.id <> :excludeId) AND i.carriedToInvoiceId IS NULL AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.invoiceDate ASC, i.id ASC")
+    List<Invoice> findUnassignedOutstandingOrderFifo(@Param("customerId") Long customerId, @Param("excludeId") Long excludeId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Invoice i WHERE i.customer.id = :customerId AND (:excludeId IS NULL OR i.id <> :excludeId) AND i.carriedToInvoiceId IS NULL AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.invoiceDate ASC, i.id ASC")
+    List<Invoice> lockUnassignedOutstandingOrderFifo(@Param("customerId") Long customerId, @Param("excludeId") Long excludeId);
+
+    @Query("SELECT i FROM Invoice i WHERE i.carriedToInvoiceId = :targetInvoiceId AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.invoiceDate ASC, i.id ASC")
+    List<Invoice> findCarriedOutstandingForTarget(@Param("targetInvoiceId") Long targetInvoiceId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Invoice i WHERE i.carriedToInvoiceId = :targetInvoiceId AND i.balanceAmount > 0 AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID') ORDER BY i.invoiceDate ASC, i.id ASC")
+    List<Invoice> lockCarriedOutstandingForTarget(@Param("targetInvoiceId") Long targetInvoiceId);
+
+    List<Invoice> findByCarriedToInvoiceId(Long carriedToInvoiceId);
 
     @Query("SELECT i FROM Invoice i WHERE i.customer.isActive = true AND " +
             "i.status <> 'MERGED' AND (:warehouseId IS NULL OR i.warehouse.id = :warehouseId) AND " +

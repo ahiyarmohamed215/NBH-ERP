@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class InvoiceReturnPickerTest {
  @Test void customerReturnsStayVisibleAndOnlyUnusedCreditIsSelectable(){
   var notes=mock(CreditNoteRepository.class);var returns=mock(SalesReturnRepository.class);
-  var service=new CreditNoteService(null,null,notes,returns,null,null,null);
+  var service=new CreditNoteService(null,null,notes,returns,null,null,null,null,null);
   var available=SalesReturn.builder().id(1L).returnNumber("SR-1").build();
   var deducted=SalesReturn.builder().id(2L).returnNumber("SR-2").build();
   var cancelled=SalesReturn.builder().id(3L).returnNumber("SR-3").status("CANCELLED").build();

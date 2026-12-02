@@ -32,6 +32,9 @@ public class CreateDeliveryRequest {
 
     private LocalDate scheduledDate;
 
+    private LocalDateTime plannedDeparture;
+    private LocalDateTime plannedArrival;
+
     private LocalDateTime departureTime;
     private LocalDateTime returnTime;
 

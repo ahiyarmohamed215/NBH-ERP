@@ -3,7 +3,7 @@ export {getReturnCondition,getSettlementStatus,getSettlementLabel,canEditSalesRe
 import StatusBadge from '../components/StatusBadge';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
-import {Plus} from 'lucide-react';
+import {ClipboardCheck,Plus,X} from 'lucide-react';
 import {salesReturnApi,salesApi,customerApi} from '../api/apiClient';
 import {useToast} from '../context/ToastContext';
 import {useAuth} from '../context/AuthContext';
@@ -19,6 +19,8 @@ import SalesReturnWorkspace from '../components/SalesReturnWorkspace';
 import {returnMoney,combineReturnDocuments} from '../utils/salesReturnPlan';
 import {printA4Report} from '../utils/printReport';
 import '../views/DeliveryTheme.css';
+import '../views/OnholdBillEditor.css';
+import '../components/OnholdBillsTable.css';
 import '../components/SalesReturnWorkspace.css';
 
 const unwrap=response=>response.data?.data || response.data;
@@ -52,16 +54,42 @@ function ApplyReturnCredit({record,onClose,onApplied}) {
  </form></div>;
 }
 
+function DeliveryReturnReviewModal({draft,onSaved,onClose}) {
+ const dialog=useRef(null);
+ useEffect(()=>{
+  const node=dialog.current;
+  node.showModal?.();
+  return ()=>{ try{ node.close?.(); }catch{} };
+ },[]);
+ return (
+  <dialog ref={dialog} className="trip-entry-dialog trip-return-dialog sales-return-review-dialog" aria-label="Review sales return"
+   onCancel={event=>{event.preventDefault();event.stopPropagation();onClose();}}>
+   <SalesReturnWorkspace
+    initialDeliveryId={draft.deliveryId}
+    initialTripInvoiceId={draft.invoiceId}
+    initialCustomerId={draft.customerId}
+    deliveryCustomerName={draft.customerName || `Customer #${draft.customerId}`}
+    initialDraft={draft}
+    reviewMode
+    portalTarget={dialog}
+    onSaved={onSaved}
+    onClose={onClose}
+   />
+  </dialog>
+ );
+}
+
 export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceChange},ref) {
  const {addToast}=useToast(),{user}=useAuth();
  const {requestStatusChange,statusChangeDialog}=usePurchasingStatusChange();
  const canCreate=hasPermission(user,'SALES_RETURN'),canApply=hasPermission(user,'PAYMENT_CREATE');
- const [returns,setReturns]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState('ALL'),[conditionFilter,setConditionFilter]=useState('ALL'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[editor,setEditor]=useState(false),[viewing,setViewing]=useState(null),[viewingProduct,setViewingProduct]=useState(null),[credit,setCredit]=useState(null),[customersMap,setCustomersMap]=useState({});
- const load=useCallback(async()=>{setLoading(true);setError('');try{const response=await salesReturnApi.search({size:100,sort:'id,desc'});const data=unwrap(response);const list=Array.isArray(data)?data:data?.content || [];setReturns(list.slice().sort(sortNewestFirst));}catch(error){setError(error.response?.data?.message || 'Could not load sales returns. Refresh to retry.');}finally{setLoading(false);}},[]);
- useEffect(()=>{load();},[load]);useDataSync(load,['erp:sales_updated'],[],['sales','returns','payments']);
+ const [returns,setReturns]=useState([]),[reviewDrafts,setReviewDrafts]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState('ALL'),[conditionFilter,setConditionFilter]=useState('ALL'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[editor,setEditor]=useState(false),[showReviewQueue,setShowReviewQueue]=useState(false),[reviewQuery,setReviewQuery]=useState(''),[reviewFrom,setReviewFrom]=useState(''),[reviewTo,setReviewTo]=useState(''),[reviewLoading,setReviewLoading]=useState(false),[reviewingDraft,setReviewingDraft]=useState(null),[viewing,setViewing]=useState(null),[viewingProduct,setViewingProduct]=useState(null),[credit,setCredit]=useState(null),[customersMap,setCustomersMap]=useState({});
+ const loadReviewDrafts=useCallback(async()=>{try{const response=await salesReturnApi.deliveryDrafts();const data=unwrap(response);setReviewDrafts(Array.isArray(data)?data:[]);}catch{}},[]);
+ const load=useCallback(async()=>{setLoading(true);setError('');try{const [retRes,draftsRes]=await Promise.all([salesReturnApi.search({size:100,sort:'id,desc'}),salesReturnApi.deliveryDrafts().catch(()=>({data:[]}))]);const data=unwrap(retRes);const list=Array.isArray(data)?data:data?.content || [];setReturns(list.slice().sort(sortNewestFirst));const draftList=unwrap(draftsRes);setReviewDrafts(Array.isArray(draftList)?draftList:[]);}catch(error){setError(error.response?.data?.message || 'Could not load sales returns. Refresh to retry.');}finally{setLoading(false);}},[]);
+ useEffect(()=>{load();},[load]);useDataSync(load,['erp:sales_updated','erp:delivery_updated'],[],['sales','returns','payments','delivery']);
  useEffect(()=>{let active=true;customerApi.getAll().then(res=>{const list=unwrap(res);if(active && Array.isArray(list)){const map={};for(const c of list){map[c.id]=c;}setCustomersMap(map);}}).catch(()=>{});return()=>{active=false;};},[]);
  const getCustomerAddress=useCallback(row=>row.customerAddress || (row.customerId?customersMap[row.customerId]?.address:'') || '',[customersMap]);
- useEffect(()=>{onWorkspaceChange?.(editor);return()=>onWorkspaceChange?.(false);},[editor,onWorkspaceChange]);
+ useEffect(()=>{onWorkspaceChange?.(Boolean(editor || showReviewQueue));return()=>onWorkspaceChange?.(false);},[editor,showReviewQueue,onWorkspaceChange]);
  useImperativeHandle(ref,()=>({openCreate:()=>{if(canCreate)setEditor(true);}}),[canCreate]);
  const fetchDetails=async row=>{const detail=unwrap(await salesReturnApi.getById(row.id));return detail.documents?.length?detail:combineReturnDocuments(detail.batchReference?unwrap(await salesReturnApi.getBatch(detail.batchReference)):[detail]);};
  const handleCancelReturn = (record) => {
@@ -118,17 +146,96 @@ export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceC
  };
 
  
+ const openReviewDraft=async row=>{
+  if(reviewLoading)return;
+  setReviewLoading(true);
+  try{
+   const response=await salesReturnApi.getDeliveryDraft(row.deliveryId,row.customerId);
+   const draft=unwrap(response);
+   if(!draft || !draft.lines?.length){
+    addToast('This sales return has already been processed.','info');
+    await loadReviewDrafts();
+    return;
+   }
+   setReviewingDraft(draft);
+  }catch(err){
+   addToast(err.response?.data?.message || 'Could not load sales return for review.','error');
+  }finally{
+   setReviewLoading(false);
+  }
+ };
+
  const sorted=[...returns].sort(sortNewestFirst);
  const filtered=sorted.filter(row=>matchesStatus(row,statusFilter) && matchesDateRange(row.returnDate,from,to) && `${row.returnNumber} ${row.customerName} ${row.customerCode} ${getCustomerAddress(row)} ${row.invoiceNumber} ${row.creditNoteNumber || ''} ${row.deliveryNumber || ''} ${row.rejectedDeliveryNumber || ''}`.toLowerCase().includes(query.toLowerCase()));
  const rows=filtered.flatMap(row=>{const items=(row.items || []);if(!items.length)return [row];return items.map((item,index)=>({...row,_item:item,id:items.length===1?row.id:`${row.id}-${index}`}));}).filter(row=>matchesCondition(row,conditionFilter));
- 
+ const reviewDateOf=row=>row.reviewDate || (row.updatedAt?String(row.updatedAt).slice(0,10):'');
+ const reviewRows=reviewDrafts.filter(row=>matchesDateRange(reviewDateOf(row),reviewFrom,reviewTo) && `${row.deliveryNumber || ''} ${row.invoiceNumber || ''} ${row.customerName || ''} ${row.customerAddress || getCustomerAddress(row)}`.toLowerCase().includes(reviewQuery.trim().toLowerCase()));
+
  if(editor)return <SalesReturnWorkspace initialCustomerId={editor.customerId} initialDeliveryId={editor.deliveryId} initialReturn={editor.record} initialEditProductId={editor.productId} onDraftSaved={draft=>{setEditor(false);if(draft?.id){setReturns(prev=>{const remaining=prev.filter(r=>r.id!==draft.id);return [draft,...remaining].sort(sortNewestFirst);});}load();addToast('Sales return draft saved.','success');}} onClose={()=>setEditor(false)} onSaved={created=>{setEditor(false);if(Array.isArray(created) && created.length>0){setReturns(prev=>{const existingIds=new Set(created.map(c=>c.id));const remaining=prev.filter(r=>!existingIds.has(r.id));return [...created,...remaining].sort(sortNewestFirst);});}load();const count=new Set((created || []).map(record=>record.batchReference || record.id)).size;addToast(editor.record && editor.record.status!=='DRAFT'?`Sales return ${editor.record.returnNumber} updated. Balances updated.`:`${count} sales return${count===1?'':'s'} created.`,'success');}}/>;
+ if(showReviewQueue)return <div className="grn-page onhold-editor onhold-warehouse-queue sales-return-review-queue" aria-labelledby="sales-return-review-title">
+  <header className="onhold-review-header">
+   <div className="onhold-review-heading">
+    <span className="onhold-review-symbol"><ClipboardCheck size={20}/></span>
+    <div>
+     <h1 className="erp-dialog-title" id="sales-return-review-title">Sales Return Review</h1>
+     <p>Sales returns added during deliveries. Click a row to review items and create the sales return.</p>
+    </div>
+   </div>
+   <button type="button" className="onhold-review-close" aria-label="Close sales return review" disabled={reviewLoading} onClick={()=>setShowReviewQueue(false)}><X size={18}/></button>
+  </header>
+  <div className="grn-form-body onhold-review-body">
+   <DeliveryDirectory
+    className="sales-return-directory sales-return-review-directory"
+    title="Sales Return Review"
+    rows={reviewRows}
+    query={reviewQuery}
+    onQuery={setReviewQuery}
+    loading={loading || reviewLoading}
+    onRefresh={load}
+    onView={openReviewDraft}
+    emptyState={<SalesTableEmptyState colSpan={7} title={reviewDrafts.length?'No Review Items Match Your Filters':'No Sales Returns Awaiting Review'} description={reviewDrafts.length?'Try adjusting the search or date range.':'Sales returns sent from deliveries will appear here for review.'}/>}
+    filters={<DateRangePicker documentType="Sales Return Review" placeholder="Date Range" from={reviewFrom} to={reviewTo} onChange={(start,end)=>{setReviewFrom(start);setReviewTo(end);}}/>}
+    columns={[
+     {label:'Delivery number',code:true,value:row=>row.deliveryNumber || '—'},
+     {label:'Invoice number',code:true,value:row=>row.invoiceNumber || '—'},
+     {label:'Customer name',className:'onhold-customer-name',render:row=>{
+       const address=row.customerAddress || getCustomerAddress(row);
+       return <>
+        <span>{row.customerName || '—'}</span>
+        {address ? <small className="onhold-customer-address">{address}</small> : null}
+       </>;
+     }},
+     {label:'Date',value:row=>reviewDateOf(row) || '—'},
+     {label:'Items',numeric:true,value:row=>`${row.lineCount || 0} ${Number(row.lineCount)===1?'item':'items'}`},
+     {label:'Status',render:()=><StatusBadge status="PENDING" label="Pending Review"/>},
+    ]}
+   />
+  </div>
+  {reviewingDraft && <DeliveryReturnReviewModal draft={reviewingDraft} onClose={()=>setReviewingDraft(null)} onSaved={created=>{
+   const processed=reviewingDraft;
+   setReviewingDraft(null);
+   if(processed){
+    setReviewDrafts(prev=>prev.filter(d=>!(d.deliveryId===processed.deliveryId && d.customerId===processed.customerId)));
+   }
+   if(Array.isArray(created) && created.length>0){
+    setReturns(prev=>{const existingIds=new Set(created.map(c=>c.id));const remaining=prev.filter(r=>!existingIds.has(r.id));return [...created,...remaining].sort(sortNewestFirst);});
+   }
+   window.dispatchEvent(new Event('erp:sales_updated'));
+   window.dispatchEvent(new Event('erp:delivery_updated'));
+   load();
+   const count=new Set((created || []).map(record=>record.batchReference || record.id)).size || 1;
+   addToast(`${count} sales return${count===1?'':'s'} created.`,'success');
+  }}/>}
+ </div>;
  return <div className="sales-returns-page" data-embedded={embedded}>
   {!embedded && <header className="erp-page-header"><div><h1 className="erp-page-title">Sales Returns</h1><p className="erp-page-description">Return invoiced products and manage customer credit.</p></div></header>}
   {error && <p role="alert" className="sales-return-error">{error}</p>}
   <DeliveryDirectory className="sales-return-directory" title="Sales Returns" rows={rows} query={query} onQuery={setQuery} loading={loading} onRefresh={load} canEdit={row =>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;return canCreate && canEditSalesReturn(orig);}} onEdit={row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;handleEditReturn(orig,row._item?.productId);}} onView={inspectProduct} onPrint={async row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;try{print(await fetchDetails(orig));}catch{addToast('Could not load sales return for printing.','error');}}}
    emptyState={<SalesTableEmptyState colSpan={8} title={returns.length?'No Sales Returns Match Your Filters':'No Sales Returns Found'} description={returns.length?'Try a different search or clear the filters to see more sales returns.':'Click + New Sales Return to return products from a customer invoice.'}/>}
-   toolbarActions={<button type="button" className="erp-button erp-button-primary sales-return-create" disabled={!canCreate} onClick={()=>setEditor(true)}><Plus size={15}/>New Sales Return</button>}
+   toolbarActions={<>
+    <button type="button" className="erp-button erp-button-primary sales-return-create" disabled={!canCreate} onClick={()=>setEditor(true)}><Plus size={15}/>New Sales Return</button>
+    {canCreate && <button type="button" className="erp-button onhold-warehouse-review-button sales-return-review-button" title="Review Sales Returns Sent From Deliveries" onClick={()=>setShowReviewQueue(true)}><ClipboardCheck size={15}/>Sales Return Review{reviewDrafts.length>0?` (${reviewDrafts.length})`:''}</button>}
+   </>}
    filters={<><DateRangePicker documentType="Sales Return" placeholder="Date Range" from={from} to={to} onChange={(from,to)=>{setFrom(from);setTo(to);}}/><FilterSelect searchable={false} aria-label="Sales return status" title="Filter by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="CREDIT_AVAILABLE">Credit Available</option><option value="DEDUCTED_IN_INVOICE">Deducted in Invoice</option><option value="NOT_ADDED_TO_DELIVERY">Not Added to Delivery</option><option value="ADDED_TO_DELIVERY">Added to Delivery</option><option value="RETURNED_TO_CUSTOMER">Returned to Customer</option><option value="DRAFT">Draft</option><option value="CANCELLED">Cancelled</option></FilterSelect><FilterSelect searchable={false} aria-label="Sales return condition" title="Filter by condition" value={conditionFilter} onChange={event=>setConditionFilter(event.target.value)}><option value="ALL">All Conditions</option><option value="GOOD_RETURN">Good Return</option><option value="DAMAGED">Damaged</option><option value="REJECTED">Rejected</option></FilterSelect></>}
    columns={[
     {label:'Return number',code:true,value:row=>row.returnNumber},

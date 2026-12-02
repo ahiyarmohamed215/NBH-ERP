@@ -20,7 +20,14 @@ export default function CustomerOutstandingTable({invoices=[],customerName,onVie
     <td className="erp-table-cell customer-outstanding-number">{money(invoice.netTotal ?? invoice.totalAmount)}</td>
     <td className="erp-table-cell customer-outstanding-number customer-outstanding-paid">{money(invoice.paidAmount)}</td>
     <td className="erp-table-cell customer-outstanding-number customer-outstanding-due">{money(invoice.balanceAmount)}</td>
-    <td className="erp-table-cell customer-outstanding-action"><StatusBadge status={outstandingPaymentStatus(invoice)}/></td>
+    <td className="erp-table-cell customer-outstanding-action">
+      {invoice.carriedToInvoiceNumber ? (
+        <div style={{display:'inline-flex',flexDirection:'column',alignItems:'center',gap:'2px'}}>
+          <StatusBadge status="ADDED_TO_INVOICE" label="Added to Invoice"/>
+          <small style={{fontSize:'11px',color:'#4338ca',fontFamily:'monospace',fontWeight:600}}>{invoice.carriedToInvoiceNumber}</small>
+        </div>
+      ) : <StatusBadge status={outstandingPaymentStatus(invoice)}/>}
+    </td>
     {showActions && <td className="erp-table-cell erp-table-actions customer-outstanding-action"><button type="button" aria-label="Print outstanding invoice" title="Print outstanding invoice" className="erp-table-icon-action" onClick={event=>{event.stopPropagation();onPrint?.(invoice);}}><Printer size={14}/></button></td>}
    </tr>
    {expandedId===invoice.id && renderExpanded && <tr><td colSpan={showActions?8:7} className="customer-outstanding-expanded">{renderExpanded(invoice)}</td></tr>}

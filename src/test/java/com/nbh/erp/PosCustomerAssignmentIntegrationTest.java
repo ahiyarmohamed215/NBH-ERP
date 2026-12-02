@@ -132,10 +132,28 @@ class PosCustomerAssignmentIntegrationTest {
   assertThrows(BusinessException.class,()->groupService.updateGroup(fresh.getId(),transfer));
  }
  @Test void creatingCustomerCannotCombineGroupsOwnedByDifferentStaff(){
-  admin();var a=staff(true);var b=staff(true);var ga=group(a,true);var gb=group(b,true);var ga2=group(a,false);
+  admin();var a=staff(true);var b=staff(true);var ga=group(a,true);var gb=group(b,true);var ga2=group(a,true);var inactiveGroup=group(a,false);
+  var draftGroup=groups.saveAndFlush(CustomerGroup.builder().groupCode(key()).groupName("Draft "+key()).assignedStaff(a).isActive(false).status("DRAFT").build());
   var request=new com.nbh.erp.customer.dto.CreateCustomerRequest();request.setCustomerCode(key());request.setName("New customer");request.setCustomerGroupIds(List.of(ga.getId(),gb.getId()));
   assertThrows(BusinessException.class,()->customerService.createCustomer(request));
+  request.setCustomerGroupIds(List.of(ga.getId(),inactiveGroup.getId()));
+  assertThrows(BusinessException.class,()->customerService.createCustomer(request));
+  request.setCustomerGroupIds(List.of(ga.getId(),draftGroup.getId()));
+  assertThrows(BusinessException.class,()->customerService.createCustomer(request));
   request.setCustomerGroupIds(List.of(ga.getId(),ga2.getId()));var saved=customerService.createCustomer(request);assertEquals(2,customers.findById(saved.getId()).orElseThrow().getCustomerGroups().size());
+  assertEquals(Set.of(ga.getId(),ga2.getId()),Set.copyOf(saved.getCustomerGroupIds()));
+
+  var updateReq=new com.nbh.erp.customer.dto.CreateCustomerRequest();updateReq.setCustomerCode(saved.getCustomerCode());updateReq.setName("Updated customer");
+  updateReq.setCustomerGroupIds(List.of(ga.getId(),inactiveGroup.getId()));
+  assertThrows(BusinessException.class,()->customerService.updateCustomer(saved.getId(),updateReq));
+  updateReq.setCustomerGroupIds(List.of(ga2.getId()));
+  var updated=customerService.updateCustomer(saved.getId(),updateReq);
+  assertEquals(List.of(ga2.getId()),updated.getCustomerGroupIds());
+  assertEquals(1,customers.findById(saved.getId()).orElseThrow().getCustomerGroups().size());
+  updateReq.setCustomerGroupIds(List.of());
+  var cleared=customerService.updateCustomer(saved.getId(),updateReq);
+  assertTrue(cleared.getCustomerGroupIds().isEmpty());
+  assertNull(cleared.getCustomerGroupId());
  }
  @Test @Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
  void concurrentGroupAssignmentsCannotGiveOneCustomerToTwoStaff() throws Exception {

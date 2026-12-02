@@ -1,10 +1,10 @@
 import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
 import {hasPermission, canAccessTab} from '../utils/moduleAccess';
 import {conflictingCustomerGroup} from '../utils/customerGroupAssignment';
+import {staffCode} from '../utils/staffCode';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
-import { createPortal } from 'react-dom';
-import { Trash2, ChevronDown } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import DirectoryEmptyState from '../components/DirectoryEmptyState';
@@ -14,13 +14,13 @@ import CustomerEditorModal from '../components/CustomerEditorModal';
 import FilterSelect from '../components/FilterSelect';
 import SearchBar from '../components/SearchBar';
 import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
-import { dateRangePosition } from '../components/DateRangePicker';
 import './CustomersHub.css';
 import '../components/PurchaseProductSearch.css';
 import '../components/PurchaseInspectionModal.css';
 import './GrnView.css';
 import useRecordDeletion from '../hooks/useRecordDeletion';
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { RemovalDialog } from '../hooks/usePurchaseItemRemoval';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   customerApi,
   salesmanApi,
@@ -66,7 +66,7 @@ import CustomerMonthlyRangeHub from './CustomerMonthlyRangeHub';
 export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, deliveryMode = false, onWorkspaceChange, routeParams = {}, onNavigate, setDocumentLabel }) {
   const { user } = useAuth();
   const canEditCustomer = canEditModule(user, deliveryMode ? 'DELIVERY' : 'CUSTOMER');
-  const customerDeletion=useRecordDeletion('CUSTOMER','Customer',()=>loadInitialData());
+  const customerDeletion=useRecordDeletion('CUSTOMER','Customer',async()=>{handleCloseCustomerModal();await loadInitialData();});
   const routeDeletion=useRecordDeletion('DELIVERY_ROUTE','Delivery route',async()=>{handleCloseRouteView();await loadInitialData();});
   const groupDeletion=useRecordDeletion('CUSTOMER_GROUP','Customer group',async()=>{handleCloseRouteView();await loadInitialData();});
   const {requestStatusChange:requestRouteStatusChange,statusChangeDialog:routeStatusDialog}=usePurchasingStatusChange();
@@ -85,10 +85,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   const [salesmen, setSalesmen] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // Customer List Filters (Defaults to ALL so all statuses and all groups are shown by default)
+  // Customer List Filters (Defaults to ALL so all statuses are shown by default)
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'INACTIVE'
-  const [groupFilter, setGroupFilter] = useState('ALL'); // 'ALL' | groupId
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'INACTIVE' | 'DRAFT'
 
   // Customer Add/Edit Modal
   const [showCustomerModal, setShowCustomerModal] = useState(false);
@@ -101,6 +100,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     email: '',
     address: '',
     creditLimit: '0',
+    customerGroupIds: [],
   });
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [viewingCustomer, setViewingCustomer] = useState(null);
@@ -140,9 +140,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   // Inline Route View state (replaces all popups for Groups & Routes)
   const [selectedRoute, setSelectedRoute] = useState(null);
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
-  const isGroupCreateWorkspace = !deliveryMode && isCreatingRoute;
   const [routeNameRequired, setRouteNameRequired] = useState(false);
   const [routeModalMode, setRouteModalMode] = useState('view'); // 'view' or 'edit'
+  const isGroupCreateWorkspace = !deliveryMode && (isCreatingRoute || (Boolean(selectedRoute) && routeModalMode === 'edit'));
   const [groupStatusFilter, setGroupStatusFilter] = useState('all'); // 'all', 'active', 'inactive'
   const [routeEditForm, setRouteEditForm] = useState({
     name: '',
@@ -153,6 +153,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     selectedCustomerIds: [],
   });
   const [customerSearchInRoute, setCustomerSearchInRoute] = useState('');
+  const [pendingGroupCustomerRemoval, setPendingGroupCustomerRemoval] = useState(null);
   const [routeSearchTerm, setRouteSearchTerm] = useState('');
 
   // Staff search state in group edit form
@@ -171,9 +172,11 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       setActiveTab(
         activeSubTab === 'groups' || activeSubTab === 'routes'
           ? 'groups'
-          : activeSubTab === 'targets' || activeSubTab === 'ranges'
-              ? 'targets'
-              : 'list'
+          : activeSubTab === 'customer-range'
+              ? 'customer-range'
+              : activeSubTab === 'targets' || activeSubTab === 'ranges'
+                  ? 'targets'
+                  : 'list'
       );
     }
   }, [activeSubTab]);
@@ -239,7 +242,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
           combinedStaff.push({
             id: String(s.id),
             name: name,
-            salesmanCode: s.employeeCode || s.salesmanCode || s.code || 'EMP',
+            salesmanCode: s.employeeCode || s.salesmanCode || s.code || staffCode(s),
             role: 'POS staff',
             phone: s.phone || '',
           });
@@ -268,8 +271,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             isActive: isDraftGroup ? false : (r.isActive !== undefined ? r.isActive : true),
             salesmanId: r.assignedStaffId || r.salesRepId ? String(r.assignedStaffId || r.salesRepId) : '',
             salesmanName: r.assignedStaffName || r.salesRepName || '',
+            salesmanCode: r.assignedStaffCode || r.salesRepCode || r.salesmanCode || '',
             assignedStaffId: r.assignedStaffId || r.salesRepId ? String(r.assignedStaffId || r.salesRepId) : '',
             assignedStaffName: r.assignedStaffName || r.salesRepName || '',
+            assignedStaffCode: r.assignedStaffCode || r.salesRepCode || r.salesmanCode || '',
             customerIds: (r.customerIds || []).map(String),
             createdAt: r.createdAt || new Date().toISOString(),
             status: isDraftGroup ? 'DRAFT' : (r.status || (r.isActive !== false ? 'ACTIVE' : 'INACTIVE')),
@@ -307,93 +312,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     ...(deliveryMode?['erp:delivery_updated']:[]),
   ]);
 
-  const [rangeSection, setRangeSection] = useState('dashboard');
-  const [rangeNavOpen, setRangeNavOpen] = useState(false);
-  const [rangeNavPosition, setRangeNavPosition] = useState({});
-  const rangeTabRef = useRef(null);
-  const rangeNavMenuRef = useRef(null);
-  const rangeNavCloseTimerRef = useRef(null);
-  const rangeNavHoverOpenRef = useRef(false);
-
-  const openRangeNav = (fromHover = false) => {
-    if (rangeNavCloseTimerRef.current) {
-      clearTimeout(rangeNavCloseTimerRef.current);
-      rangeNavCloseTimerRef.current = null;
-    }
-    if (fromHover && !rangeNavOpen) {
-      rangeNavHoverOpenRef.current = true;
-    }
-    setRangeNavOpen(true);
-  };
-
-  const scheduleCloseRangeNav = () => {
-    if (rangeNavCloseTimerRef.current) {
-      clearTimeout(rangeNavCloseTimerRef.current);
-    }
-    rangeNavCloseTimerRef.current = setTimeout(() => {
-      rangeNavCloseTimerRef.current = null;
-      rangeNavHoverOpenRef.current = false;
-      setRangeNavOpen(false);
-    }, 140);
-  };
-
-  useEffect(() => () => {
-    if (rangeNavCloseTimerRef.current) {
-      clearTimeout(rangeNavCloseTimerRef.current);
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!rangeNavOpen) return;
-    const anchorEl = rangeTabRef.current;
-    if (!anchorEl) return;
-    const reposition = () => {
-      const rect = anchorEl.getBoundingClientRect();
-      const viewport = window.visualViewport;
-      const next = dateRangePosition(
-        rect,
-        {
-          width: viewport?.width || window.innerWidth,
-          height: viewport?.height || window.innerHeight,
-          left: viewport?.offsetLeft || 0,
-          top: viewport?.offsetTop || 0,
-        },
-        rangeNavMenuRef.current?.getBoundingClientRect().height || 96,
-        Math.max(190, rect.width)
-      );
-      setRangeNavPosition((previous) =>
-        Object.keys(next).every((k) => previous[k] === next[k]) ? previous : next
-      );
-    };
-    const handleOutside = (event) => {
-      if (!anchorEl.contains(event.target) && !rangeNavMenuRef.current?.contains(event.target)) {
-        setRangeNavOpen(false);
-      }
-    };
-    const handleKeydown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setRangeNavOpen(false);
-        anchorEl.focus();
-      }
-    };
-    reposition();
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
-    document.addEventListener('pointerdown', handleOutside);
-    document.addEventListener('keydown', handleKeydown);
-    return () => {
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
-      document.removeEventListener('pointerdown', handleOutside);
-      document.removeEventListener('keydown', handleKeydown);
-    };
-  }, [rangeNavOpen]);
+  const [isRangeEditorOpen, setIsRangeEditorOpen] = useState(false);
 
   const handleTabChange = (tabId) => {
-    if (tabId !== 'targets') {
-      setRangeNavOpen(false);
-    }
     setActiveTab(tabId);
     if (onSubTabChange) {
       onSubTabChange(tabId);
@@ -441,6 +362,37 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     return null;
   };
 
+  const getCustomerStaff = (customerId) => {
+    const assigned = getCustomerRoutes(customerId);
+    const staffList = [];
+    const seenStaff = new Set();
+    assigned.forEach((group) => {
+      const staffId = group.assignedStaffId || group.salesmanId || group.salesRepId;
+      const matchedStaff = staffId
+        ? salesmen.find((s) => String(s.id) === String(staffId))
+        : null;
+      const name = String(group.assignedStaffName || group.salesmanName || group.salesRepName || matchedStaff?.name || '').trim();
+      const code = String(
+        group.assignedStaffCode ||
+        group.salesRepCode ||
+        group.salesmanCode ||
+        matchedStaff?.salesmanCode ||
+        matchedStaff?.employeeCode ||
+        (staffId != null && staffId !== '' ? staffCode({ id: staffId }) : '')
+      ).trim();
+      if (!name && !code) return;
+      const key = staffId ? `id:${staffId}` : `name:${name.toLowerCase()}`;
+      if (seenStaff.has(key)) return;
+      seenStaff.add(key);
+      staffList.push({
+        id: staffId ? String(staffId) : key,
+        name: name || '—',
+        code,
+      });
+    });
+    return staffList;
+  };
+
   const customerStatus = c => c?.draft || c?.status === 'DRAFT' ? 'DRAFT' : (c?.isActive ?? c?.active) ? 'ACTIVE' : 'INACTIVE';
   const isCustomerActive = c => customerStatus(c) === 'ACTIVE';
 
@@ -449,17 +401,6 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     return customers.filter((c) => {
       if (statusFilter !== 'ALL' && customerStatus(c) !== statusFilter) return false;
 
-      const cRoutes = getCustomerRoutes(c.id);
-
-      if (groupFilter !== 'ALL') {
-        const matchesGroup =
-          cRoutes.some((r) => String(r.id) === String(groupFilter)) ||
-          String(c.customerGroupId || c.routeId) === String(groupFilter) ||
-          (Array.isArray(c.customerGroupIds) && c.customerGroupIds.some((id) => String(id) === String(groupFilter))) ||
-          (Array.isArray(c.routeIds) && c.routeIds.some((id) => String(id) === String(groupFilter)));
-        if (!matchesGroup) return false;
-      }
-
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
         const code = (c.code || c.customerCode || '').toLowerCase();
@@ -467,8 +408,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         const contact = (c.contactPerson || '').toLowerCase();
         const phone = (c.phone || '').toLowerCase();
         const email = (c.email || '').toLowerCase();
-        const routeNames = cRoutes.map((r) => r.name.toLowerCase()).join(' ');
-        if (!code.includes(q) && !name.includes(q) && !contact.includes(q) && !phone.includes(q) && !email.includes(q) && !routeNames.includes(q)) {
+        const routeNames = getCustomerRoutes(c.id).map((r) => r.name.toLowerCase()).join(' ');
+        const staffText = getCustomerStaff(c.id).map((s) => `${s.name} ${s.code}`.toLowerCase()).join(' ');
+        if (!code.includes(q) && !name.includes(q) && !contact.includes(q) && !phone.includes(q) && !email.includes(q) && !routeNames.includes(q) && !staffText.includes(q)) {
           return false;
         }
       }
@@ -482,7 +424,12 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       }
       return Number(b.id || 0) - Number(a.id || 0);
     });
-  }, [customers, statusFilter, groupFilter, searchTerm, routes]);
+  }, [customers, statusFilter, searchTerm, routes, salesmen]);
+
+  const activeCustomerGroups = useMemo(
+    () => routes.filter((r) => r.status !== 'DRAFT' && !r.isDraft && r.status !== 'INACTIVE' && r.isActive !== false),
+    [routes]
+  );
 
   // Filtered Routes based on route search term and status filter
   const filteredRoutes = useMemo(() => {
@@ -549,6 +496,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       email: '',
       address: '',
       creditLimit: '0',
+      customerGroupIds: [],
     });
     setShowCustomerModal(true);
   };
@@ -564,6 +512,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       email: c.email || '',
       address: c.address || '',
       creditLimit: c.creditLimit ? String(c.creditLimit) : '0',
+      customerGroupIds: getCustomerRoutes(c.id).map((group) => String(group.id)),
     });
     setShowCustomerModal(true);
   };
@@ -582,6 +531,9 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
     try {
       setSavingCustomer(true);
+      const selectedGroupIds = (customerForm.customerGroupIds || [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0);
       const payload = {
         code: customerForm.code.trim().toUpperCase() || undefined,
         customerCode: customerForm.code.trim().toUpperCase() || undefined,
@@ -591,6 +543,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         email: customerForm.email.trim(),
         address: customerForm.address.trim(),
         creditLimit: parseFloat(customerForm.creditLimit) || 0,
+        customerGroupId: selectedGroupIds[0] || null,
+        customerGroupIds: selectedGroupIds,
         draft,
       };
 
@@ -614,11 +568,11 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   // -------------------------------------------------------------
   // Route / Group Management Actions (Inline View - No Popups)
   // -------------------------------------------------------------
-  const handleOpenRouteView = (route) => {
+  const handleOpenRouteView = (route, mode = 'view') => {
     setRouteNameRequired(false);
     setSelectedRoute(route);
     setIsCreatingRoute(false);
-    setRouteModalMode('view'); // Show read-only view mode first, not edit mode
+    setRouteModalMode(mode); // 'view' opens popup details, 'edit' opens full-page edit workspace
     const staffId = route.salesmanId || route.assignedStaffId || '';
     const st = salesmen.find((s) => String(s.id) === String(staffId));
     setRouteEditForm({
@@ -636,6 +590,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     setInlineCustomerSearch('');
     setIsInlineCustomerSearchOpen(false);
     setCustomerSearchInRoute('');
+    setPendingGroupCustomerRemoval(null);
   };
 
   const handleOpenCreateRouteView = () => {
@@ -658,6 +613,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     setInlineCustomerSearch('');
     setIsInlineCustomerSearchOpen(false);
     setCustomerSearchInRoute('');
+    setPendingGroupCustomerRemoval(null);
   };
 
   const handleCloseRouteView = () => {
@@ -666,6 +622,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     setIsCreatingRoute(false);
     setRouteModalMode('view');
     setCustomerSearchInRoute('');
+    setPendingGroupCustomerRemoval(null);
     setStaffSearchQuery('');
     setIsStaffSearchOpen(false);
     setInlineCustomerSearch('');
@@ -816,8 +773,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
           isActive: createdDraft ? false : (created.isActive !== undefined ? created.isActive : true),
           salesmanId: assignedId ? String(assignedId) : '',
           salesmanName: created.assignedStaffName || created.salesRepName || salesmanName,
+          salesmanCode: created.assignedStaffCode || created.salesRepCode || assignedSalesman?.salesmanCode || '',
           assignedStaffId: assignedId ? String(assignedId) : '',
           assignedStaffName: created.assignedStaffName || created.salesRepName || salesmanName,
+          assignedStaffCode: created.assignedStaffCode || created.salesRepCode || assignedSalesman?.salesmanCode || '',
           customerIds: (created.customerIds || []).map(String),
           createdAt: created.createdAt || new Date().toISOString(),
         };
@@ -843,8 +802,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
           isActive: updatedDraft ? false : (updated.isActive !== undefined ? updated.isActive : nextActive),
           salesmanId: assignedId ? String(assignedId) : '',
           salesmanName: updated.assignedStaffName || updated.salesRepName || salesmanName,
+          salesmanCode: updated.assignedStaffCode || updated.salesRepCode || assignedSalesman?.salesmanCode || '',
           assignedStaffId: assignedId ? String(assignedId) : '',
           assignedStaffName: updated.assignedStaffName || updated.salesRepName || salesmanName,
+          assignedStaffCode: updated.assignedStaffCode || updated.salesRepCode || assignedSalesman?.salesmanCode || '',
           customerIds: (updated.customerIds || []).map(String),
           createdAt: selectedRoute.createdAt || new Date().toISOString(),
         };
@@ -1060,14 +1021,14 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
     });
   };
 
-  const isFiltered = Boolean(searchTerm.trim() || statusFilter !== 'ALL' || groupFilter !== 'ALL');
+  const isFiltered = Boolean(searchTerm.trim() || statusFilter !== 'ALL');
   const handleResetFilters = () => {
     setSearchTerm('');
     setStatusFilter('ALL');
-    setGroupFilter('ALL');
   };
 
-  const isFocusedWorkspace = Boolean(showCustomerModal || isGroupCreateWorkspace);
+  const rangeEditorActive = (activeTab === 'targets' || activeTab === 'customer-range') && isRangeEditorOpen;
+  const isFocusedWorkspace = Boolean(showCustomerModal || isGroupCreateWorkspace || rangeEditorActive);
 
   return (
     <div className={`erp-page customers-page purchasing-no-shadows${isFocusedWorkspace ? ' inventory-allocation-focus' : ''}`}
@@ -1093,6 +1054,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         <CustomerEditorModal
           form={customerForm}
           setForm={setCustomerForm}
+          customerGroups={activeCustomerGroups}
           editing={editingCustomer}
           saving={savingCustomer}
           canEditCustomer={canEditCustomer}
@@ -1102,7 +1064,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       ) : (
         <>
           {/* Page Header (Fixed / Sticky to Desktop Screen) */}
-      {!deliveryMode && !isGroupCreateWorkspace && <div className="erp-page-header"
+      {!deliveryMode && !isGroupCreateWorkspace && !rangeEditorActive && <div className="erp-page-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -1125,7 +1087,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       </div>}
 
       {/* Subtabs Bar (Underline Style matching EmployeesHub - Fixed / Sticky) */}
-      {!deliveryMode && !isGroupCreateWorkspace && <ErpTabs module="customers"
+      {!deliveryMode && !isGroupCreateWorkspace && !rangeEditorActive && <ErpTabs module="customers"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -1149,94 +1111,20 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
           <Users size={16} /> Customer Groups
         </ErpTab>
 
-        <ErpTab ref={rangeTabRef} tabId="targets" data-active={activeTab === 'targets'} aria-pressed={activeTab === 'targets'}
+        <ErpTab tabId="targets" data-active={activeTab === 'targets'} aria-pressed={activeTab === 'targets'}
           type="button"
-          aria-haspopup="menu"
-          aria-expanded={rangeNavOpen}
-          onMouseEnter={() => openRangeNav(true)}
-          onMouseLeave={scheduleCloseRangeNav}
-          onClick={() => {
-            if (activeTab !== 'targets') {
-              handleTabChange('targets');
-              rangeNavHoverOpenRef.current = false;
-              openRangeNav(false);
-            } else if (rangeNavHoverOpenRef.current) {
-              rangeNavHoverOpenRef.current = false;
-              openRangeNav(false);
-            } else {
-              setRangeNavOpen((prev) => !prev);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              if (activeTab !== 'targets') handleTabChange('targets');
-              rangeNavHoverOpenRef.current = false;
-              openRangeNav(false);
-              setTimeout(() => rangeNavMenuRef.current?.querySelector('[role="menuitem"]')?.focus(), 0);
-            } else if (e.key === 'Escape' && rangeNavOpen) {
-              e.preventDefault();
-              rangeNavHoverOpenRef.current = false;
-              setRangeNavOpen(false);
-            }
-          }}
+          onClick={() => handleTabChange('targets')}
         >
-          <Target size={16} /> Range & Targets <ChevronDown size={14} className="customers-nav-chevron" aria-hidden="true" />
+          <Target size={16} /> Range & Targets
+        </ErpTab>
+
+        <ErpTab tabId="customer-range" data-active={activeTab === 'customer-range'} aria-pressed={activeTab === 'customer-range'}
+          type="button"
+          onClick={() => handleTabChange('customer-range')}
+        >
+          <UserCheck size={16} /> Customer Range
         </ErpTab>
       </ErpTabs>}
-      {rangeNavOpen && !deliveryMode && !isGroupCreateWorkspace && canAccessTab(user, 'customers', 'targets') && createPortal(
-        <div
-          ref={rangeNavMenuRef}
-          className="customers-range-nav-menu purchasing-no-shadows"
-          role="menu"
-          aria-label="Range & Targets sections"
-          style={rangeNavPosition}
-          onMouseEnter={() => openRangeNav(false)}
-          onMouseLeave={scheduleCloseRangeNav}
-          onKeyDown={(e) => {
-            const items = [...(rangeNavMenuRef.current?.querySelectorAll('[role="menuitem"]') || [])];
-            const index = items.indexOf(document.activeElement);
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault();
-              const next = index < 0 ? 0 : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-              items[next]?.focus();
-            } else if (e.key === 'Home') {
-              e.preventDefault();
-              items[0]?.focus();
-            } else if (e.key === 'End') {
-              e.preventDefault();
-              items.at(-1)?.focus();
-            } else if (e.key === 'Tab') {
-              setRangeNavOpen(false);
-            }
-          }}
-        >
-          {[
-            { id: 'setup', label: 'Range Tiers' },
-            { id: 'dashboard', label: 'Customer Range' },
-          ].map((item) => {
-            const selected = activeTab === 'targets' && rangeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                data-selected={selected}
-                onClick={() => {
-                  rangeNavHoverOpenRef.current = false;
-                  setRangeSection(item.id);
-                  handleTabChange('targets');
-                  setRangeNavOpen(false);
-                }}
-              >
-                <span>{item.label}</span>
-                {selected && <Check size={14} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </div>,
-        document.body
-      )}
 
       {/* ------------------------------------------------------------- */}
       {/* TAB 1: Customer List View                                    */}
@@ -1261,7 +1149,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             value={searchTerm}
             onChange={event => setSearchTerm(event.target.value)}
             onClear={() => setSearchTerm('')}
-            placeholder="Search customers by code, name, phone..."
+            placeholder="Search customers by code, name, staff, phone..."
             ariaLabel="Search customers"
             searchSibling={
               <button type="button" disabled={!hasPermission(user,'CUSTOMER_MANAGE')}
@@ -1271,10 +1159,6 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
               </button>
             }
             controls={<>
-              <FilterSelect value={groupFilter} onChange={event => setGroupFilter(event.target.value)} aria-label="Customer group filter" style={{width:180}}>
-                <option value="ALL">All Groups</option>
-                {routes.map(route => <option key={route.id} value={String(route.id)}>{route.name || route.groupName || route.routeName}</option>)}
-              </FilterSelect>
               <FilterSelect value={statusFilter} onChange={event => setStatusFilter(event.target.value)} aria-label="Customer status filter" style={{width:140}}>
                 <option value="ALL">All Statuses</option><option value="ACTIVE">Active</option>
                 <option value="INACTIVE">Inactive</option><option value="DRAFT">Draft</option>
@@ -1310,10 +1194,10 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                      CUSTOMER NAME & CODE
+                      CUSTOMER
                     </th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
-                      CUSTOMER GROUP
+                      ASSIGNED STAFF
                     </th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>
                       CONTACT PERSON
@@ -1353,7 +1237,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                     filteredCustomers.map((c) => {
                       const active = isCustomerActive(c);
                       const code = c.code || c.customerCode;
-                      const assignedRoutes = getCustomerRoutes(c.id);
+                      const assignedStaff = getCustomerStaff(c.id);
 
                       return (
                         <tr
@@ -1383,28 +1267,18 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                               </div>
                           </td>
 
-                          <td className="erp-table-cell" style={{ color: '#334155', fontWeight: 500 }}>
-                            {assignedRoutes.length > 0 ? (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                {assignedRoutes.map((r) => (
-                                  <span
-                                    key={r.id}
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      backgroundColor: '#eff6ff',
-                                      color: '#1d4ed8',
-                                      border: '1px solid #dbeafe',
-                                      borderRadius: '5px',
-                                      padding: '2px 8px',
-                                      fontSize: 'var(--erp-text-caption)',
-                                      fontWeight: 500,
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    <Users size={11} color="#2563eb" /> {r.name}
-                                  </span>
+                          <td className="erp-table-cell">
+                            {assignedStaff.length > 0 ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                {assignedStaff.map((staff) => (
+                                  <div key={staff.id}>
+                                    <div style={{ fontWeight: 600, color: '#0f172a', fontSize: 'var(--erp-text-field)', lineHeight: '1.25' }}>
+                                      {staff.name}
+                                    </div>
+                                    <div style={{ fontSize: 'var(--erp-text-caption)', color: '#64748b', fontFamily: 'monospace', fontWeight: 500, marginTop: '2px' }}>
+                                      {staff.code || 'NO CODE'}
+                                    </div>
+                                  </div>
                                 ))}
                               </div>
                             ) : (
@@ -1438,7 +1312,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                           <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                               {/* Edit, print, delete */}
-                              {canEditCustomer && <button disabled={customerStatus(c) === 'INACTIVE'} aria-label="Edit Customer" className="erp-table-icon-action"
+                              {canEditCustomer && <button aria-label="Edit Customer" className="erp-table-icon-action"
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1517,7 +1391,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             ref={groupDialogRef}
             role="dialog"
             aria-modal="false"
-            aria-label={groupText(isCreatingRoute ? 'Create Customer Group' : 'Customer Group Details')}
+            aria-label={groupText(isCreatingRoute ? 'Create Customer Group' : routeModalMode === 'edit' ? 'Edit Customer Group' : 'Customer Group Details')}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -2244,13 +2118,26 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                 </button>
               }
               controls={
-                <FilterSelect value={groupStatusFilter} onChange={event => setGroupStatusFilter(event.target.value)}
-                  aria-label="Group status filter" style={{width:140}}>
-                  <option value="all">All Statuses</option>
-                  <option value="draft">Draft</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </FilterSelect>
+                <>
+                  <FilterSelect value={groupStatusFilter} onChange={event => setGroupStatusFilter(event.target.value)}
+                    aria-label="Group status filter" style={{width:140}}>
+                    <option value="all">All Statuses</option>
+                    <option value="draft">Draft</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </FilterSelect>
+                  {(groupStatusFilter !== 'all' || Boolean(routeSearchTerm.trim())) && (
+                    <button
+                      type="button"
+                      className="erp-button customers-reset"
+                      aria-label="Reset group filters"
+                      onClick={() => { setGroupStatusFilter('all'); setRouteSearchTerm(''); }}
+                      title="Reset all filters to default"
+                    >
+                      <X size={13}/> Reset
+                    </button>
+                  )}
+                </>
               }
               onPrint={handlePrintCustomerGroupsReport}
               onRefresh={() => loadInitialData({manual:true})}
@@ -2355,6 +2242,21 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
               </FilterSelect>
+
+              {(groupStatusFilter !== 'all' || Boolean(routeSearchTerm.trim())) && (
+                <button
+                  type="button"
+                  className="erp-button customers-reset delivery-filter-reset"
+                  aria-label={deliveryMode ? 'Reset route filters' : 'Reset group filters'}
+                  onClick={() => {
+                    setGroupStatusFilter('all');
+                    setRouteSearchTerm('');
+                  }}
+                  title="Reset all filters to default"
+                >
+                  <X size={13} /> Reset
+                </button>
+              )}
 
               {/* Print Groups Directory A4 (Icon Only) */}
               <button
@@ -2516,8 +2418,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
                         <StatusBadge
                           status={route.status === 'DRAFT' || route.isDraft ? 'DRAFT' : isGroupActive ? 'ACTIVE' : 'INACTIVE'}
-                          label={route.status === 'DRAFT' || route.isDraft ? 'Draft' : undefined}
-                          title={`Status: ${route.status === 'DRAFT' || route.isDraft ? 'Draft' : isGroupActive ? 'Active' : 'Inactive'}`}
+                          label={!deliveryMode && (route.status === 'DRAFT' || route.isDraft) ? 'DRAFT' : undefined}
+                          title={`Status: ${route.status === 'DRAFT' || route.isDraft ? (deliveryMode ? 'Draft' : 'DRAFT') : isGroupActive ? (deliveryMode ? 'Active' : 'ACTIVE') : (deliveryMode ? 'Inactive' : 'INACTIVE')}`}
                         />
                       </div>
 
@@ -2546,6 +2448,20 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                         </span>
 
                         <div className="erp-row-actions grn-style-actions customer-group-card-actions">
+                          {!deliveryMode && canEditCustomer && (
+                            <button
+                              className="erp-table-icon-action"
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenRouteView(route, 'edit');
+                              }}
+                              aria-label={`Edit customer group ${route.name}`}
+                              title="Edit customer group"
+                            >
+                              <Edit2 size={13} aria-hidden="true" />
+                            </button>
+                          )}
                           <button
                             className="erp-table-icon-action"
                             type="button"
@@ -2574,17 +2490,13 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       {/* ------------------------------------------------------------- */}
       {/* MODAL: Customer Group & Route View Popup (Split 2 Columns)   */}
       {/* ------------------------------------------------------------- */}
-      {groupDeletion.deletionDialog}
-      {groupStatusDialog}
-      {routeDeletion.deletionDialog}
-      {routeStatusDialog}
       {(!deliveryMode && selectedRoute && routeModalMode === 'view' && !isCreatingRoute) ? (
         <CustomerGroupDetailsView
           group={selectedRoute} customers={assignedCustomerList} canManage={canEditCustomer}
           onClose={handleCloseRouteView} onPrint={()=>handlePrintCustomerGroup(selectedRoute)}
-          onEdit={()=>{handleOpenRouteView(selectedRoute);setRouteModalMode('edit');}}
+          onEdit={()=>handleOpenRouteView(selectedRoute, 'edit')}
           onStatusChange={()=>handleToggleRouteActive(selectedRoute)}
-          onDelete={()=>{const group=selectedRoute;handleCloseRouteView();groupDeletion.requestDeletion(group);}}
+          onDelete={() => groupDeletion.requestDeletion(selectedRoute)}
         />
       ) : ((selectedRoute && routeModalMode === 'view') || (!deliveryMode && (selectedRoute || isCreatingRoute))) && (
         <div
@@ -2596,7 +2508,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             ref={groupDialogRef}
             role={isGroupCreateWorkspace ? 'region' : 'dialog'}
             aria-modal={isGroupCreateWorkspace ? undefined : true}
-            aria-label={groupText(isCreatingRoute ? 'Create Customer Group' : 'Customer Group Details')}
+            aria-label={groupText(isCreatingRoute ? 'Create Customer Group' : routeModalMode === 'edit' ? 'Edit Customer Group' : 'Customer Group Details')}
             style={{
               width: '100%',
               maxWidth: isGroupCreateWorkspace ? 'none' : '1040px',
@@ -3398,24 +3310,6 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    {selectedRoute && (
-                      <button className="erp-button"
-                        type="button"
-                        onClick={() => setRouteModalMode('view')}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '5px 12px',
-                          border: '1px solid #e2e8f0',
-                          backgroundColor: '#ffffff',
-                          color: '#475569',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <ArrowLeft size={13} /> Back to View
-                      </button>
-                    )}
                     <button
                       type="button"
                       className="purchase-inspection-close allocation-header-close"
@@ -3982,12 +3876,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                                   <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }}>
                                     <button data-tone="danger" aria-label={groupText('Remove customer from group')} className="erp-button erp-table-icon-action"
                                       type="button"
-                                      onClick={() => {
-                                        setRouteEditForm({
-                                          ...routeEditForm,
-                                          selectedCustomerIds: routeEditForm.selectedCustomerIds.filter((id) => id !== String(c.id)),
-                                        });
-                                      }}
+                                      onClick={() => setPendingGroupCustomerRemoval(c)}
                                       style={{
                                         border: 'none',
                                         backgroundColor: 'transparent',
@@ -4042,6 +3931,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                     className="erp-button"
                     type="button"
                     onClick={() => {
+                      setPendingGroupCustomerRemoval(null);
                       if (selectedRoute) {
                         setRouteModalMode('view');
                       } else {
@@ -4078,16 +3968,18 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
 
       {/* ------------------------------------------------------------- */}
-      {/* TAB 4: Customer Range & Targets                               */}
+      {/* TAB 4: Customer Range & Targets / Customer Range             */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'targets' && (
+      {(activeTab === 'targets' || activeTab === 'customer-range') && (
         <CustomerMonthlyRangeHub
           customers={customers}
           salesmen={salesmen}
           routes={routes}
           canEdit={canEditModule(user,'CUSTOMER_TARGET')}
           addToast={addToast}
-          activeView={rangeSection}
+          activeView={activeTab === 'customer-range' ? 'dashboard' : 'setup'}
+          onViewChange={(nextView) => handleTabChange(nextView === 'dashboard' ? 'customer-range' : 'targets')}
+          onEditorOpenChange={setIsRangeEditorOpen}
         />
       )}
 
@@ -4098,12 +3990,33 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         onClose={handleCloseCustomerModal}
         onEdit={() => {const customer = viewingCustomer; setViewingCustomer(null); handleOpenEditCustomer(customer);}}
         onStatusChange={() => handleCustomerStatusChange(viewingCustomer)}
-        onDelete={() => {const customer = viewingCustomer; setViewingCustomer(null); customerDeletion.requestDeletion(customer);}}
+        onDelete={() => customerDeletion.requestDeletion(viewingCustomer)}
         onPrint={() => handlePrintSingleCustomer(viewingCustomer)}/>}
 
         </>
       )}
 
+      {groupStatusDialog}
+      {groupDeletion.deletionDialog}
+      {pendingGroupCustomerRemoval && (
+        <RemovalDialog
+          item={pendingGroupCustomerRemoval}
+          title={groupText('Remove customer from group?')}
+          description={groupText('Are you sure you want to remove this customer from the table?')}
+          confirmLabel="Remove customer"
+          onClose={() => setPendingGroupCustomerRemoval(null)}
+          onConfirm={() => {
+            const targetId = String(pendingGroupCustomerRemoval.id);
+            setRouteEditForm((prev) => ({
+              ...prev,
+              selectedCustomerIds: prev.selectedCustomerIds.filter((id) => id !== targetId),
+            }));
+            setPendingGroupCustomerRemoval(null);
+          }}
+        />
+      )}
+      {routeStatusDialog}
+      {routeDeletion.deletionDialog}
       {customerStatusDialog}
       {customerDeletion.deletionDialog}
     </div>

@@ -30,6 +30,17 @@ test('invoice balance follows first invoice, partial payment, carry forward and 
  assert.equal(applied.balanceAmount,50,'Already allocated advance is not deducted twice');
 });
 
+test('account totals only affect the payable on the invoice with the carried balance',()=>{
+ const invoice={netTotal:100,balanceAmount:100,customerOutstandingBalance:50,customerAdvanceBalance:30};
+ const next={...invoice,previousOutstandingBalance:50,previousAdvanceBalance:30};
+ const later={...invoice,previousOutstandingBalance:0,previousAdvanceBalance:0};
+ assert.equal(summary(next).totalToPay,120);
+ assert.equal(summary(later).totalToPay,100);
+ assert.equal(summary({...later,deliveryStatus:'DELIVERED'}).carryAdvance,0);
+ assert.match(invoicePrintHtml(next),/Previous Outstanding: <strong>LKR 20.00/);
+ assert.doesNotMatch(invoicePrintHtml(later),/Previous Outstanding|Advance Brought Forward|Advance Available/);
+});
+
 test('invoice popup hides zero balances and payment allocation wording',async()=>{
  const {createServer}=await import('vite');const React=await import('react');const {renderToStaticMarkup}=await import('react-dom/server');
  const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
@@ -79,4 +90,68 @@ test('printed direct returns show the deduction and remaining invoice debt',()=>
  assert.match(html,/Sales Return Deduction<\/span><strong>LKR 30.00/);
  assert.match(html,/Total Amount to Pay: <strong>LKR 50.00/);
  assert.doesNotMatch(html,/No sales returns applied to this invoice/);
+});
+test('delivered invoice shortfall adds to payable, overpayment reduces as advance, and unapplied return credit does not',()=>{
+ const underpaid=summary({netTotal:3000,balanceAmount:3000,previousOutstandingBalance:500,customerAdvanceBalance:0});
+ assert.equal(underpaid.previousOutstanding,500);
+ assert.equal(underpaid.totalToPay,3500);
+ const overpaid=summary({netTotal:3000,balanceAmount:3000,previousOutstandingBalance:0,customerAdvanceBalance:1000});
+ assert.equal(overpaid.carryAdvance,1000);
+ assert.equal(overpaid.totalToPay,2000);
+ const unappliedReturn=summary({netTotal:319.20,returnedAmount:159.60,deferredReturnCreditAmount:159.60,paidAmount:0,balanceAmount:319.20,customerAdvanceBalance:0});
+ assert.equal(unappliedReturn.netTotal,319.20);
+ assert.equal(unappliedReturn.totalToPay,319.20);
+ assert.equal(unappliedReturn.carryAdvance,0);
+ assert.equal(unappliedReturn.pendingReturnCredit,0);
+ const pendingOverReturn=summary({netTotal:5000,paidAmount:6000,balanceAmount:0,appliedSalesReturns:[{amount:6000}],deliveryStatus:'PENDING',status:'PAID',customerAdvanceBalance:0,pendingReturnCredit:1000});
+ assert.equal(pendingOverReturn.netTotal,0);
+ assert.equal(pendingOverReturn.advance,0);
+ assert.equal(pendingOverReturn.pendingReturnCredit,1000);
+ const printOverReturn=invoicePrintHtml({netTotal:5000,paidAmount:6000,balanceAmount:0,appliedSalesReturns:[{returnNumber:'RTN-1',creditNoteNumber:'CRN-1',amount:6000,totalAmount:6000}],deliveryStatus:'PENDING',status:'PAID',customerAdvanceBalance:0,pendingReturnCredit:1000,items:[]});
+ assert.match(printOverReturn,/Pending Return Credit: <strong>LKR 1,000.00/);
+ assert.match(printOverReturn,/Pending Return Credit \(On Delivery\)<\/span><strong>LKR 1,000.00/);
+});
+test('invoice popup and print show carried invoice numbers and dates below outstanding and advance balances',async()=>{
+ const carriedInvoice={
+  invoiceNumber:'INV-NEW',netTotal:1000,balanceAmount:1000,
+  previousOutstandingBalance:200,previousAdvanceBalance:50,
+  carriedOutstandings:[{id:1,documentNumber:'INV-OLD-1',documentDate:'2026-11-28',amount:200,currentRemaining:200}],
+  carriedAdvances:[{id:2,documentNumber:'ADV-001',documentDate:'2026-11-29',sourceInvoiceNumber:'INV-OVER-0',sourceInvoiceDate:'2026-11-25',amount:50,currentRemaining:50}],
+  items:[]
+ };
+ const html=invoicePrintHtml(carriedInvoice);
+ assert.match(html,/INV-OLD-1 \(2026-11-28\)/);
+ assert.match(html,/Overpayment on INV-OVER-0 \(2026-11-25\).*ADV-001/);
+ const {createServer}=await import('vite');const React=await import('react');const {renderToStaticMarkup}=await import('react-dom/server');
+ const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
+ try{
+  const {default:Header}=await server.ssrLoadModule('/src/components/InvoiceDetailsSummary.jsx');
+  const {default:Totals}=await server.ssrLoadModule('/src/components/InvoiceTotals.jsx');
+  const {default:StatusBadge}=await server.ssrLoadModule('/src/components/StatusBadge.jsx');
+  const headerOnlyHtml=renderToStaticMarkup(React.createElement(Header,{invoice:carriedInvoice}));
+  assert.doesNotMatch(headerOnlyHtml,/INV-OLD-1|INV-OVER-0|ADV-001/);
+  assert.match(headerOnlyHtml,/Previous Outstanding/);
+  const totalsOnlyHtml=renderToStaticMarkup(React.createElement(Totals,{invoice:carriedInvoice}));
+  assert.match(totalsOnlyHtml,/INV-OLD-1 \(2026-11-28\)/);
+  assert.match(totalsOnlyHtml,/Overpayment on INV-OVER-0 \(2026-11-25\).*ADV-001/);
+  const badgeHtml=renderToStaticMarkup(React.createElement(StatusBadge,{status:'ADDED_TO_INVOICE'}));
+  assert.match(badgeHtml,/Added to Invoice/);
+  const {default:InvoiceViewModal}=await server.ssrLoadModule('/src/components/InvoiceViewModal.jsx');
+  const paidPopupHtml=renderToStaticMarkup(React.createElement(InvoiceViewModal,{
+   invoice:{
+    id:1,invoiceNumber:'INV-001',status:'PAID',deliveryStatus:'DELIVERED',
+    netTotal:500,paidAmount:500,balanceAmount:0,
+    invoicePayments:[{id:10,paymentNumber:'REC-1',paymentDate:'2026-12-01',paymentMethod:'CASH',amount:500}],
+    settledOutstandingPayments:[{id:11,invoiceNumber:'INV-000',paymentNumber:'REC-2',paymentDate:'2026-12-01',paymentMethod:'CASH',amount:200}],
+    items:[]
+   },
+   onClose:()=>{}
+  }));
+  assert.doesNotMatch(paidPopupHtml,/PAYMENTS APPLIED|PREVIOUS OUTSTANDING SETTLED/);
+  assert.match(paidPopupHtml,/LKR 500\.00/);
+  const inTransitHtml=renderToStaticMarkup(React.createElement(Header,{
+   invoice:{invoiceNumber:'INV-002',status:'COMPLETED',deliveryStatus:'OUT_FOR_DELIVERY',netTotal:1000,balanceAmount:1000,previousOutstandingBalance:200}
+  }));
+  assert.match(inTransitHtml,/LKR 1,200\.00/);
+ }finally{await server.close();}
 });

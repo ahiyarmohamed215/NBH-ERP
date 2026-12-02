@@ -1,4 +1,5 @@
 import React from 'react';
+import StatusBadge from './StatusBadge';
 import {invoicePaymentLabel} from '../utils/invoicePaymentDisplay';
 import {invoiceAccountSummary} from '../utils/invoiceAccountSummary';
 
@@ -81,15 +82,35 @@ export default function InvoiceDetailsSummary({invoice}) {
       {/* ── Section 3: Payment Details ── */}
       <section className="invoice-header-payment" data-payment-blank={!method} aria-label="Payment Details">
         <div className="invoice-meta-label">Payment Details</div>
-        {account.balanceAmount>0 && <div className="invoice-balance-card">
+        {account.balanceAmount>0 ? <div className="invoice-balance-card">
           <div className="invoice-balance-heading">
             <span className="invoice-balance-caption">{account.advanceRemaining>0?'Advance Available':'Total Amount to Pay'}</span>
           </div>
           <strong className="invoice-balance-amount">{money(account.balanceAmount)}</strong>
+        </div> : (account.netTotal>0 || account.paid>0) && <div className="invoice-balance-card">
+          <div className="invoice-balance-heading">
+            <span className="invoice-balance-caption">Net Invoice Total</span>
+          </div>
+          <strong className="invoice-balance-amount">{money(account.netTotal)}</strong>
+          {account.paid>0 && <small className="invoice-meta-sublabel">Settled {money(account.paid)}</small>}
+        </div>}
+        {(invoice.paymentStatus==='PAID_MORE' || Number(invoice.overpaidAmount || 0)>0) && <div className="invoice-balance-card">
+          <div className="invoice-balance-heading">
+            <span className="invoice-balance-caption">Payment Status</span>
+          </div>
+          <StatusBadge status="PAID_MORE" label="Overpaid" />
+          {Number(invoice.overpaidAmount || 0)>0 && <small className="invoice-meta-sublabel">Excess {money(invoice.overpaidAmount)} credited to Advance Balance</small>}
+        </div>}
+        {account.pendingReturnCredit>0 && <div className="invoice-balance-card">
+          <div className="invoice-balance-heading">
+            <span className="invoice-balance-caption" title="Sales return credit above this invoice total; remains as Return Credit after delivery">Pending Return Credit</span>
+          </div>
+          <strong className="invoice-balance-amount">{money(account.pendingReturnCredit)}</strong>
+          <small className="invoice-meta-sublabel">Remains as Return Credit after delivery</small>
         </div>}
         <div className="invoice-payment-breakdown">
           {(account.carryOutstanding>0 || account.carryAdvance>0) && <div className="invoice-payment-line"><span className="invoice-meta-sublabel">Invoice Total</span><strong>{money(account.netTotal)}</strong></div>}
-          {(account.carryAdvance>0 || account.carryOutstanding>0) && <div className="invoice-payment-line"><span title="Remaining unpaid balance on other invoices, after offsetting available advance">{account.carryAdvance>0?'Advance brought forward':'Previous Outstanding'}</span><strong>{money(account.carryAdvance>0?account.carryAdvance:account.carryOutstanding)}</strong></div>}
+          {(account.carryAdvance>0 || account.carryOutstanding>0) && <div className="invoice-payment-line"><span title="Remaining unpaid balance on added invoices, after offsetting available advance">{account.carryAdvance>0?'Advance brought forward':'Previous Outstanding'}</span><strong>{money(account.carryAdvance>0?account.carryAdvance:account.carryOutstanding)}</strong></div>}
           {account.advanceApplied>0 && <div className="invoice-payment-line"><span>Advance Applied</span><strong>{money(account.advanceApplied)}</strong></div>}
           {method && <div className="invoice-payment-caption"><span className="invoice-payment-method">{method}</span></div>}
         </div>

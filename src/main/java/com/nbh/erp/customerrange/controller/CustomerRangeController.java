@@ -35,6 +35,55 @@ public class CustomerRangeController {
         return ResponseEntity.ok(ApiResponse.ok(ranges));
     }
 
+    @GetMapping("/sets")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET') or hasAuthority('SALES_CREATE')")
+    public ResponseEntity<ApiResponse<List<CustomerRangeSetDto>>> getAllRangeSets() {
+        return ResponseEntity.ok(ApiResponse.ok(customerRangeService.getAllRangeSets()));
+    }
+
+    @GetMapping("/sets/{id}")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET') or hasAuthority('SALES_CREATE')")
+    public ResponseEntity<ApiResponse<CustomerRangeSetDto>> getRangeSet(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.ok(customerRangeService.getRangeSet(id)));
+    }
+
+    @PostMapping("/sets")
+    @PreAuthorize("hasAuthority('CUSTOMER_TARGET_MANAGE') or hasAuthority('CUSTOMER_MANAGE') or hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerRangeSetDto>> createRangeSet(
+            @Valid @RequestBody SaveCustomerRangeSetRequest request) {
+        CustomerRangeSetDto dto = customerRangeService.createRangeSet(request);
+        String msg = Boolean.TRUE.equals(dto.getDraft()) ? "Range saved as draft" : "Range created as inactive";
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(msg, dto));
+    }
+
+    @PutMapping("/sets/{id}")
+    @PreAuthorize("hasAuthority('CUSTOMER_TARGET_MANAGE') or hasAuthority('CUSTOMER_MANAGE') or hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerRangeSetDto>> updateRangeSet(
+            @PathVariable Long id,
+            @Valid @RequestBody SaveCustomerRangeSetRequest request) {
+        CustomerRangeSetDto dto = customerRangeService.updateRangeSet(id, request);
+        String msg = Boolean.TRUE.equals(dto.getDraft()) ? "Range draft updated" : "Range updated";
+        return ResponseEntity.ok(ApiResponse.ok(msg, dto));
+    }
+
+    @PostMapping("/sets/{id}/activate")
+    @PreAuthorize("hasAuthority('CUSTOMER_TARGET_MANAGE') or hasAuthority('CUSTOMER_MANAGE') or hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerRangeSetDto>> activateRangeSet(
+            @PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.common.dto.StatusChangeRequest request) {
+        CustomerRangeSetDto dto = customerRangeService.activateRangeSet(id, request.reason());
+        return ResponseEntity.ok(ApiResponse.ok("Range activated", dto));
+    }
+
+    @PostMapping("/sets/{id}/deactivate")
+    @PreAuthorize("hasAuthority('CUSTOMER_TARGET_MANAGE') or hasAuthority('CUSTOMER_MANAGE') or hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerRangeSetDto>> deactivateRangeSet(
+            @PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.common.dto.StatusChangeRequest request) {
+        CustomerRangeSetDto dto = customerRangeService.deactivateRangeSet(id, request.reason());
+        return ResponseEntity.ok(ApiResponse.ok("Range deactivated", dto));
+    }
+
     @PostMapping
     @PreAuthorize("hasAuthority('CUSTOMER_TARGET_MANAGE') or hasAuthority('CUSTOMER_MANAGE') or hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<CustomerRangeConfigDto>> createRange(
@@ -49,15 +98,6 @@ public class CustomerRangeController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateCustomerRangeConfigRequest request) {
         CustomerRangeConfigDto dto = customerRangeService.updateRange(id, request);
-        return ResponseEntity.ok(ApiResponse.ok(dto));
-    }
-
-    @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAuthority('CUSTOMER_TARGET_MANAGE') or hasAuthority('CUSTOMER_MANAGE') or hasRole('ADMIN')")
-    public ResponseEntity<ApiResponse<CustomerRangeConfigDto>> toggleStatus(
-            @PathVariable Long id,
-            @RequestParam boolean active) {
-        CustomerRangeConfigDto dto = customerRangeService.toggleRangeStatus(id, active);
         return ResponseEntity.ok(ApiResponse.ok(dto));
     }
 

@@ -20,6 +20,8 @@ public class CustomerAssignmentPolicy {
         if(ids==null)return List.of();
         var selected=ids.stream().distinct().sorted().map(id->groups.findByIdForUpdate(id)
             .orElseThrow(()->new BusinessException("Unknown customer group"))).toList();
+        if(selected.stream().anyMatch(g -> !Boolean.TRUE.equals(g.getIsActive()) || "INACTIVE".equalsIgnoreCase(g.getStatus()) || "DRAFT".equalsIgnoreCase(g.getStatus())))
+            throw new BusinessException("Only active customer groups can be assigned to a customer");
         if(selected.stream().filter(g->g.getAssignedStaff()!=null).map(g->g.getAssignedStaff().getId()).distinct().count()>1)
             throw new BusinessException("A customer can belong to only one staff member. Select groups assigned to the same staff member.");
         return selected;

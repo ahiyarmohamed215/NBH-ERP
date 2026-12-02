@@ -8,6 +8,7 @@ import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import React, { useState, useEffect, useMemo } from 'react';
 import SettlementPanel from '../components/SettlementPanel';
 import { formatBusinessDate, invoiceTotal } from '../utils/invoiceMapping';
+import { advanceOriginLabel, outstandingOriginLabel } from '../utils/invoiceBalanceOrigin';
 import { salesApi, paymentApi, customerApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -169,6 +170,10 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         balance: Number(p.availableAmount ?? p.amount ?? 0),
         paymentMethod: p.paymentMethod || 'Bank Transfer',
         status: p.status || 'ACTIVE',
+        carriedToInvoiceId: p.carriedToInvoiceId || null,
+        carriedToInvoiceNumber: p.carriedToInvoiceNumber || null,
+        sourceInvoiceNumber: p.sourceInvoiceNumber || null,
+        sourceInvoiceDate: p.sourceInvoiceDate || null,
       }));
       setAdvances(formatted);
     } catch (err) {
@@ -196,8 +201,16 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         paymentType: inv.paymentType || (Number(inv.balanceAmount || 0) === 0 ? 'Full Payment' : 'Installment'),
         paymentMethod: inv.paymentMethod || 'Cash',
         totalAmount: invoiceTotal(inv),
+        netTotal: inv.netTotal,
         paidAmount: Number(inv.paidAmount || 0),
         balanceAmount: Number(inv.balanceAmount || 0),
+        previousOutstandingBalance: Number(inv.previousOutstandingBalance || 0),
+        previousAdvanceBalance: Number(inv.previousAdvanceBalance || 0),
+        totalAmountToPay: Number(inv.totalAmountToPay ?? inv.balanceAmount ?? 0),
+        carriedToInvoiceId: inv.carriedToInvoiceId || null,
+        carriedToInvoiceNumber: inv.carriedToInvoiceNumber || null,
+        carriedOutstandings: inv.carriedOutstandings || [],
+        carriedAdvances: inv.carriedAdvances || [],
         status: inv.status || (Number(inv.balanceAmount || 0) === 0 ? 'PAID' : 'PARTIAL'),
         salesman: inv.salesman || inv.salesmanName || (inv.user ? inv.user.fullName : (user?.fullName || 'Sales Executive')),
         items: inv.items || inv.invoiceItems || inv.lines || [],
@@ -298,7 +311,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         paymentDate: formatBusinessDate(),
         notes: '',
       });
-      await Promise.all([loadBackendPayments(), loadBackendInvoices()]);
+      await Promise.all([loadBackendPayments(), loadBackendAdvances(), loadBackendInvoices()]);
     } catch (err) {
       console.error('Failed to record payment:', err);
       if (err.isUnknownStatus) {
@@ -321,7 +334,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         await paymentApi.void(payment.id, 'User voided via UI');
       }
       addToast(`Payment ${payment.receiptNo || payment.paymentNumber} voided successfully!`, 'success');
-      await Promise.all([loadBackendPayments(), loadBackendInvoices()]);
+      await Promise.all([loadBackendPayments(), loadBackendAdvances(), loadBackendInvoices()]);
     } catch (err) {
       console.error('Failed to void payment:', err);
       addToast(err.response?.data?.message || 'Failed to void payment', 'error');
@@ -562,7 +575,9 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     return invoices.filter((inv) => {
       const bal = Number(inv.balanceAmount || 0);
       if (inv.deliveryStatus!=='DELIVERED' || bal<=0 || !['COMPLETED','PARTIAL','PAID'].includes(inv.status)) return false;
-      if (outstandingStatusFilter !== 'ALL' && inv.status !== outstandingStatusFilter) return false;
+      if (outstandingStatusFilter === 'ADDED_TO_INVOICE') {
+        if (!inv.carriedToInvoiceId && !inv.carriedToInvoiceNumber) return false;
+      } else if (outstandingStatusFilter !== 'ALL' && inv.status !== outstandingStatusFilter) return false;
       if (outstandingSearchQuery.trim()) {
         const q = outstandingSearchQuery.toLowerCase();
         const num = (inv.invoiceNumber || '').toLowerCase();
@@ -616,6 +631,12 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     }
     return [];
   }, [selectedInvoice]);
+
+  const paymentModalInvoice = useMemo(() => {
+    const num = String(paymentForm.invoiceNo || '').trim().toLowerCase();
+    if (!num) return null;
+    return invoices.find((inv) => (inv.invoiceNumber || '').toLowerCase() === num) || null;
+  }, [invoices, paymentForm.invoiceNo]);
 
   return (
     <div className="erp-page"
@@ -1161,6 +1182,11 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     >
                       <td className="erp-table-cell erp-table-code" style={{ fontWeight: 700, color: '#0284c7', fontFamily: 'monospace' }}>
                         {a.voucherNo}
+                        {a.sourceInvoiceNumber && (
+                          <div style={{ fontSize: '11px', fontWeight: 500, color: '#64748b', fontFamily: 'inherit', marginTop: '2px' }}>
+                            From {a.sourceInvoiceNumber}{a.sourceInvoiceDate ? ` (${a.sourceInvoiceDate})` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="erp-table-cell" style={{ fontWeight: 600, color: '#0f172a' }}>{a.customerName}</td>
                       <td className="erp-table-cell" style={{ color: '#64748b' }}>
@@ -1174,7 +1200,16 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                       </td>
                       <td className="erp-table-cell" style={{ color: '#334155' }}>{a.paymentMethod}</td>
                       <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                        <StatusBadge status={a.status} />
+                        {a.status !== 'VOIDED' && (a.carriedToInvoiceId || a.carriedToInvoiceNumber) ? (
+                          <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                            <StatusBadge status="ADDED_TO_INVOICE" label="Added to Invoice" />
+                            <span style={{ fontSize: '11px', color: '#4338ca', fontWeight: 600, fontFamily: 'monospace' }}>
+                              {a.carriedToInvoiceNumber || `INV-${a.carriedToInvoiceId}`}
+                            </span>
+                          </div>
+                        ) : (
+                          <StatusBadge status={a.status} />
+                        )}
                       </td>
                       <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
                         <button aria-label="Print Advance Voucher"
@@ -1607,6 +1642,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 <option value="ALL">All Outstanding</option>
                 <option value="PENDING">Pending (Full)</option>
                 <option value="PARTIAL">Partial (Part-Paid)</option>
+                <option value="ADDED_TO_INVOICE">Added to Invoice</option>
               </select>
 
               {(outstandingSearchQuery || outstandingStatusFilter !== 'ALL') && (
@@ -1726,7 +1762,16 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                           Rs. {Number(inv.balanceAmount || 0).toFixed(2)}
                         </td>
                         <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                          <StatusBadge status={inv.status} />
+                          {(inv.carriedToInvoiceId || inv.carriedToInvoiceNumber) ? (
+                            <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                              <StatusBadge status="ADDED_TO_INVOICE" label="Added to Invoice" />
+                              <span style={{ fontSize: '11px', color: '#4338ca', fontWeight: 600, fontFamily: 'monospace' }}>
+                                {inv.carriedToInvoiceNumber || `INV-${inv.carriedToInvoiceId}`}
+                              </span>
+                            </div>
+                          ) : (
+                            <StatusBadge status={inv.status} />
+                          )}
                         </td>
                         <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center' }}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -1755,7 +1800,14 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                             <button aria-label="View invoice details"
                               type="button"
                               className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                              onClick={() => setSelectedInvoice(inv)}
+                              onClick={async () => {
+                                try {
+                                  const res = await salesApi.getById(inv.id);
+                                  setSelectedInvoice({ ...inv, ...(res.data?.data || res.data) });
+                                } catch {
+                                  setSelectedInvoice(inv);
+                                }
+                              }}
                               style={{ padding: '4px 7px' }}
                               title="View invoice details"
                             >
@@ -1837,6 +1889,38 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                   />
                 </div>
               </div>
+
+              {paymentModalInvoice && (paymentModalInvoice.carriedOutstandings?.length > 0 || paymentModalInvoice.carriedAdvances?.length > 0 || paymentModalInvoice.carriedToInvoiceNumber) && (
+                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #dbeafe', borderRadius: '8px', padding: '10px 12px', fontSize: '12px' }}>
+                  {paymentModalInvoice.carriedToInvoiceNumber && (
+                    <div style={{ color: '#4338ca', fontWeight: 600, marginBottom: (paymentModalInvoice.carriedOutstandings?.length || paymentModalInvoice.carriedAdvances?.length) ? '6px' : 0 }}>
+                      Added to Invoice {paymentModalInvoice.carriedToInvoiceNumber}
+                    </div>
+                  )}
+                  {paymentModalInvoice.carriedOutstandings?.length > 0 && (
+                    <div style={{ marginBottom: paymentModalInvoice.carriedAdvances?.length ? '6px' : 0 }}>
+                      <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>Added Outstanding Invoices</div>
+                      {paymentModalInvoice.carriedOutstandings.map((entry, idx) => (
+                        <div key={`pm-out-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', color: '#475569', padding: '1px 0' }}>
+                          <span>{outstandingOriginLabel(entry)}</span>
+                          <strong>LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {paymentModalInvoice.carriedAdvances?.length > 0 && (
+                    <div>
+                      <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>Added Advance Payments</div>
+                      {paymentModalInvoice.carriedAdvances.map((entry, idx) => (
+                        <div key={`pm-adv-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', color: '#047857', padding: '1px 0' }}>
+                          <span>{advanceOriginLabel(entry)}</span>
+                          <strong>− LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
@@ -2402,6 +2486,44 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     LKR {Number(selectedInvoice.totalAmount || 0).toFixed(2)}
                   </span>
                 </div>
+                {(selectedInvoice.carriedOutstandings?.length > 0 || Number(selectedInvoice.previousOutstandingBalance || 0) > 0) && (
+                  <div style={{ padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#64748b' }}>Previous Outstanding</span>
+                      <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#0f172a' }}>
+                        LKR {Number(selectedInvoice.previousOutstandingBalance || 0).toFixed(2)}
+                      </span>
+                    </div>
+                    {(selectedInvoice.carriedOutstandings || []).map((entry, idx) => (
+                      <div key={`si-out-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', paddingLeft: '8px' }}>
+                        <span>{outstandingOriginLabel(entry)}</span>
+                        <span>+ LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {(selectedInvoice.carriedAdvances?.length > 0 || Number(selectedInvoice.previousAdvanceBalance || 0) > 0) && (
+                  <div style={{ padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#047857' }}>Advance Brought Forward</span>
+                      <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#047857' }}>
+                        − LKR {Number(selectedInvoice.previousAdvanceBalance || 0).toFixed(2)}
+                      </span>
+                    </div>
+                    {(selectedInvoice.carriedAdvances || []).map((entry, idx) => (
+                      <div key={`si-adv-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', paddingLeft: '8px' }}>
+                        <span>{advanceOriginLabel(entry)}</span>
+                        <span>− LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {selectedInvoice.carriedToInvoiceNumber && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: '12px', color: '#4338ca', fontWeight: 600 }}>
+                    <span>Carry Status</span>
+                    <span>Added to {selectedInvoice.carriedToInvoiceNumber}</span>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
                   <span style={{ color: '#16a34a', fontWeight: 600 }} title="Payments and advance credit applied to this invoice">Paid Toward This Invoice</span>
                   <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#16a34a' }}>

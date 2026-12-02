@@ -78,7 +78,7 @@ class AdministratorBootstrapSecurityTest {
         assertNotEquals(bootstrapPassword,created.getPassword());
         assertTrue(passwords.matches(bootstrapPassword,created.getPassword()));
         assertEquals(Set.of("ROLE_ADMIN","ROLE_SUPER_ADMIN"),created.getRoles().stream().map(Role::getName).collect(java.util.stream.Collectors.toSet()));
-        assertTrue(created.getRoles().stream().allMatch(r->r.getPermissions().size()==43));
+        assertTrue(created.getRoles().stream().allMatch(r->r.getPermissions().size()==42));
         var order=inOrder(roles,users);
         order.verify(roles).findByIdForUpdate(anyLong());
         order.verify(users).count();

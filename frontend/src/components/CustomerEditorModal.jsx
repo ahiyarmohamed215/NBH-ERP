@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Save, LoaderCircle, Users, Phone } from 'lucide-react';
 import StatusBadge from './StatusBadge';
+import CustomerGroupSelect, { CustomerGroupChips } from './CustomerGroupSelect';
 import { signupPhoneInput } from '../utils/authValidation';
 import { phoneCountry, phoneError } from '../utils/purchasingValidation';
 import './SupplierEditorModal.css';
@@ -10,6 +11,7 @@ import '../views/CustomersHub.css';
 export default function CustomerEditorModal({
   form,
   setForm,
+  customerGroups = [],
   editing,
   saving,
   canEditCustomer = true,
@@ -66,9 +68,21 @@ export default function CustomerEditorModal({
     setErrors((prevErr) => ({ ...prevErr, [field]: validate(form, isDraft)[field] || '' }));
   };
 
+  const toggleCustomerGroup = (groupId) => {
+    const id = String(groupId);
+    setForm((prev) => {
+      const current = (prev.customerGroupIds || []).map(String);
+      const exists = current.includes(id);
+      return {
+        ...prev,
+        customerGroupIds: exists ? current.filter((item) => item !== id) : [...current, id],
+      };
+    });
+  };
+
   const hasInput = ['name', 'contactPerson', 'phone', 'email', 'address', 'code'].some((field) =>
     String(form[field] || '').trim()
-  );
+  ) || (form.customerGroupIds || []).length > 0;
   const canDraft = hasInput && !Object.keys(validate(form, true)).length;
 
   const submit = (event, draft = isDraft) => {
@@ -85,6 +99,48 @@ export default function CustomerEditorModal({
   };
 
   const displayCode = editing?.code || editing?.customerCode || form.code || 'Generated automatically';
+  const selectedIds = (form.customerGroupIds || []).map(String);
+  const selectedGroups = (customerGroups || []).filter(
+    (g) => g && !g.isDraft && g.status !== 'DRAFT' && g.status !== 'INACTIVE' && g.isActive !== false && selectedIds.includes(String(g.id))
+  );
+  const staffSummary = [...new Set(selectedGroups.map((g) => g.assignedStaffName || g.salesmanName).filter(Boolean))].join(', ') || 'Unassigned';
+  const formattedPhone = form.phone
+    ? (form.phone.startsWith('+') ? form.phone : `+94 ${signupPhoneInput(form.phone)}`)
+    : '—';
+  const formattedCreditLimit = form.creditLimit
+    ? `LKR ${Number(form.creditLimit || 0).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
+    : 'LKR 0.00';
+
+  const summaryRows = [
+    ...(editing
+      ? [[
+          'Status',
+          <StatusBadge status={editing.draft ? 'DRAFT' : (editing.isActive ?? editing.active) !== false ? 'ACTIVE' : 'INACTIVE'} />,
+        ]]
+      : []),
+    ['Customer code', displayCode],
+    ['Assigned staff', staffSummary],
+    [
+      'Customer groups',
+      selectedGroups.length > 0 ? (
+        <CustomerGroupChips
+          groups={selectedGroups}
+          disabled={saving}
+          onRemove={toggleCustomerGroup}
+          className="customer-summary-group-chips"
+        />
+      ) : (
+        'Unassigned'
+      ),
+    ],
+    ['Contact person', form.contactPerson],
+    ['Phone', formattedPhone],
+    ['Email', form.email],
+    ['Credit limit', formattedCreditLimit],
+  ];
 
   return (
     <div className="supplier-workspace-shell purchasing-no-shadows customer-workspace-shell">
@@ -236,7 +292,24 @@ export default function CustomerEditorModal({
                 />
               </label>
 
-              <label className="supplier-editor-field supplier-editor-wide" htmlFor="customer-address">
+              <div className="supplier-editor-field supplier-editor-wide">
+                <span>
+                  Assign Customer Groups{' '}
+                  <span className="supplier-optional" style={{ color: '#94a3b8', fontSize: 'var(--erp-text-xs, 11px)', fontWeight: 400 }}>
+                    (Optional)
+                  </span>
+                </span>
+                <CustomerGroupSelect
+                  groups={customerGroups}
+                  value={form.customerGroupIds || []}
+                  onToggle={toggleCustomerGroup}
+                  onClear={() => change('customerGroupIds', [])}
+                  disabled={saving}
+                  showSelectedChips={false}
+                />
+              </div>
+
+              <label className="supplier-editor-field supplier-editor-wide customer-address-field" htmlFor="customer-address">
                 <span>Physical Address</span>
                 <textarea
                   className="erp-field"
@@ -253,66 +326,26 @@ export default function CustomerEditorModal({
 
             <aside className="allocation-receipt allocation-inline-review" aria-label="Customer summary">
               <div className="allocation-receipt-heading">
-                <span className="allocation-receipt-symbol">
-                  <Users size={23} />
-                </span>
                 <h3>Customer summary</h3>
-                <p>Check the details before saving.</p>
+                <p>Details you have entered.</p>
               </div>
 
               <div className="allocation-receipt-section">
-                <h4>Customer Profile</h4>
-                <strong>{form.name || '—'}</strong>
+                <h4>Customer</h4>
+                <strong>{form.name || 'Customer name not entered'}</strong>
                 <dl>
-                  {editing && <div>
-                    <dt>Status</dt>
-                    <dd>
-                      <StatusBadge status={editing.draft ? 'DRAFT' : (editing.isActive ?? editing.active) !== false ? 'ACTIVE' : 'INACTIVE'} />
-                    </dd>
-                  </div>}
-                  <div>
-                    <dt>Customer code</dt>
-                    <dd>{displayCode}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="allocation-receipt-section">
-                <h4>Contact Details</h4>
-                <dl>
-                  {[
-                    ['Contact person', form.contactPerson],
-                    ['Phone', form.phone ? (form.phone.startsWith('+') ? form.phone : `+94 ${signupPhoneInput(form.phone)}`) : '—'],
-                    ['Email', form.email],
-                  ].map(([label, value]) => (
-                    <div key={label}>
+                  {summaryRows.map(([label, value]) => (
+                    <div key={label} className={label === 'Customer groups' ? 'customer-summary-groups-row' : undefined}>
                       <dt>{label}</dt>
-                      <dd>{value || '—'}</dd>
+                      <dd>{value == null || value === '' ? '—' : value}</dd>
                     </div>
                   ))}
                 </dl>
               </div>
 
-              <div className="allocation-receipt-section">
-                <h4>Financial Credit</h4>
-                <dl>
-                  <div>
-                    <dt>Credit limit</dt>
-                    <dd>
-                      {form.creditLimit
-                        ? `LKR ${Number(form.creditLimit || 0).toLocaleString(undefined, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}`
-                        : 'LKR 0.00'}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-
               <div className="allocation-receipt-notes">
-                <h4>Physical Address</h4>
-                <p>{form.address || 'No physical address entered'}</p>
+                <h4>Physical address</h4>
+                <p>{form.address || '—'}</p>
               </div>
             </aside>
           </div>

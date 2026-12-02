@@ -102,13 +102,6 @@ export default function useErpShortcuts({
         return;
       }
 
-      // F8: Quick Jump to Reports & Analytics
-      if (e.key === 'F8') {
-        e.preventDefault();
-        navigateTo('reports');
-        return;
-      }
-
       // F9 or Ctrl+P: Print Standard ERP Action
       if (e.key === 'F9' || ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P'))) {
         e.preventDefault();
@@ -164,10 +157,6 @@ export default function useErpShortcuts({
           case '7':
             e.preventDefault();
             navigateTo('purchasing');
-            break;
-          case '8':
-            e.preventDefault();
-            navigateTo('reports');
             break;
           default:
             break;

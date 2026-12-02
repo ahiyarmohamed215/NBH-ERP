@@ -8,7 +8,8 @@ export default function useRecordDeletion(type,label,onChanged,options={}) {
   const [record,setRecord]=useState(null);
   const [reason,setReason]=useState('');
   const [busy,setBusy]=useState(false);
-  const {addToast}=useToast();
+  const { addToast: contextToast } = useToast() || {};
+  const addToast = options.addToast || contextToast;
 
   const confirm=async()=>{
     if(!record || busy) return;
@@ -20,9 +21,9 @@ export default function useRecordDeletion(type,label,onChanged,options={}) {
       setRecord(null);
       setReason('');
       await onChanged?.();
-      addToast(`${label} moved to recycle bin`,'success');
+      addToast?.(`${label} moved to recycle bin`,'success');
     }catch(error){
-      addToast(error.response?.data?.message || error.message || 'Deletion failed','error');
+      addToast?.(error.response?.data?.message || error.message || 'Deletion failed','error');
     }finally{
       setBusy(false);
     }

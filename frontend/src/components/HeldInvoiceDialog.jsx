@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, Check, AlertCircle, Plus } from 'lucide-react';
 import '../views/InvoicePresentation.css';
 import InvoiceDetailsSummary from './InvoiceDetailsSummary';
+import { advanceOriginLabel, outstandingOriginLabel } from '../utils/invoiceBalanceOrigin';
 import './HeldInvoiceDialog.css';
 
 const fields = [
@@ -29,13 +30,15 @@ export default function HeldInvoiceDialog({
   const cashBase=Math.max(0,Math.round((Number(preview?.cashDiscountBase || 0)-invoiceDiscount)*100)/100);
   const cashAmount=cashValid?Math.round(cashBase*cashRate)/100:0;
   const saleTotal=(cashAmount>0 || invoiceDiscount>0)?Number((cashBase-cashAmount+(cashBase-cashAmount)*Number(preview?.taxRate || 0)/100).toFixed(2)):Number(preview?.totalAmount || 0);
-  let remainingCreditBalance=saleTotal;
   const creditAllocations={};
+  let selectedReturnTotal=0;
   for(const credit of preview?.returnCredits || [])if(selectedCredits.has(String(credit.id))) {
-    const amount=Number(Math.min(remainingCreditBalance,Number(credit.available || 0)).toFixed(2));
-    if(amount>0){creditAllocations[credit.id]=amount;remainingCreditBalance=Number((remainingCreditBalance-amount).toFixed(2));}
+    const amount=Number(Number(credit.available || 0).toFixed(2));
+    if(amount>0){creditAllocations[credit.id]=amount;selectedReturnTotal=Number((selectedReturnTotal+amount).toFixed(2));}
   }
-  const appliedCredit=Number((saleTotal-remainingCreditBalance).toFixed(2));
+  const remainingCreditBalance=Number(Math.max(0,saleTotal-selectedReturnTotal).toFixed(2));
+  const pendingReturnCredit=Number(Math.max(0,selectedReturnTotal-saleTotal).toFixed(2));
+  const appliedCredit=selectedReturnTotal;
   const dialog = useRef(null);
   const first = useRef(null);
   const valid=fields.every(([key])=>Number.isInteger(Number(packing[key])) && Number(packing[key])>=0 && Number(packing[key])<=100000000);
@@ -116,7 +119,7 @@ export default function HeldInvoiceDialog({
         </div></header>
 
         <div className="held-invoice-body">
-          <InvoiceDetailsSummary invoice={{...preview,netTotal:saleTotal,balanceAmount:remainingCreditBalance,sourceHeldNumbers:[],invoiceNumber:'Preview'}}/>
+          <InvoiceDetailsSummary invoice={{...preview,netTotal:saleTotal,balanceAmount:remainingCreditBalance,pendingReturnCredit,sourceHeldNumbers:[],invoiceNumber:'Preview'}}/>
           <section className="held-onhold-section" aria-label="Onhold Bills">
           <h3 className="held-section-title">Onhold Bills</h3>
           {/* Merged Onhold Bills Pill Row */}
@@ -210,7 +213,37 @@ export default function HeldInvoiceDialog({
             {cashAmount>0 && <div><span>Cash Discount ({cashRate}%)</span><strong>− LKR {cashAmount.toFixed(2)}</strong></div>}
             <div><span>Invoice Total</span><strong className="held-grand-total">LKR {saleTotal.toFixed(2)}</strong></div>
             <div><span>Sales Returns Deducted</span><strong>− LKR {appliedCredit.toFixed(2)}</strong></div>
-            <div className="held-confirm-due"><span>Amount Due</span><strong>LKR {remainingCreditBalance.toFixed(2)}</strong></div>
+            {Number(preview?.previousOutstandingBalance || 0) > 0 && (
+              <div>
+                <span>
+                  Previous Outstanding
+                  {(preview?.carriedOutstandings || []).map((entry, idx) => (
+                    <small key={`prev-out-${entry.sourceInvoiceId || idx}`} style={{ display: 'block', color: '#64748b', fontWeight: 400 }}>
+                      {outstandingOriginLabel(entry)} · LKR {Number(entry.amount || 0).toFixed(2)}
+                    </small>
+                  ))}
+                </span>
+                <strong>+ LKR {Number(preview.previousOutstandingBalance).toFixed(2)}</strong>
+              </div>
+            )}
+            {Number(preview?.previousAdvanceBalance || 0) > 0 && (
+              <div>
+                <span>
+                  Advance Brought Forward
+                  {(preview?.carriedAdvances || []).map((entry, idx) => (
+                    <small key={`prev-adv-${entry.sourcePaymentId || idx}`} style={{ display: 'block', color: '#64748b', fontWeight: 400 }}>
+                      {advanceOriginLabel(entry)} · LKR {Number(entry.amount || 0).toFixed(2)}
+                    </small>
+                  ))}
+                </span>
+                <strong>− LKR {Number(preview.previousAdvanceBalance).toFixed(2)}</strong>
+              </div>
+            )}
+            <div className="held-confirm-due">
+              <span>{(Number(preview?.previousOutstandingBalance || 0) > 0 || Number(preview?.previousAdvanceBalance || 0) > 0) ? 'Total Amount to Pay' : 'Amount Due'}</span>
+              <strong>LKR {Math.max(0, remainingCreditBalance + Number(preview?.previousOutstandingBalance || 0) - Number(preview?.previousAdvanceBalance || 0)).toFixed(2)}</strong>
+            </div>
+            {pendingReturnCredit>0 && <div className="held-confirm-pending-return"><span>Pending Return Credit<small>Remains as Return Credit after delivery</small></span><strong>LKR {pendingReturnCredit.toFixed(2)}</strong></div>}
           </section>
 
           {!cashValid && <p className="held-invoice-error" role="alert">Cash discount must be between 0% and 5%, with at most two decimal places.</p>}

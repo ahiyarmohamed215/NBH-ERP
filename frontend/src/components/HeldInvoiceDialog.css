@@ -551,4 +551,7 @@
 .held-confirm-totals .held-grand-total{font-size:15px;font-weight:700}
 .held-confirm-totals .held-confirm-due{border-top:2px solid #0284c7;background:#f0f9ff;padding:14px 12px;font-size:16px;font-weight:700;border-radius:0 0 6px 6px}
 .held-confirm-due strong{color:#0369a1}
+.held-confirm-totals .held-confirm-pending-return{background:#f0f9ff;border:1px solid #bae6fd;padding:10px 12px;border-radius:6px;color:#0369a1}
+.held-confirm-pending-return small{display:block;font-size:11px;font-weight:500;color:#64748b}
+.held-confirm-pending-return strong{color:#0284c7}
 @media(max-width:680px){.held-invoice-header .invoice-letterhead-top{flex-wrap:wrap}.held-invoice-header .held-create-identity{order:3}.held-invoice-header .held-invoice-close{margin-left:auto}.held-invoice-dialog .held-invoice-body{padding:0 16px 16px}.held-onhold-section{padding:12px}}

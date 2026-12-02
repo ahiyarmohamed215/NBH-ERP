@@ -28,13 +28,20 @@ import DeliveryActionDialog from '../components/DeliveryActionDialog';
 
 import PurchaseInspectionModal from '../components/PurchaseInspectionModal';
 
+import DeliveryLoadingSheetModal from '../components/DeliveryLoadingSheetModal';
+
 import InvoiceViewModal from '../components/InvoiceViewModal';
 
 import FilterSelect from '../components/FilterSelect';
 
 import DateRangePicker,{matchesDateRange} from '../components/DateRangePicker';
+import DatePicker from '../components/DatePicker';
 
 import {printA4Report} from '../utils/printReport';
+
+import { buildDeliveryLoadingSheet, deliveryWarehouseSummary, printDeliveryLoadingSheet } from '../utils/deliveryLoadingSheet';
+
+import { printMultipleInvoicesDocument } from '../utils/invoicePrint';
 
 import {useToast} from '../context/ToastContext';
 
@@ -46,11 +53,20 @@ import '../components/PurchasingAppearance.css';
 
 import { formatBusinessDate } from '../utils/invoiceMapping';
 
+import {
+  addMinutesToScheduleDateTime,
+  currentBusinessDateTime,
+  effectiveVehicleStatus,
+  isPlannedDeparturePassed,
+  normalizeScheduleDateTime,
+  tripPlannedStart,
+} from '../utils/deliverySchedule';
+
 import {pickupErrors} from '../utils/pickupValidation';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 
-import { Truck, Users, CheckCircle2, AlertCircle, Plus, Search, Navigation, Printer, RefreshCw, X, Edit2, UserCheck, Gauge, Check, Download, CalendarClock } from 'lucide-react';
+import { Truck, Users, CheckCircle2, AlertCircle, Plus, Search, Navigation, Printer, RefreshCw, X, Edit2, UserCheck, UserRound, Calendar, MessageSquare, Gauge, Check, Download, CalendarClock, FileText, ClipboardList } from 'lucide-react';
 
 import { deliveryApi, deliveryRouteApi, vehicleApi, salesApi } from '../api/apiClient';
 
@@ -102,7 +118,20 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   const [routes, setRoutes] = useState([]);
 
-  const [vehicles, setVehicles] = useState([]);
+  const [vehicleRecords, setVehicles] = useState([]);
+  const [vehicleClock, setVehicleClock] = useState(currentBusinessDateTime);
+  const hasTimedService = vehicleRecords.some(vehicle => vehicle.status === 'IN_SERVICE' && vehicle.serviceEndsAt);
+  useEffect(() => {
+    if (!hasTimedService) return;
+    const update = () => setVehicleClock(currentBusinessDateTime());
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasTimedService]);
+  const vehicles = useMemo(() => vehicleRecords.map(vehicle => {
+    const status = effectiveVehicleStatus(vehicle, vehicleClock);
+    return status === vehicle.status ? vehicle : { ...vehicle, status };
+  }), [vehicleRecords, vehicleClock]);
 
   const [employees, setEmployees] = useState([]);
 
@@ -136,7 +165,8 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   const [vehicleStatusBusy, setVehicleStatusBusy] = useState(false);
 
-  const [viewingVehicle,setViewingVehicle]=useState(null);
+  const [viewingVehicleRecord,setViewingVehicle]=useState(null);
+  const viewingVehicle = vehicles.find(vehicle => vehicle.id === viewingVehicleRecord?.id) || viewingVehicleRecord;
 
   const [viewingRoute,setViewingRoute]=useState(null);
 
@@ -147,7 +177,9 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
   // Filter & Search states for deliveries
 
   const [deliveryWorkflow,setDeliveryWorkflow]=useState(null);
+  const focusDeliveryWorkflowTitle = useCallback(title => title?.focus(), []);
   const [workflowQuery,setWorkflowQuery]=useState('');
+  const [[workflowFrom, workflowTo], setWorkflowDateRange] = useState(['', '']);
   const [searchTerm, setSearchTerm] = useState('');
 
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -160,13 +192,16 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   const [showDispatchModal, setShowDispatchModal] = useState(false);
 
-  const [showCompleteModal, setShowCompleteModal] = useState(false);
 
   const [showCancelModal, setShowCancelModal] = useState(false);
 
   const [showRescheduleModal, setShowRescheduleModal] = useState(false);
 
   const [showManifestModal, setShowManifestModal] = useState(false);
+
+  const [showLoadingSheetModal, setShowLoadingSheetModal] = useState(false);
+
+  const [printingInvoices, setPrintingInvoices] = useState(false);
 
   const [showRouteModal, setShowRouteModal] = useState(false);
 
@@ -194,13 +229,15 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     assistantStaffId: '',
 
-    scheduledDate: formatBusinessDate(),
+    plannedDeparture: '',
 
-    departureTime: '',
+    plannedArrival: '',
 
     selectedInvoiceIds: [],
 
     specialInvoiceIds: [],
+
+    rejectedReturnIds: [],
 
     startOdometer: '',
 
@@ -208,15 +245,29 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   });
 
+  const [editingTripInvoices, setEditingTripInvoices] = useState([]);
+
+  const workspaceInvoices = useMemo(() => {
+    if (!newTripForm?.id || !editingTripInvoices.length) return pendingInvoices;
+    const merged = new Map();
+    editingTripInvoices.forEach(inv => {
+      if (inv?.id != null) merged.set(String(inv.id), inv);
+    });
+    (pendingInvoices || []).forEach(inv => {
+      if (inv?.id != null && !merged.has(String(inv.id))) merged.set(String(inv.id), inv);
+    });
+    return Array.from(merged.values());
+  }, [newTripForm?.id, editingTripInvoices, pendingInvoices]);
+
 
 
   // Action form states
 
   const [dispatchForm, setDispatchForm] = useState({
 
-    departureTime: new Date().toISOString().slice(0, 16),
+    departureTime: '',
 
-    startOdometer: '',
+    plannedArrival: '',
 
     notes: '',
 
@@ -568,29 +619,39 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     loadPendingInvoices();
 
+    setEditingTripInvoices([]);
+
     setNewTripForm({
+
+      id: null,
+
+      deliveryNumber: '',
+
+      status: 'DRAFT',
 
       deliveryType: deliveryType === 'PICKUP' ? 'PICKUP' : 'DELIVERY',
 
       pickupName: '', pickupNic: '', pickupVehicleNumber: '',
 
-      warehouseId: warehouses[0]?.id || '',
+      warehouseId: '',
 
-      routeId: routes[0]?.id || '',
+      routeId: '',
 
-      vehicleId: vehicles.find(v => v.isActive!==false && !v.deliveryAssigned && v.status === 'AVAILABLE')?.id || '',
+      vehicleId: '',
 
-      driverId: employees[0]?.id || '',
+      driverId: '',
 
-      assistantStaffId: employees[1]?.id || '',
+      assistantStaffId: '',
 
-      scheduledDate: formatBusinessDate(),
+      plannedDeparture: '',
 
-      departureTime: '',
+      plannedArrival: '',
 
       selectedInvoiceIds: [],
 
       specialInvoiceIds: [],
+
+      rejectedReturnIds: [],
 
       startOdometer: '',
 
@@ -602,13 +663,75 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   };
 
+  const isEditableTrip = (record) => (
+    ['DRAFT', 'SCHEDULED', 'RESCHEDULED'].includes(record?.status) ||
+    (record?.deliveryType === 'PICKUP' && record?.status === 'DELIVERED')
+  );
+
+  const handleOpenEditTrip = async (row) => {
+    if (!row?.id || tripBusy) return;
+    if (!isEditableTrip(row)) {
+      showToast('Only draft, scheduled, rescheduled, or pickup delivery trips can be edited.', 'warning');
+      return;
+    }
+    setTripBusy(true);
+    try {
+      loadPendingInvoices();
+      const response = await deliveryApi.getById(row.id);
+      const trip = response.data?.data || response.data || row;
+      if (!isEditableTrip(trip)) {
+        showToast('Only draft, scheduled, rescheduled, or pickup delivery trips can be edited.', 'warning');
+        return;
+      }
+      const tripInvoices = Array.isArray(trip.invoices) ? trip.invoices : [];
+      const tripSpecialIds = (trip.specialInvoiceIds || []).map(String);
+      const allTripInvIds = tripInvoices.length
+        ? tripInvoices.map(inv => inv.id)
+        : (trip.invoiceIds || []);
+      const routeOnlyInvIds = trip.deliveryType === 'PICKUP'
+        ? allTripInvIds
+        : allTripInvIds.filter(id => !tripSpecialIds.includes(String(id)));
+      setEditingTripInvoices(tripInvoices);
+      setShowManifestModal(false);
+      setSelectedTrip(null);
+      setNewTripForm({
+        id: trip.id,
+        deliveryNumber: trip.deliveryNumber || '',
+        status: trip.status || 'DRAFT',
+        deliveryType: trip.deliveryType === 'PICKUP' ? 'PICKUP' : 'DELIVERY',
+        pickupName: trip.pickupName || '',
+        pickupNic: trip.pickupNic || '',
+        pickupVehicleNumber: trip.pickupVehicleNumber || (trip.deliveryType === 'PICKUP' ? trip.vehicleNumber || '' : ''),
+        warehouseId: trip.warehouseId || '',
+        routeId: trip.routeId || '',
+        vehicleId: trip.vehicleId || '',
+        driverId: trip.driverId || '',
+        assistantStaffId: trip.assistantStaffId || '',
+        plannedDeparture: normalizeScheduleDateTime(trip.plannedDeparture) || (trip.rescheduledDate ? `${trip.rescheduledDate}T00:00` : trip.scheduledDate ? `${trip.scheduledDate}T00:00` : ''),
+        plannedArrival: normalizeScheduleDateTime(trip.plannedArrival),
+        selectedInvoiceIds: routeOnlyInvIds,
+        specialInvoiceIds: trip.specialInvoiceIds || [],
+        rejectedReturnIds: (trip.rejectedReturns || []).map(ret => ret.id),
+        startOdometer: trip.startOdometer ?? '',
+        notes: trip.notes || '',
+      });
+      setShowCreateTripModal(true);
+    } catch (error) {
+      showToast(error.response?.data?.message || error.message || 'Could not load delivery for editing', 'error');
+    } finally {
+      setTripBusy(false);
+    }
+  };
 
 
-  // Submit Create Delivery Trip
+
+  // Submit Create or Update Delivery Trip
 
   const handleCreateDeliveryTrip = async (e, options = {}) => {
 
     if (e && e.preventDefault) e.preventDefault();
+
+    const isEdit = Boolean(newTripForm.id);
 
     const isDraft = Boolean(options?.isDraft);
 
@@ -628,6 +751,12 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       const hasAny = Boolean(
 
+        newTripForm.pickupName?.trim() ||
+
+        newTripForm.pickupNic?.trim() ||
+
+        newTripForm.pickupVehicleNumber?.trim() ||
+
         newTripForm.warehouseId ||
 
         newTripForm.routeId ||
@@ -638,15 +767,21 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
         newTripForm.assistantStaffId ||
 
+        newTripForm.plannedDeparture ||
+
+        newTripForm.plannedArrival ||
+
         newTripForm.scheduledDate ||
 
         (newTripForm.notes && newTripForm.notes.trim()) ||
 
         newTripForm.startOdometer ||
 
-        newTripForm.departureTime ||
+        (newTripForm.selectedInvoiceIds && newTripForm.selectedInvoiceIds.length > 0) ||
 
-        (newTripForm.selectedInvoiceIds && newTripForm.selectedInvoiceIds.length > 0)
+        (newTripForm.specialInvoiceIds && newTripForm.specialInvoiceIds.length > 0) ||
+
+        (newTripForm.rejectedReturnIds && newTripForm.rejectedReturnIds.length > 0)
 
       );
 
@@ -676,7 +811,12 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       }
 
-      if (!newTripForm.selectedInvoiceIds || newTripForm.selectedInvoiceIds.length === 0) {
+      const precheckInvoiceCount = Array.from(new Set([
+        ...(newTripForm.selectedInvoiceIds || []).map(Number),
+        ...(options?.specialInvoiceIds || newTripForm.specialInvoiceIds || []).map(Number),
+      ])).filter(n => n > 0).length;
+
+      if (precheckInvoiceCount === 0) {
 
         showToast('Please select at least one sales invoice to load for delivery', 'error');
 
@@ -693,6 +833,15 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
     setTripBusy(true);
 
     try {
+
+      const mergedSpecialIds = pickup
+        ? []
+        : Array.from(new Set((options?.specialInvoiceIds || newTripForm.specialInvoiceIds || []).map(Number))).filter(n => n > 0);
+
+      const mergedInvoiceIds = Array.from(new Set([
+        ...(newTripForm.selectedInvoiceIds || []).map(Number),
+        ...mergedSpecialIds,
+      ])).filter(n => n > 0);
 
       const payload = {
 
@@ -714,14 +863,16 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
         assistantStaffId: !pickup && newTripForm.assistantStaffId ? Number(newTripForm.assistantStaffId) : null,
 
-        scheduledDate: pickup ? null : newTripForm.scheduledDate || null,
+        plannedDeparture: pickup ? null : (normalizeScheduleDateTime(newTripForm.plannedDeparture) ? `${normalizeScheduleDateTime(newTripForm.plannedDeparture)}:00` : null),
 
-        departureTime: pickup ? null : newTripForm.departureTime || null,
+        plannedArrival: pickup ? null : (normalizeScheduleDateTime(newTripForm.plannedArrival) ? `${normalizeScheduleDateTime(newTripForm.plannedArrival)}:00` : null),
 
-        invoiceIds: (newTripForm.selectedInvoiceIds || []).map(Number),
+        scheduledDate: pickup ? null : (normalizeScheduleDateTime(newTripForm.plannedDeparture)?.slice(0, 10) || newTripForm.scheduledDate || null),
+
+        invoiceIds: mergedInvoiceIds,
         rejectedReturnIds: pickup ? [] : (newTripForm.rejectedReturnIds || []).map(Number),
 
-        specialInvoiceIds: (options?.specialInvoiceIds || newTripForm.specialInvoiceIds || []).map(Number),
+        specialInvoiceIds: mergedSpecialIds,
 
         startOdometer: !pickup && newTripForm.startOdometer ? Number(newTripForm.startOdometer) : null,
 
@@ -733,17 +884,34 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-      const res = await deliveryApi.create(payload);
+      const res = isEdit
+        ? await deliveryApi.update(newTripForm.id, payload)
+        : await deliveryApi.create(payload);
 
-      const createdTrip = res.data?.data || res.data;
+      const savedTrip = res.data?.data || res.data;
 
-      if (createdTrip && createdTrip.id) {
+      if (savedTrip && savedTrip.id) {
 
-        setDeliveries((prev) => [createdTrip, ...prev.filter((d) => d.id !== createdTrip.id)]);
+        setDeliveries((prev) =>
+          isEdit
+            ? prev.map((d) => (d.id === savedTrip.id ? savedTrip : d))
+            : [savedTrip, ...prev.filter((d) => d.id !== savedTrip.id)]
+        );
 
       }
 
-      showToast(isDraft ? 'Delivery draft saved successfully!' : pickup ? 'Pickup confirmed. Selected invoices marked as collected.' : 'Delivery trip created & invoices loaded successfully!', 'success');
+      setEditingTripInvoices([]);
+
+      showToast(
+        isDraft
+          ? 'Delivery draft saved successfully!'
+          : pickup
+            ? 'Pickup confirmed. Selected invoices marked as collected.'
+            : isEdit
+              ? 'Delivery trip updated successfully!'
+              : 'Delivery trip created & invoices loaded successfully!',
+        'success'
+      );
 
       setShowCreateTripModal(false);
 
@@ -751,9 +919,9 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     } catch (err) {
 
-      console.error('Error creating delivery trip:', err);
+      console.error('Error saving delivery trip:', err);
 
-      const msg = err.response?.data?.message || err.message || 'Failed to create trip';
+      const msg = err.response?.data?.message || err.message || (isEdit ? 'Failed to update trip' : 'Failed to create trip');
 
       showToast(msg, 'error');
 
@@ -766,12 +934,21 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
   // Dispatch Action ("When it goes")
 
   const handleOpenDispatch = (trip) => {
+    if (!isPlannedDeparturePassed(trip)) {
+      showToast(
+        `Cannot dispatch ${trip.deliveryNumber} until planned departure (${formatDateTimeStr(tripPlannedStart(trip))}) has passed.`,
+        'warning'
+      );
+      return;
+    }
 
     setSelectedTrip(trip);
 
     setDispatchForm({
 
-      departureTime: new Date().toISOString().slice(0, 16),
+      departureTime: normalizeScheduleDateTime(trip.plannedDeparture) || currentBusinessDateTime(),
+
+      plannedArrival: normalizeScheduleDateTime(trip.plannedArrival),
 
       notes: trip.notes || '',
 
@@ -787,7 +964,20 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     if (!selectedTrip) return;
 
-    if (!dispatchForm.departureTime) {
+    if (!isPlannedDeparturePassed(selectedTrip)) {
+
+      showToast(
+        `Cannot dispatch ${selectedTrip.deliveryNumber} until planned departure (${formatDateTimeStr(tripPlannedStart(selectedTrip))}) has passed.`,
+        'warning'
+      );
+
+      return;
+
+    }
+
+    const departureTime = normalizeScheduleDateTime(dispatchForm.departureTime);
+    const plannedArrival = normalizeScheduleDateTime(dispatchForm.plannedArrival);
+    if (!departureTime) {
 
       showToast('Please enter the departure time', 'error');
 
@@ -801,9 +991,11 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     try {
 
-      await deliveryApi.dispatch(selectedTrip.id, {
+      const response = await deliveryApi.dispatch(selectedTrip.id, {
 
-        departureTime: dispatchForm.departureTime ? `${dispatchForm.departureTime}:00` : null,
+        departureTime: `${departureTime}:00`,
+
+        plannedArrival: plannedArrival ? `${plannedArrival}:00` : null,
 
         notes: dispatchForm.notes || null,
 
@@ -811,19 +1003,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       showToast(`Trip ${selectedTrip.deliveryNumber} dispatched on route!`, 'success');
 
-      setSelectedTrip(previous => ({
-
-        ...previous,
-
-        status: 'IN_TRANSIT',
-
-        departureTime: dispatchForm.departureTime,
-
-        notes: dispatchForm.notes || previous.notes,
-
-        invoices: (previous.invoices || []).map(invoice => ({ ...invoice, deliveryStatus: 'OUT_FOR_DELIVERY' })),
-
-      }));
+      setSelectedTrip(response.data?.data || response.data);
 
       setShowDispatchModal(false);
 
@@ -846,17 +1026,19 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
   // Reschedule Action ("If they didn't go, ask reason and reschedule")
 
   const handleOpenReschedule = (trip) => {
+    const nowBiz = currentBusinessDateTime();
+    const existingDep = tripPlannedStart(trip);
+    const existingArr = normalizeScheduleDateTime(trip.plannedArrival);
+    const initialDep = existingDep && existingDep >= nowBiz ? existingDep : '';
+    const initialArr = initialDep && existingArr && existingArr > initialDep ? existingArr : '';
 
     setSelectedTrip(trip);
 
     setRescheduleForm({
-
-      newScheduledDate: trip.scheduledDate || formatBusinessDate(),
-
+      newScheduledDate: initialDep ? initialDep.slice(0, 10) : '',
+      newPlannedDeparture: initialDep,
+      newPlannedArrival: initialArr,
       reason: '',
-
-      notes: '',
-
     });
 
     setShowRescheduleModal(true);
@@ -869,9 +1051,31 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     if (!selectedTrip) return;
 
-    if (!rescheduleForm.newScheduledDate) {
+    const nowBiz = currentBusinessDateTime();
+    const normDep = normalizeScheduleDateTime(
+      rescheduleForm.newPlannedDeparture || (rescheduleForm.newScheduledDate ? `${rescheduleForm.newScheduledDate}T00:00` : '')
+    );
+    const normArr = normalizeScheduleDateTime(rescheduleForm.newPlannedArrival);
 
-      showToast('Please select a new scheduled date', 'error');
+    if (!normDep) {
+
+      showToast('Please select a new planned departure date and time', 'error');
+
+      return;
+
+    }
+
+    if (normDep < nowBiz) {
+
+      showToast('Planned departure cannot be in the past', 'error');
+
+      return;
+
+    }
+
+    if (normArr && normArr <= normDep) {
+
+      showToast('Planned arrival must be after planned departure', 'error');
 
       return;
 
@@ -893,17 +1097,19 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       const response = await deliveryApi.reschedule(selectedTrip.id, {
 
-        newScheduledDate: rescheduleForm.newScheduledDate,
+        newScheduledDate: normDep.slice(0, 10),
+
+        newPlannedDeparture: `${normDep}:00`,
+
+        newPlannedArrival: normArr ? `${normArr}:00` : null,
 
         reason: rescheduleForm.reason.trim(),
-
-        notes: rescheduleForm.notes?.trim() || null,
 
       });
 
       const updated = response.data?.data || response.data;
 
-      showToast(`Trip ${selectedTrip.deliveryNumber} rescheduled to ${rescheduleForm.newScheduledDate}`, 'info');
+      showToast(`Trip ${selectedTrip.deliveryNumber} rescheduled to ${normDep.replace('T', ' ')}`, 'info');
 
       setSelectedTrip(previous => ({
 
@@ -913,13 +1119,19 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
         status: 'RESCHEDULED',
 
-        scheduledDate: rescheduleForm.newScheduledDate,
+        scheduledDate: normDep.slice(0, 10),
 
-        rescheduledDate: rescheduleForm.newScheduledDate,
+        rescheduledDate: normDep.slice(0, 10),
+
+        plannedDeparture: updated?.plannedDeparture || `${normDep}:00`,
+
+        plannedArrival: updated?.plannedArrival ?? (normArr ? `${normArr}:00` : null),
 
         rescheduleReason: rescheduleForm.reason.trim(),
 
         notes: rescheduleForm.notes?.trim() || previous.notes,
+
+        invoices: (previous.invoices || []).map(invoice => ({ ...invoice, deliveryStatus: 'RESCHEDULED' })),
 
       }));
 
@@ -947,7 +1159,12 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     if(tripBusy)return;setTripBusy(true);setCompletionError('');
 
-    try{const response=await deliveryApi.getReconciliation(trip.id);const preview=response.data?.data || response.data;setSelectedTrip(preview.trip);setCompletionPreview(preview);setShowCompleteModal(true);}
+    try {
+      const response = await deliveryApi.getReconciliation(trip.id);
+      setCompletionPreview(response.data?.data || response.data);
+      setShowManifestModal(false);
+      setDeliveryWorkflow('complete');
+    }
 
     catch(error){showToast(error.response?.data?.message || error.message || 'Unable to load trip invoices.','error');}
 
@@ -957,17 +1174,20 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   const handleConfirmComplete = async (payload) => {
 
-    if(!selectedTrip || tripBusy)return;setTripBusy(true);setCompletionError('');
+    if(!completionPreview || tripBusy)return;setTripBusy(true);setCompletionError('');
 
     try{
 
-      const response=await deliveryApi.complete(selectedTrip.id,payload);const updated=response.data?.data || response.data;
+      const response=await deliveryApi.complete(completionPreview.trip.id,payload);const updated=response.data?.data || response.data;
 
-      setSelectedTrip(updated);setShowCompleteModal(false);setCompletionPreview(null);fetchData();
+      setCompletionPreview(null);fetchData();
 
       window.dispatchEvent(new Event('erp:sales_updated'));window.dispatchEvent(new Event('erp:payments_updated'));
 
-      showToast(`Trip ${updated.deliveryNumber} delivered. Collections saved.`,'success');
+      const missedCount = updated.notDeliveredInvoiceNumbers?.length || 0;
+      showToast(missedCount
+        ? `Trip ${updated.deliveryNumber} completed. ${missedCount} ${missedCount === 1 ? 'invoice' : 'invoices'} returned to Pending.`
+        : `Trip ${updated.deliveryNumber} delivered. Collections saved.`, 'success');
 
     }catch(error){setCompletionError(error.response?.data?.message || error.message || 'Unable to complete trip. No changes were saved.');}
 
@@ -1009,15 +1229,24 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     try {
 
-      await deliveryApi.cancel(selectedTrip.id, {
+      const response = await deliveryApi.cancel(selectedTrip.id, {
 
         cancellationReason: cancelForm.cancellationReason,
 
       });
 
+      const updated = response.data?.data || response.data;
+
       showToast(`Trip ${selectedTrip.deliveryNumber} cancelled. Invoices restored to pending.`, 'info');
 
-      setSelectedTrip(previous=>({...previous,status:'CANCELLED',invoices:(previous.invoices || []).map(invoice=>({...invoice,deliveryStatus:'PENDING'}))}));
+      setSelectedTrip(previous => ({
+        ...previous,
+        ...(updated || {}),
+        status: 'CANCELLED',
+        cancellationReason: updated?.cancellationReason || cancelForm.cancellationReason.trim(),
+        cancellationDate: updated?.cancellationDate || `${currentBusinessDateTime()}:00`,
+        invoices: updated?.invoices?.length ? updated.invoices : (previous.invoices || []),
+      }));
 
       setShowCancelModal(false);
 
@@ -1623,13 +1852,14 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   const handleOpenVehicleStatusChange = (vehicle) => {
 
-    if (vehicle.status === 'DRAFT' || vehicle.deliveryAssigned) return;
+    if (vehicle.status === 'DRAFT' || vehicle.deliveryInTransit) return;
 
     const current = vehicle.status || 'AVAILABLE';
 
-    const validTargets = ['AVAILABLE', 'IN_SERVICE', 'IN_GARAGE'].filter(s => s !== current);
-
-    const defaultTarget = current === 'AVAILABLE' ? 'IN_SERVICE' : validTargets[0] || 'AVAILABLE';
+    const targets = vehicle.deliveryAssigned
+      ? [current === 'IN_GARAGE' ? 'AVAILABLE' : 'IN_GARAGE']
+      : ['AVAILABLE', 'IN_SERVICE', 'IN_GARAGE'].filter(status => status !== current || status === 'IN_SERVICE');
+    const defaultTarget = targets[0];
 
     setVehicleStatusTransition({
 
@@ -1640,8 +1870,10 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
       current,
 
       target: defaultTarget,
+      targets,
 
       vehicle,
+      serviceEndsAt: current === 'IN_SERVICE' ? normalizeScheduleDateTime(vehicle.serviceEndsAt) : '',
 
     });
 
@@ -1654,6 +1886,8 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
   const handleConfirmVehicleStatusChange = async () => {
 
     if (!vehicleStatusTransition || vehicleStatusBusy || !vehicleStatusReason.trim()) return;
+    const serviceEnd = normalizeScheduleDateTime(vehicleStatusTransition.serviceEndsAt);
+    if (vehicleStatusTransition.target === 'IN_SERVICE' && (!serviceEnd || serviceEnd <= currentBusinessDateTime())) return;
 
     setVehicleStatusBusy(true);
 
@@ -1663,7 +1897,10 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       const newStatus = vehicleStatusTransition.target;
 
-      const response = await vehicleApi.changeStatus(vehicleId, newStatus, vehicleStatusReason.trim());
+      const response = await vehicleApi.changeStatus(
+        vehicleId, newStatus, vehicleStatusReason.trim(),
+        newStatus === 'IN_SERVICE' ? `${serviceEnd}:00` : null
+      );
 
       const updated = response.data?.data || response.data;
 
@@ -1671,7 +1908,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
         const existing = prev.find(v => v.id === vehicleId) || {};
 
-        const merged = { ...existing, ...updated, status: newStatus };
+        const merged = { ...existing, status: newStatus, ...updated };
 
         return [merged, ...prev.filter(v => v.id !== vehicleId)];
 
@@ -1679,7 +1916,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       if (viewingVehicle && viewingVehicle.id === vehicleId) {
 
-        setViewingVehicle(prev => ({ ...prev, ...updated, status: newStatus }));
+        setViewingVehicle(prev => ({ ...prev, status: newStatus, ...updated }));
 
       }
 
@@ -1727,7 +1964,13 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-      const matchStatus = statusFilter === 'ALL' || (statusFilter === 'PICKUP' ? d.deliveryType === 'PICKUP' : d.status === statusFilter);
+      const isCompletedPickup = d.deliveryType === 'PICKUP' && d.status === 'DELIVERED';
+      const matchStatus = statusFilter === 'ALL'
+        || (statusFilter === 'PICKUP'
+          ? isCompletedPickup
+          : statusFilter === 'DELIVERED'
+            ? (d.status === 'DELIVERED' && d.deliveryType !== 'PICKUP')
+            : d.status === statusFilter);
 
 
 
@@ -1771,22 +2014,18 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-  const formatTimeStr = (isoStr) => {
-
+  const formatDateTimeStr = (isoStr) => {
     if (!isoStr) return '—';
-
+    const raw = String(isoStr).trim();
+    const datePart = raw.slice(0, 10);
     try {
-
-      const d = new Date(isoStr);
-
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return raw.replace('T', ' ').slice(0, 16);
+      const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return /^\d{4}-\d{2}-\d{2}/.test(datePart) ? `${datePart} · ${timePart}` : timePart;
     } catch {
-
-      return isoStr;
-
+      return raw.replace('T', ' ').slice(0, 16);
     }
-
   };
 
 
@@ -1859,21 +2098,58 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     { label: 'Address', value: row => row.address || row.customerAddress || '—' },
 
-    { label: 'Amount (LKR)', value: row => Number(row.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
+    { label: 'Amount (LKR)', numeric: true, value: row => Number(row.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
 
-    { label: 'Status', value: row => row.deliveryStatus || selectedTrip?.status || '—' }
+    { label: 'Paid amount (LKR)', numeric: true, value: row => Number(row.paidAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
+
+    {
+      label: 'Status',
+      render: row => {
+        const tripStatus = selectedTrip?.status;
+        const effectiveStatus = selectedTrip?.deliveryType === 'PICKUP' && tripStatus === 'DELIVERED'
+          ? 'DELIVERED'
+          : ['DRAFT', 'SCHEDULED', 'RESCHEDULED', 'IN_TRANSIT', 'CANCELLED'].includes(tripStatus)
+            ? tripStatus
+            : (row.deliveryStatus || tripStatus);
+        const label = selectedTrip?.deliveryType === 'PICKUP' && effectiveStatus === 'DELIVERED'
+          ? 'Pickup'
+          : effectiveStatus === 'DRAFT'
+            ? 'DRAFT'
+            : undefined;
+        return <StatusBadge status={effectiveStatus} label={label} />;
+      },
+      value: row => {
+        const tripStatus = selectedTrip?.status;
+        if (selectedTrip?.deliveryType === 'PICKUP' && tripStatus === 'DELIVERED') return 'Pickup';
+        if (['DRAFT', 'SCHEDULED', 'RESCHEDULED', 'IN_TRANSIT', 'CANCELLED'].includes(tripStatus)) return tripStatus;
+        return row.deliveryStatus || tripStatus || '—';
+      },
+    }
 
   ];
+
+  const getTripTimingFields = trip => {
+    const hasDeparted = ['IN_TRANSIT', 'DELIVERED'].includes(trip?.status) && Boolean(trip?.departureTime);
+    const hasArrived = trip?.status === 'DELIVERED' && Boolean(trip?.returnTime);
+    return {
+      departureLabel: hasDeparted ? 'Departed date' : 'Planned departure',
+      departureValue: hasDeparted
+        ? formatDateTimeStr(trip.departureTime)
+        : (trip?.plannedDeparture ? formatDateTimeStr(trip.plannedDeparture) : (trip?.rescheduledDate || trip?.scheduledDate)),
+      arrivalLabel: hasArrived ? 'Arrived date' : 'Planned arrival',
+      arrivalValue: hasArrived
+        ? formatDateTimeStr(trip.returnTime)
+        : formatDateTimeStr(trip?.plannedArrival),
+    };
+  };
 
   const printTrip = trip => {
 
     const escape = value => String(value ?? '—').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 
     const pickup = trip.deliveryType === 'PICKUP';
-
-    const driverDisplay = [trip.driverName, trip.driverPhone].filter(Boolean).join(' · ');
-
-    const assistantDisplay = [trip.assistantStaffName, trip.assistantStaffPhone].filter(Boolean).join(' · ');
+    const timing = getTripTimingFields(trip);
+    const isCancelledTrip = trip.status === 'CANCELLED' || Boolean(trip.cancellationReason) || Boolean(trip.cancellationDate);
 
     const meta = pickup ? [
 
@@ -1881,17 +2157,20 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       ['Pickup person',trip.pickupName], ['NIC',trip.pickupNic], ['Vehicle',trip.vehicleNumber],
 
-      ['Collected at',String(trip.pickupCollectedAt || '').replace('T',' ')], ['Remarks',trip.notes],
+      ['Collected at',String(trip.pickupCollectedAt || '').replace('T',' ')],
+      ...(isCancelledTrip ? [['Cancelled date', formatDateTimeStr(trip.cancellationDate)], ['Cancelled reason', trip.cancellationReason]] : []),
+      ['Remarks',trip.notes],
 
     ] : [
 
       ['Delivery number',trip.deliveryNumber], ['Route',trip.routeName], ['Vehicle',trip.vehicleNumber],
 
-      ['Driver',driverDisplay], ['Assistant',assistantDisplay], ['Scheduled date',trip.scheduledDate],
-
-      ...(trip.status==='RESCHEDULED' || trip.rescheduleReason ? [['Rescheduled date',trip.rescheduledDate || trip.scheduledDate],['Reschedule reason',trip.rescheduleReason]] : []),
-
-      ...(trip.status==='CANCELLED' || trip.cancellationReason ? [['Cancellation reason',trip.cancellationReason]] : []),
+      ['Driver',trip.driverName], ['Assistant',trip.assistantStaffName],
+      [timing.departureLabel, timing.departureValue],
+      [timing.arrivalLabel, timing.arrivalValue],
+      ...(isCancelledTrip
+        ? [['Cancelled date', formatDateTimeStr(trip.cancellationDate)], ['Cancelled reason', trip.cancellationReason]]
+        : (trip.rescheduleReason ? [['Rescheduled reason', trip.rescheduleReason]] : [])),
 
       ['Remarks',trip.notes],
 
@@ -1901,25 +2180,81 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   };
 
-  const loadTrip=async(row,print=false)=>{try{const response=await deliveryApi.getById(row.id);const trip=response.data?.data || response.data || row;if(print)printTrip(trip);else {setSelectedTrip(trip);setShowManifestModal(true);}}catch(error){showToast(error.message || 'Could not load delivery','error');}};
+  const printDeliveryInvoices = async trip => {
+
+    const list = trip?.invoices || [];
+
+    if (!list.length || printingInvoices) return;
+
+    setPrintingInvoices(true);
+
+    try {
+
+      const detailed = await Promise.all(list.map(async inv => {
+
+        try {
+
+          const res = await salesApi.getById(inv.publicId || inv.id);
+
+          const loaded = res?.data?.data || res?.data;
+
+          return loaded && loaded.id ? { ...inv, ...loaded } : inv;
+
+        } catch {
+
+          return inv;
+
+        }
+
+      }));
+
+      if (!printMultipleInvoicesDocument(detailed, `${trip.deliveryNumber || 'Delivery'} Invoices`)) {
+
+        showToast('Unable to open invoice print. Please allow printing and try again.', 'error');
+
+      }
+
+    } finally {
+
+      setPrintingInvoices(false);
+
+    }
+
+  };
+
+  const loadTrip=async(row,print=false)=>{try{const response=await deliveryApi.getById(row.id);const trip=response.data?.data || response.data || row;if(print)printTrip(trip);else {setShowLoadingSheetModal(false);setSelectedTrip(trip);setShowManifestModal(true);}}catch(error){showToast(error.message || 'Could not load delivery','error');}};
+
+  const renderResetFilterButton = (ariaLabel, onReset) => (
+    <button
+      type="button"
+      className="erp-button delivery-filter-reset"
+      aria-label={ariaLabel}
+      title="Reset all filters to default"
+      onClick={onReset}
+    >
+      <X size={13} /> Reset
+    </button>
+  );
 
   if(showVehicleModal)return <div className="delivery-theme purchasing-no-shadows erp-page" data-focused="true" style={{display:'flex',flex:1,minHeight:0,minWidth:0,height:'100%',boxSizing:'border-box',overflow:'hidden'}}><DeliveryVehicleWorkspace employees={employees} staffLoading={staffLoading} staffError={staffError} onRetryStaff={loadStaff} form={vehicleForm} setForm={setVehicleForm} busy={vehicleBusy} onClose={()=>setShowVehicleModal(false)} onSave={handleSaveVehicle}/></div>;
 
-  if(showCreateTripModal)return <div className="delivery-theme purchasing-no-shadows erp-page" data-focused="true" style={{display:'flex',flex:1,minHeight:0,minWidth:0,height:'100%',boxSizing:'border-box',overflow:'hidden'}}><DeliveryWorkspace form={newTripForm} setForm={setNewTripForm} warehouses={warehouses} routes={routes} vehicles={vehicles} employees={employees} customers={customers} invoices={pendingInvoices} busy={tripBusy} onClose={()=>setShowCreateTripModal(false)} onSave={handleCreateDeliveryTrip}/></div>;
+  if(showCreateTripModal)return <div className="delivery-theme purchasing-no-shadows erp-page" data-focused="true" style={{display:'flex',flex:1,minHeight:0,minWidth:0,height:'100%',boxSizing:'border-box',overflow:'hidden'}}><DeliveryWorkspace form={newTripForm} setForm={setNewTripForm} warehouses={warehouses} routes={routes} vehicles={vehicles} employees={employees} customers={customers} invoices={workspaceInvoices} deliveries={deliveries} busy={tripBusy} onClose={()=>{setShowCreateTripModal(false);setEditingTripInvoices([]);}} onSave={handleCreateDeliveryTrip}/></div>;
 
 
 
   const isRouteFocus = currentTab === 'routes' && isRouteWorkspaceOpen;
+  const isWorkflowFocus = currentTab === 'deliveries' && Boolean(deliveryWorkflow);
+  const isDocumentFocused = isRouteFocus || isWorkflowFocus;
 
 
 
   return (
 
-    <div className={`delivery-theme ${currentTab==='routes'?'':'inventory-theme '}purchasing-no-shadows erp-page ${isRouteFocus ? 'delivery-route-focus' : ''}`} data-focused={isRouteFocus}
+    <div className={`delivery-theme ${currentTab==='routes'?'':'inventory-theme '}purchasing-no-shadows erp-page ${isRouteFocus ? 'delivery-route-focus' : ''} ${isWorkflowFocus ? 'delivery-workflow-focus' : ''}`} data-focused={isDocumentFocused}
 
       style={{
 
-        padding: isRouteFocus ? 'var(--erp-page-padding)' : '24px 32px',
+        padding: isDocumentFocused ? 'var(--erp-page-padding)' : '24px 32px',
 
         flex: 1,
 
@@ -1951,7 +2286,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       {/* Page Header (Fixed / Sticky to Desktop Screen - Matching CustomersHub) */}
 
-      {!isRouteFocus && (
+      {!isDocumentFocused && (
 
         <div className="erp-page-header"
 
@@ -2033,7 +2368,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       {/* Subtabs Bar (Underline Style matching CustomersHub - Fixed / Sticky) */}
 
-      {!isRouteFocus && (
+      {!isDocumentFocused && (
 
         <ErpTabs module="delivery"
 
@@ -2105,7 +2440,140 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-      {currentTab==='deliveries' && <>{deliveryWorkflow && <header className="delivery-workflow-header"><div><h2>{deliveryWorkflow==='dispatch'?'Dispatch Delivery':'Complete Delivery'}</h2><p>{deliveryWorkflow==='dispatch'?'Select a scheduled delivery to confirm departure.':'Select an in-transit delivery to review invoices and payments.'}</p></div><button type="button" className="erp-button" disabled={tripBusy} onClick={()=>setDeliveryWorkflow(null)}><X size={16}/>Back to deliveries</button></header>}<DeliveryDirectory className="delivery-trips-directory" title={deliveryWorkflow==='dispatch'?'Deliveries to dispatch':deliveryWorkflow==='complete'?'Deliveries to complete':'Delivery Trips'} toolbarActions={canEditDelivery && !deliveryWorkflow && <div className="delivery-toolbar-workflows"><button type="button" className="erp-button delivery-dispatch-button" disabled={loading || tripBusy} onClick={()=>{setWorkflowQuery('');setDeliveryWorkflow('dispatch');}}><Navigation size={15}/>Dispatch Delivery</button><button type="button" className="erp-button delivery-complete-button" disabled={loading || tripBusy} onClick={()=>{setWorkflowQuery('');setDeliveryWorkflow('complete');}}><CheckCircle2 size={15}/>Complete Delivery</button></div>} rows={deliveryWorkflow ? deliveries.filter(trip=>trip.deliveryType!=='PICKUP' && (deliveryWorkflow==='dispatch'?['SCHEDULED','RESCHEDULED'].includes(trip.status):trip.status==='IN_TRANSIT') && [trip.deliveryNumber,trip.routeName,trip.vehicleNumber,trip.driverName,trip.assistantStaffName,trip.notes].some(value=>String(value || '').toLowerCase().includes(workflowQuery.trim().toLowerCase()))) : filteredDeliveries} query={deliveryWorkflow?workflowQuery:searchTerm} onQuery={deliveryWorkflow?setWorkflowQuery:setSearchTerm} loading={loading} onRefresh={fetchData} onView={row=>{if(tripBusy)return;if(deliveryWorkflow==='dispatch')handleOpenDispatch(row);else if(deliveryWorkflow==='complete')handleOpenComplete(row);else loadTrip(row);}} onPrint={row=>loadTrip(row,true)} columns={[{label:'Delivery number',code:true,value:row=>row.deliveryNumber},{label:'Route',value:row=>row.routeName},{label:'Vehicle',value:row=>row.vehicleNumber},{label:'Delivery / pickup contact',value:row=>row.deliveryType==='PICKUP'?row.pickupName:[row.driverName,row.assistantStaffName].filter(Boolean).join(' / ')},{label:'Date',value:row=>row.scheduledDate},{label:'Status',value:row=><StatusBadge status={row.status} label={row.deliveryType==='PICKUP' && row.status==='DELIVERED' ? 'Pickup' : undefined}/>},{label:'Remarks',value:row=>row.notes}]} filters={!deliveryWorkflow && <><DateRangePicker documentType="Delivery" from={deliveryFrom} to={deliveryTo} onChange={(from,to)=>{setDeliveryFrom(from);setDeliveryTo(to);}}/><FilterSelect searchable={false} aria-label="Delivery status" title="Filter deliveries by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="PICKUP">Pickup</option>{['DRAFT','SCHEDULED','RESCHEDULED','IN_TRANSIT','DELIVERED','CANCELLED'].map(status=><option key={status} value={status}>{status.toLowerCase().split('_').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' ')}</option>)}</FilterSelect></>}/></> }
+      {currentTab==='deliveries' && (() => {
+        if (deliveryWorkflow === 'complete' && completionPreview) {
+          return (
+            <DeliveryCompletionWorkspace
+              key={completionPreview.trip.id}
+              preview={completionPreview}
+              user={user}
+              busy={tripBusy}
+              error={completionError}
+              onViewInvoice={viewDeliveryInvoice}
+              onClose={() => { if (!tripBusy) setCompletionPreview(null); }}
+              onSubmit={handleConfirmComplete}
+            />
+          );
+        }
+        const isDispatch = deliveryWorkflow === 'dispatch';
+        const isComplete = deliveryWorkflow === 'complete';
+        const departureDate = row => (isComplete && row.departureTime) || row.plannedDeparture || row.rescheduledDate || row.scheduledDate;
+        const departureLabel = row => {
+          const date = departureDate(row);
+          return date?.length > 10 ? formatDateTimeStr(date) : date;
+        };
+        const resetWorkflowFilters = () => {
+          setWorkflowQuery('');
+          setWorkflowDateRange(['', '']);
+        };
+        const openWorkflow = workflow => {
+          resetWorkflowFilters();
+          setDeliveryWorkflow(workflow);
+        };
+        const workflowTerm = workflowQuery.trim().toLowerCase();
+        const workflowRows = deliveryWorkflow ? deliveries.filter(trip => (
+          trip.deliveryType !== 'PICKUP'
+          && (isDispatch ? ['SCHEDULED', 'RESCHEDULED'].includes(trip.status) : trip.status === 'IN_TRANSIT')
+          && matchesDateRange(departureDate(trip), workflowFrom, workflowTo)
+          && [trip.deliveryNumber, trip.routeName, trip.vehicleNumber, trip.driverName, trip.assistantStaffName, trip.notes]
+            .some(value => String(value || '').toLowerCase().includes(workflowTerm))
+        )) : filteredDeliveries;
+        const deliveryColumns = [
+          { label: 'Delivery number', className: 'delivery-trip-number', code: true, value: row => row.deliveryNumber },
+          { label: 'Route', className: isDispatch ? 'delivery-dispatch-route' : undefined, value: row => row.routeName },
+          { label: 'Vehicle', className: 'delivery-trip-vehicle', value: row => row.vehicleNumber },
+          {
+            label: isDispatch ? 'Driver / assistant' : 'Delivery / pickup contact',
+            className: 'delivery-trip-contact',
+            value: row => row.deliveryType === 'PICKUP' ? row.pickupName : [row.driverName, row.assistantStaffName].filter(Boolean).join(' / '),
+            render: isDispatch ? row => <>
+              <span>{row.driverName || '—'}</span>{' '}
+              {row.assistantStaffName && <small className="delivery-dispatch-secondary">{row.assistantStaffName}</small>}
+            </> : undefined,
+          },
+          {
+            label: 'Departure date',
+            className: 'erp-table-date delivery-trip-departure',
+            value: departureLabel,
+            render: isDispatch ? row => {
+              const [date, time] = (departureLabel(row) || '—').split(' · ');
+              return <><span>{date}</span>{' '}{time && <small className="delivery-dispatch-secondary">{time}</small>}</>;
+            } : undefined,
+          },
+          {
+            label: 'Status',
+            className: 'delivery-trip-status',
+            value: row => <StatusBadge status={row.status} label={row.deliveryType === 'PICKUP' && row.status === 'DELIVERED' ? 'Pickup' : row.status === 'DRAFT' ? 'DRAFT' : undefined} />,
+          },
+        ];
+        if (isDispatch) {
+          deliveryColumns.push({
+            label: 'Remarks',
+            className: 'delivery-trip-remarks',
+            render: row => <span className="delivery-dispatch-remarks" title={row.notes || undefined}>{row.notes || '—'}</span>,
+          });
+        }
+
+        const deliveriesDirectory = (
+          <DeliveryDirectory
+            className={`delivery-trips-directory${isDispatch ? ' delivery-dispatch-directory' : ''}`}
+            title={deliveryWorkflow==='dispatch'?'Deliveries to dispatch':deliveryWorkflow==='complete'?'Deliveries to complete':'Delivery Trips'}
+            toolbarActions={!deliveryWorkflow && <div className="delivery-toolbar-workflows">
+              {canEditDelivery && <button type="button" className="erp-button delivery-dispatch-button" disabled={loading || tripBusy} onClick={() => openWorkflow('dispatch')}><Navigation size={15}/>Dispatch Delivery</button>}
+              <button type="button" className="erp-button delivery-complete-button" disabled={loading || tripBusy} onClick={() => openWorkflow('complete')}><CheckCircle2 size={15}/>{hasPermission(user, 'DELIVERY_MANAGE') ? 'Complete Delivery' : 'Trip Activity'}</button>
+            </div>}
+            rows={workflowRows}
+            query={deliveryWorkflow?workflowQuery:searchTerm}
+            onQuery={deliveryWorkflow?setWorkflowQuery:setSearchTerm}
+            loading={loading}
+            onRefresh={fetchData}
+            canEdit={row => canEditDelivery && !deliveryWorkflow && isEditableTrip(row)}
+            onEdit={handleOpenEditTrip}
+            onView={row=>{if(tripBusy)return;if(deliveryWorkflow==='dispatch')handleOpenDispatch(row);else if(deliveryWorkflow==='complete')handleOpenComplete(row);else loadTrip(row);}}
+            onPrint={row=>loadTrip(row,true)}
+            columns={deliveryColumns}
+            filters={deliveryWorkflow ? <>
+              <DateRangePicker documentType={isDispatch ? 'Planned departure' : 'Actual departure'}
+                from={workflowFrom} to={workflowTo} onChange={(from, to) => setWorkflowDateRange([from, to])} />
+              {(workflowTerm || workflowFrom || workflowTo) && renderResetFilterButton('Reset delivery workflow filters', resetWorkflowFilters)}
+            </> : <><DateRangePicker documentType="Delivery" from={deliveryFrom} to={deliveryTo} onChange={(from,to)=>{setDeliveryFrom(from);setDeliveryTo(to);}}/><FilterSelect searchable={false} aria-label="Delivery status" title="Filter deliveries by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="PICKUP">Pickup</option>{['DRAFT','SCHEDULED','RESCHEDULED','IN_TRANSIT','DELIVERED','CANCELLED'].map(status=><option key={status} value={status}>{status==='IN_TRANSIT'?'On Delivery':status.toLowerCase().split('_').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' ')}</option>)}</FilterSelect>{(statusFilter !== 'ALL' || Boolean(searchTerm.trim()) || Boolean(deliveryFrom) || Boolean(deliveryTo)) && renderResetFilterButton('Reset delivery filters', () => {setStatusFilter('ALL');setDeliveryFrom('');setDeliveryTo('');setSearchTerm('');})}</>}
+          />
+        );
+        if (!deliveryWorkflow) return deliveriesDirectory;
+        return (
+          <div className="grn-page onhold-editor onhold-warehouse-queue delivery-workflow-page delivery-workflow-queue" aria-labelledby="delivery-workflow-title">
+            <header className="onhold-review-header">
+              <div className="onhold-review-heading">
+                <span className="onhold-review-symbol">
+                  {deliveryWorkflow === 'dispatch' ? <Navigation size={20}/> : <CheckCircle2 size={20}/>}
+                </span>
+                <div>
+                  <h1 className="erp-dialog-title" id="delivery-workflow-title" ref={focusDeliveryWorkflowTitle} tabIndex={-1}>
+                    {deliveryWorkflow === 'dispatch' ? 'Dispatch Delivery' : hasPermission(user, 'DELIVERY_MANAGE') ? 'Complete Delivery' : 'Trip Activity'}
+                  </h1>
+                  <p>
+                    {deliveryWorkflow === 'dispatch'
+                      ? 'Select a scheduled delivery to confirm departure.'
+                      : 'Select an in-transit delivery to view recorded payments and sales returns.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="onhold-review-close"
+                aria-label={deliveryWorkflow === 'dispatch' ? 'Close dispatch delivery list' : 'Close complete delivery list'}
+                disabled={tripBusy}
+                onClick={() => setDeliveryWorkflow(null)}
+              >
+                <X size={18}/>
+              </button>
+            </header>
+            <div className="grn-form-body onhold-review-body">
+              {deliveriesDirectory}
+            </div>
+          </div>
+        );
+      })()}
 
 
 
@@ -2131,7 +2599,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
         return matchesSearch && matchesStatus;
 
-      })} query={vehicleSearch} onQuery={setVehicleSearch} loading={loading} onRefresh={fetchData} filters={<FilterSelect aria-label="Vehicle status" title="Filter vehicles by status" value={vehicleStatusFilter} onChange={event=>setVehicleStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On Delivery</option><option value="IN_GARAGE">In Garage</option><option value="IN_SERVICE">In Service</option><option value="DRAFT">Draft</option></FilterSelect>} columns={[{label:'Plate number',code:true,value:row=>row.vehicleNumber || `Vehicle draft #${row.id}`},{label:'Vehicle model',value:row=>row.model},{label:'Type',value:row=>row.vehicleType},{label:'Responsible staff',value:row=>[row.assignedStaffName,row.assignedStaffEmployeeCode].filter(Boolean).join(' / ') || 'Unassigned'},{label:'Capacity (kg)',value:row=>row.capacityKg},{label:'Status',status:true,value:row=>row.status},{label:'Remarks',value:row=>row.notes}]} canEdit={canEditDelivery} onDelete={row=>vehicleDeletion.requestDeletion({...row,name:row.vehicleNumber || `Vehicle draft #${row.id}`})} onView={setViewingVehicle} onEdit={row=>{setVehicleForm({...row,capacityKg:row.capacityKg ?? '',notes:row.notes || ''});setShowVehicleModal(true);}}/>}
+      })} query={vehicleSearch} onQuery={setVehicleSearch} loading={loading} onRefresh={fetchData} filters={<><FilterSelect aria-label="Vehicle status" title="Filter vehicles by status" value={vehicleStatusFilter} onChange={event=>setVehicleStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="AVAILABLE">Available</option><option value="ON_DELIVERY">On Delivery</option><option value="IN_GARAGE">In Garage</option><option value="IN_SERVICE">In Service</option><option value="DRAFT">Draft</option></FilterSelect>{(vehicleStatusFilter !== 'ALL' || Boolean(vehicleSearch.trim())) && renderResetFilterButton('Reset vehicle filters', () => {setVehicleStatusFilter('ALL');setVehicleSearch('');})}</>} columns={[{label:'Plate number',code:true,value:row=>row.vehicleNumber || `Vehicle draft #${row.id}`},{label:'Vehicle model',value:row=>row.model},{label:'Type',value:row=>row.vehicleType},{label:'Responsible staff',value:row=>[row.assignedStaffName,row.assignedStaffEmployeeCode].filter(Boolean).join(' / ') || 'Unassigned'},{label:'Capacity (kg)',value:row=>row.capacityKg},{label:'Status',status:true,value:row=>row.status},{label:'Remarks',value:row=>row.notes}]} canEdit={canEditDelivery} onDelete={row=>vehicleDeletion.requestDeletion({...row,name:row.vehicleNumber || `Vehicle draft #${row.id}`})} onView={setViewingVehicle} onEdit={row=>{setVehicleForm({...row,capacityKg:row.capacityKg ?? '',notes:row.notes || ''});setShowVehicleModal(true);}}/>}
 
 
 
@@ -2139,13 +2607,74 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       {showRescheduleModal && selectedTrip && <DeliveryActionDialog mode="reschedule" trip={selectedTrip} form={rescheduleForm} setForm={setRescheduleForm} busy={tripBusy} onClose={()=>setShowRescheduleModal(false)} onConfirm={handleConfirmReschedule}/>}
 
-      {showCompleteModal && completionPreview && <DeliveryCompletionWorkspace key={completionPreview.trip.id} preview={completionPreview} user={user} busy={tripBusy} error={completionError} onClose={()=>{if(!tripBusy){setShowCompleteModal(false);setCompletionPreview(null);}}} onSubmit={handleConfirmComplete}/>}
 
       {showCancelModal && selectedTrip && <DeliveryActionDialog mode="cancel" trip={selectedTrip} form={cancelForm} setForm={setCancelForm} busy={tripBusy} onClose={()=>setShowCancelModal(false)} onConfirm={handleConfirmCancel}/>}
 
 
 
-      {showManifestModal && selectedTrip && !viewingDeliveryInvoice && <PurchaseInspectionModal type="Delivery" number={selectedTrip.deliveryNumber} status={selectedTrip.status} rows={selectedTrip.invoices || []} columns={invoiceColumns} onRowClick={viewDeliveryInvoice} tableToolbar tableSearchPlaceholder="Search invoice or customer..." tableSearchLabel="Search delivery invoices" emptyMessage="No matching invoices found." onPrint={()=>printTrip(selectedTrip)} onClose={()=>setShowManifestModal(false)} details={[...(selectedTrip.deliveryType==='PICKUP'?[{label:'Method',value:'Customer pickup'},{label:'Pickup person',value:selectedTrip.pickupName},{label:'NIC',value:selectedTrip.pickupNic},{label:'Collected at',value:String(selectedTrip.pickupCollectedAt || '').replace('T',' ')}]:[]),...(selectedTrip.deliveryType==='PICKUP'?[]:[{label:'Route',value:selectedTrip.routeName}]),{label:'Warehouse',value:selectedTrip.warehouseName},{label:'Vehicle',value:selectedTrip.vehicleNumber},...(selectedTrip.deliveryType==='PICKUP'?[]:[{label:'Driver',value:selectedTrip.driverName?[selectedTrip.driverName,selectedTrip.driverPhone?`📞 ${selectedTrip.driverPhone}`:null].filter(Boolean).join(' · '):'—'},{label:'Assistant',value:selectedTrip.assistantStaffName?[selectedTrip.assistantStaffName,selectedTrip.assistantStaffPhone?`📞 ${selectedTrip.assistantStaffPhone}`:null].filter(Boolean).join(' · '):'—'},{label:'Scheduled date',value:selectedTrip.scheduledDate}]),...(selectedTrip.status==='RESCHEDULED'||selectedTrip.rescheduleReason?[{label:'Rescheduled date',value:selectedTrip.rescheduledDate||selectedTrip.scheduledDate},{label:'Reschedule reason',value:selectedTrip.rescheduleReason,wide:true}]:[]),...(selectedTrip.status==='CANCELLED'||selectedTrip.cancellationReason?[{label:'Cancellation reason',value:selectedTrip.cancellationReason,wide:true}]:[]),{label:'Total (LKR)',value:Number(selectedTrip.totalAmount || 0).toLocaleString(undefined,{minimumFractionDigits:2})},...(selectedTrip.departureTime?[{label:'Departure',value:formatTimeStr(selectedTrip.departureTime)}]:[]),...(selectedTrip.returnTime?[{label:'Return',value:formatTimeStr(selectedTrip.returnTime)}]:[]),...(selectedTrip.rejectedReturns?.length?[{label:'Rejected goods to hand back',wide:true,value:selectedTrip.rejectedReturns.map(record=>`${record.customerName} · ${record.returnNumber} · ${record.invoiceNumber}: ${record.items.map(item=>`${item.productName} × ${item.quantity}`).join(', ')}`).join(' | ')}]:[]),{label:'Remarks',value:selectedTrip.notes}]} detailActions={canEditDelivery ? [...(['SCHEDULED','RESCHEDULED'].includes(selectedTrip.status)?[{label:'Reschedule Delivery',icon:CalendarClock,tone:'warning',onClick:()=>handleOpenReschedule(selectedTrip)}]:[]),...(['SCHEDULED','RESCHEDULED','IN_TRANSIT'].includes(selectedTrip.status)?[{label:'Cancel Delivery',icon:X,tone:'danger',onClick:()=>handleOpenCancel(selectedTrip)}]:[])] : []}/>}
+      {showManifestModal && selectedTrip && !viewingDeliveryInvoice && <PurchaseInspectionModal type="Delivery" number={selectedTrip.deliveryNumber} status={selectedTrip.status} statusLabel={selectedTrip.deliveryType === 'PICKUP' && selectedTrip.status === 'DELIVERED' ? 'Pickup' : selectedTrip.status === 'DRAFT' ? 'DRAFT' : undefined} rows={selectedTrip.invoices || []} columns={invoiceColumns} onRowClick={viewDeliveryInvoice} tableToolbar tableSearchPlaceholder="Search invoice or customer..." tableSearchLabel="Search delivery invoices" emptyMessage="No matching invoices found." onPrint={()=>printTrip(selectedTrip)} onClose={()=>{setShowLoadingSheetModal(false);setShowManifestModal(false);}} tableActions={(
+        <>
+          {selectedTrip.deliveryType!=='PICKUP' && (
+            <button type="button" className="btn btn-glass erp-button delivery-popup-loading-sheet" aria-label="Open Loading Sheet" onClick={()=>setShowLoadingSheetModal(true)}>
+              <ClipboardList size={15}/> Loading Sheet
+            </button>
+          )}
+          {(selectedTrip.invoices || []).length>0 && (
+            <button type="button" className="purchase-inspection-table-print delivery-popup-print-invoices" aria-label="Print Delivery Invoices" disabled={printingInvoices} onClick={()=>printDeliveryInvoices(selectedTrip)}>
+              <FileText size={15}/> {printingInvoices ? 'Preparing Invoices...' : 'Print Invoices'}
+            </button>
+          )}
+        </>
+      )} details={selectedTrip.deliveryType==='PICKUP' ? [
+        {label:'Method',value:'Customer pickup',icon:Truck},
+        {label:'Pickup person',value:selectedTrip.pickupName,icon:UserRound},
+        {label:'NIC',value:selectedTrip.pickupNic,icon:UserRound},
+        {label:'Vehicle',value:selectedTrip.vehicleNumber,icon:Truck},
+        {label:'Collected at',value:formatDateTimeStr(selectedTrip.pickupCollectedAt),icon:Calendar},
+        {label:'Cancelled reason',value:selectedTrip.cancellationReason,icon:MessageSquare},
+        {label:'Remarks',value:selectedTrip.notes,icon:MessageSquare},
+      ] : (() => {
+        const timing = getTripTimingFields(selectedTrip);
+        const isCancelledTrip = selectedTrip.status === 'CANCELLED' || Boolean(selectedTrip.cancellationReason) || Boolean(selectedTrip.cancellationDate);
+        return [
+          {label:'Route',value:selectedTrip.routeName,icon:Navigation},
+          {label:'Vehicle',value:selectedTrip.vehicleNumber,icon:Truck},
+          {label:'Driver',value:selectedTrip.driverName,icon:UserRound},
+          {label:'Assistant',value:selectedTrip.assistantStaffName,icon:UserRound},
+          {label:timing.departureLabel,value:timing.departureValue,icon:Calendar},
+          {label:timing.arrivalLabel,value:timing.arrivalValue,icon:CalendarClock},
+          ...(isCancelledTrip
+            ? [
+                {label:'Cancelled reason',value:selectedTrip.cancellationReason,icon:MessageSquare},
+              ]
+            : [
+                {label:'Rescheduled reason',value:selectedTrip.rescheduleReason,icon:MessageSquare},
+              ]),
+          {label:'Remarks',value:selectedTrip.notes,icon:MessageSquare},
+          ...(selectedTrip.notDeliveredInvoiceNumbers?.length ? [{label:'Not delivered · returned to Pending',wide:true,icon:ClipboardList,value:selectedTrip.notDeliveredInvoiceNumbers.join(', ')}] : []),
+          ...(selectedTrip.invoicePaymentTerms?.length ? [{
+            label:'Payment terms',wide:true,icon:FileText,
+            value:selectedTrip.invoicePaymentTerms.map(terms =>
+              `${terms.invoiceNumber} · ${terms.method === 'CREDIT' ? 'Credit' : 'Bill to bill'} · LKR ${Number(terms.amount).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2})}`).join(' | '),
+          }] : []),
+          ...(selectedTrip.rejectedReturns?.length?[{label:'Rejected goods to hand back',wide:true,icon:MessageSquare,value:selectedTrip.rejectedReturns.map(record=>`${record.customerName} · ${record.returnNumber} · ${record.invoiceNumber}: ${record.items.map(item=>`${item.productName} × ${item.quantity}`).join(', ')}`).join(' | ')}]:[]),
+        ];
+      })()} detailActions={[
+        ...(canEditDelivery ? [
+        ...(isEditableTrip(selectedTrip)?[{label:selectedTrip.deliveryType==='PICKUP'?'Edit Pickup':'Edit Delivery',ariaLabel:selectedTrip.deliveryType==='PICKUP'?'Edit Pickup':'Edit Delivery',icon:Edit2,onClick:()=>handleOpenEditTrip(selectedTrip)}]:[]),
+        ...(['SCHEDULED','RESCHEDULED'].includes(selectedTrip.status)?[{label:'Reschedule Delivery',icon:CalendarClock,tone:'warning',onClick:()=>handleOpenReschedule(selectedTrip)}]:[]),
+        ...((['DRAFT','SCHEDULED','RESCHEDULED','IN_TRANSIT'].includes(selectedTrip.status) || (selectedTrip.deliveryType==='PICKUP' && selectedTrip.status==='DELIVERED'))?[{label:selectedTrip.deliveryType==='PICKUP'?'Cancel Pickup':'Cancel Delivery',ariaLabel:selectedTrip.deliveryType==='PICKUP'?'Cancel Pickup':'Cancel Delivery',icon:X,tone:'danger',onClick:()=>handleOpenCancel(selectedTrip)}]:[]),
+        ] : []),
+      ]}/>}
+
+      {showManifestModal && showLoadingSheetModal && selectedTrip && selectedTrip.deliveryType!=='PICKUP' && !viewingDeliveryInvoice && (
+        <DeliveryLoadingSheetModal
+          trip={selectedTrip}
+          warehouses={warehouses}
+          onClose={()=>setShowLoadingSheetModal(false)}
+          onPrintLoadingSheet={()=>printDeliveryLoadingSheet(selectedTrip, warehouses)}
+        />
+      )}
 
       {viewingDeliveryInvoice && <InvoiceViewModal invoice={viewingDeliveryInvoice} onClose={()=>setViewingDeliveryInvoice(null)}/>}
 
@@ -2161,9 +2690,16 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
         closeLabel="Cancel"
 
-        pending={vehicleStatusTransition}
+        pending={{
+          ...vehicleStatusTransition,
+          description: vehicleStatusTransition.vehicle.deliveryAssigned && vehicleStatusTransition.target === 'IN_GARAGE'
+            ? 'Scheduled deliveries stay assigned. Mark the vehicle available or assign another vehicle before dispatch.'
+            : undefined,
+        }}
 
-        targetOptions={['AVAILABLE','IN_SERVICE','IN_GARAGE'].filter(s => s !== (vehicleStatusTransition.current || vehicleStatusTransition.vehicle?.status))}
+        targetOptions={vehicleStatusTransition.targets
+          .map(status => status === vehicleStatusTransition.current
+            ? {value: status, label: 'Update service completion'} : status)}
 
         onTargetChange={newTarget=>setVehicleStatusTransition(prev=>({...prev,target:newTarget}))}
 
@@ -2174,12 +2710,31 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
         reasonPlaceholder="Explain why this vehicle status needs to change..."
 
         busy={vehicleStatusBusy}
+        disableConfirm={vehicleStatusTransition.target === 'IN_SERVICE'
+          && (!vehicleStatusTransition.serviceEndsAt
+            || vehicleStatusTransition.serviceEndsAt <= currentBusinessDateTime()
+            || (vehicleStatusTransition.current === 'IN_SERVICE'
+              && vehicleStatusTransition.serviceEndsAt === normalizeScheduleDateTime(vehicleStatusTransition.vehicle.serviceEndsAt)))}
 
         onClose={()=>!vehicleStatusBusy && setVehicleStatusTransition(null)}
 
         onConfirm={handleConfirmVehicleStatusChange}
 
-      />}
+      >
+        {vehicleStatusTransition.target === 'IN_SERVICE' && (
+          <DatePicker
+            label="Expected service completion"
+            ariaLabel="Expected service completion"
+            timeLabel="Service completion time"
+            value={vehicleStatusTransition.serviceEndsAt}
+            onChange={value=>setVehicleStatusTransition(prev=>({...prev,serviceEndsAt:value}))}
+            minDateTime={addMinutesToScheduleDateTime(currentBusinessDateTime())}
+            disabled={vehicleStatusBusy}
+            includeTime
+            required
+          />
+        )}
+      </PurchasingStatusDialog>}
 
 
 

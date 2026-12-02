@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class UpdateDeliveryStatusRequest {
     private LocalDateTime departureTime;
+    private LocalDateTime plannedArrival;
     private LocalDateTime returnTime;
     private Double startOdometer;
     private Double endOdometer;
@@ -20,6 +21,10 @@ public class UpdateDeliveryStatusRequest {
     private String cancellationReason;
     private String notes;
     private Boolean rejectedGoodsConfirmed;
+    private Long expectedTripVersion;
+    private java.util.List<Long> reviewedCollectionIds;
+    private java.util.Map<Long, Long> reviewedReturnVersions;
+    private java.util.Map<Long, Long> reviewedOutcomeVersions;
     @jakarta.validation.Valid
     private java.util.List<InvoiceReconciliation> reconciliation;
 }

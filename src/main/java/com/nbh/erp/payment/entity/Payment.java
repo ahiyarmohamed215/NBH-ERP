@@ -71,6 +71,10 @@ public class Payment extends BaseEntity {
     @Column(name = "collected_amount", precision = 15, scale = 2)
     private BigDecimal collectedAmount;
 
+    /** Invoice that claimed and carries this advance balance forward. */
+    @Column(name = "carried_to_invoice_id")
+    private Long carriedToInvoiceId;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 }

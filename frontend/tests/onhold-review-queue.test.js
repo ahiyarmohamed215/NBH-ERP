@@ -51,3 +51,78 @@ test('Warehouse Review shows all sent bills and returns to the pending queue aft
 
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });
+
+test('Onhold Bills keeps My Bills as default after creating an invoice and switching tabs',async()=>{
+ const window=new Window();Object.assign(globalThis,{window,document:window.document,localStorage:window.localStorage,IS_REACT_ACT_ENVIRONMENT:true});
+ const {createRoot}=await import('react-dom/client');const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}});
+ try{
+  const apis=await server.ssrLoadModule('/src/api/apiClient.js');
+  for(const [name,api] of Object.entries(apis))if(name.endsWith('Api') && api && typeof api==='object')for(const key of Object.keys(api))if(typeof api[key]==='function')api[key]=async()=>({data:[]});
+  apis.setAccessToken(`test.${Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')}.sig`);
+  apis.authApi.getMe=async()=>({data:{username:'admin',roles:['ROLE_ADMIN'],permissions:['SALES_VIEW','SALES_CREATE','SALES_EDIT']}});
+  const reviewedBill={id:10,heldNumber:'HLD-REV-1',customerId:1,customerName:'Auto House',customerAddress:'Main Street',createdAt:'2026-11-01T10:00:00',warehouseId:11,warehouseName:'Main Warehouse',createdBy:'admin',status:'STOCK_ADJUSTED',canResume:true,recordVersion:1,netTotal:100,subtotal:100,items:[{id:1,productId:1,productName:'Part',warehouseId:11,warehouseName:'Main Warehouse',quantity:1,unitPrice:100,totalPrice:100}]};
+  const calls=[];
+  apis.salesApi.getHeldWorkspace=async params=>{calls.push(params);return {data:{bills:[reviewedBill]}};};
+  apis.salesApi.previewHeldMerge=async ids=>({data:{sourceBillIds:ids,expectedVersions:{[ids[0]]:1},packing:{},returnCredits:[],salesReturns:[]}});
+  apis.salesApi.completeHeld=async()=>({data:[{id:501,invoiceNumber:'INV-501',customerName:'Auto House',netTotal:100}]});
+  apis.salesApi.search=async()=>({data:{content:[]}});
+  const {AuthProvider}=await server.ssrLoadModule('/src/context/AuthContext.jsx');
+  const {ToastProvider}=await server.ssrLoadModule('/src/context/ToastContext.jsx');
+  const {default:Hub}=await server.ssrLoadModule('/src/views/InvoicingHub.jsx');
+  function AppHarness(){
+    const [tab,setTab]=React.useState('sales');
+    return React.createElement(AuthProvider,null,React.createElement(ToastProvider,null,React.createElement(Hub,{activeSubTab:tab,onSubTabChange:setTab})));
+  }
+  await act(async()=>root.render(React.createElement(AppHarness)));
+  const settle=()=>act(async()=>new Promise(resolve=>setTimeout(resolve,260)));
+  const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
+  const tabButton=id=>host.querySelector(`.erp-tab[data-tab="${id}"]`) || [...host.querySelectorAll('.erp-tab')].find(b=>b.textContent.includes(id==='hold-bills'?'Onhold Bills':'Sales Invoices'));
+  await settle();
+
+  // 1. Start Create Invoice from Sales tab -> complete invoice -> return to Onhold Bills
+  await act(async()=>button('New Invoice').click());
+  await settle();
+  assert.equal(calls.at(-1).scope,'all');
+  assert.equal(host.querySelector('#onhold-invoice-title').textContent,'Create Invoice');
+  await act(async()=>host.querySelector('[aria-label="Select HLD-REV-1"]').click());
+  await act(async()=>button('Create Invoice').click());
+  await settle();
+  assert.equal(host.querySelector('#onhold-invoice-title'),null);
+
+  await act(async()=>tabButton('hold-bills').click());
+  await settle();
+  assert.equal(calls.at(-1).scope,'mine','Returning to Onhold Bills after creating invoice reloads My Bills scope');
+  assert.match(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/My Bills/);
+  assert.doesNotMatch(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/Select filter/);
+
+  // 2. Switch to Other Bills, start Create Invoice from Onhold Bills, create invoice, and return
+  await act(async()=>host.querySelector('[aria-label="Onhold bill owner"]').click());
+  await act(async()=>document.querySelector('[role="option"][data-value="others"]').click());
+  await settle();
+  assert.equal(calls.at(-1).scope,'others');
+
+  await act(async()=>button('New Invoice').click());
+  await settle();
+  assert.equal(calls.at(-1).scope,'all');
+  await act(async()=>host.querySelector('[aria-label="Select HLD-REV-1"]').click());
+  await act(async()=>button('Create Invoice').click());
+  await settle();
+
+  await act(async()=>tabButton('hold-bills').click());
+  await settle();
+  assert.equal(calls.at(-1).scope,'mine','Returning after creating invoice from Onhold Bills keeps My Bills default');
+  assert.match(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/My Bills/);
+  assert.doesNotMatch(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/Select filter/);
+
+  // 3. Switching away while Other Bills is active also resets back to My Bills default when returning
+  await act(async()=>host.querySelector('[aria-label="Onhold bill owner"]').click());
+  await act(async()=>document.querySelector('[role="option"][data-value="others"]').click());
+  await settle();
+  await act(async()=>tabButton('sales').click());
+  await act(async()=>tabButton('hold-bills').click());
+  await settle();
+  assert.equal(calls.at(-1).scope,'mine','Returning to Onhold Bills tab resets owner filter back to My Bills');
+  assert.match(host.querySelector('[aria-label="Onhold bill owner"]').textContent,/My Bills/);
+ }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','localStorage','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
+});

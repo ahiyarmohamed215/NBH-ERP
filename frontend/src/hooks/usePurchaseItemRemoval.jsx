@@ -39,7 +39,7 @@ export function RemovalDialog({
     return () => { document.removeEventListener('keydown', keydown); if (previous?.isConnected) previous.focus(); };
   }, [busy]);
   const name = product?.name || item?.productName || item?.name || item?.tradeName || 'Selected product';
-  const code = product?.sku || item?.sku || item?.productSku || item?.productCode || (item?.productId ? `ID: ${item.productId}` : '');
+  const code = product?.sku || item?.sku || item?.productSku || item?.productCode || item?.customerCode || item?.code || (item?.productId ? `ID: ${item.productId}` : '');
   return createPortal(
     <div
       className={`modal-backdrop purchasing-no-shadows purchase-remove-backdrop ${backdropClassName}`.trim()}

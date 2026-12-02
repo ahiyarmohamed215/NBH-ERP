@@ -57,7 +57,7 @@ public class InvoiceController {
     public ApiResponse<?> previewMerge(@Valid @RequestBody CompleteHeldRequest request){return ApiResponse.ok(invoiceService.previewHeldMerge(request.ids()));}
 
     @GetMapping("/pos/progress")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE') or T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET')")
     public ApiResponse<?> progress(@RequestParam Long customerId,@RequestParam(required=false) Long billId,@RequestParam(required=false) String month){return ApiResponse.ok(posProgress.progress(customerId,billId,month));}
 
     @GetMapping

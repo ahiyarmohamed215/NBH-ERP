@@ -252,7 +252,7 @@
 .onhold-add-return.erp-button{background:#dc2626;color:#fff;border:1px solid #b91c1c}
 .onhold-add-return:hover:not(:disabled){background:#b91c1c}
 .onhold-return-backdrop{z-index:1300;padding:16px}
-.onhold-return-dialog.glass-modal{width:min(1160px,calc(100vw - 32px))!important;max-width:1160px!important;max-height:85vh;padding:0!important;background:#fff;border:1px solid #cbd5e1;border-radius:8px;display:flex;flex-direction:column;overflow:hidden;color:var(--erp-text,#334155);font-family:var(--font-sans,inherit);box-sizing:border-box}
+.onhold-return-dialog.glass-modal{width:min(1160px,calc(100vw - 32px))!important;max-width:1160px!important;min-height:min(calc(360px + 1.2in),calc(100dvh - 32px));max-height:min(calc(85vh + 1.2in),calc(100dvh - 32px));padding:0!important;background:#fff;border:1px solid #cbd5e1;border-radius:8px;display:flex;flex-direction:column;overflow:hidden;color:var(--erp-text,#334155);font-family:var(--font-sans,inherit);box-sizing:border-box}
 .onhold-return-dialog header,.onhold-return-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;flex-shrink:0}
 .onhold-return-dialog header{border-bottom:1px solid #e2e8f0}.onhold-return-dialog footer{border-top:1px solid #e2e8f0;background:#f8fafc;font-size:13px}
 .onhold-return-dialog h2{margin:0;font-size:18px;color:#0f172a}.onhold-return-dialog p{margin:4px 0;font-size:13px;color:#64748b}
@@ -272,7 +272,7 @@
 @media(max-width:520px){.onhold-return-dialog footer{flex-wrap:wrap}.onhold-return-dialog footer .erp-button{width:100%}.onhold-return-dialog footer>span{width:100%}}
 
 /* Sales Return Table in Create Invoice Modal */
-.onhold-return-table-frame{max-height:50vh;overflow:auto;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;background:#fff;}
+.onhold-return-table-frame{flex:1;min-height:0;max-height:min(calc(50vh + 1.2in),calc(100dvh - 220px));overflow:auto;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;background:#fff;}
 .onhold-return-table{width:100%;min-width:1040px;border-collapse:collapse;}
 .onhold-return-table th,.onhold-return-table td{vertical-align:middle;padding:8px 12px;}
 .onhold-return-table tbody tr:hover{background:#f8fafc;}

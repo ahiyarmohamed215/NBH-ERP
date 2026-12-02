@@ -645,6 +645,7 @@ class HeldBillWorkflowIntegrationTest {
   assertEquals(0,BigDecimal.valueOf(8).compareTo(stock.getAvailableStock(f.warehouse,f.product)));
   assertEquals(0,BigDecimal.valueOf(7).compareTo(stock.getAvailableStock(other.warehouse,f.product)));
   var invoice=invoices.completeHeldInvoices(List.of(reviewed.getId())).getFirst();
+  transactions.executeWithoutResult(status->{var entity=records.findById(invoice.getId()).orElseThrow();entity.setDeliveryStatus("DELIVERED");records.saveAndFlush(entity);});
   var line=invoice.getItems().stream().filter(i->i.getWarehouseId().equals(other.warehouse)).findFirst().orElseThrow();
   var refund=new com.nbh.erp.salesreturn.dto.CreateSalesReturnRequest();refund.setInvoiceId(invoice.getId());refund.setReturnType("CREDIT_NOTE");refund.setReason("Warehouse-specific return");
   var item=new com.nbh.erp.salesreturn.dto.CreateSalesReturnRequest.CreateSalesReturnItemRequest();item.setInvoiceItemId(line.getId());item.setProductId(f.product);item.setQuantity(BigDecimal.ONE);refund.setItems(List.of(item));

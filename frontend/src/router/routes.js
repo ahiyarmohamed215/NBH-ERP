@@ -247,14 +247,6 @@ export const ROUTE_DEFINITIONS = [
     moduleName: 'Delivery',
     permission: 'DELIVERY_VIEW',
   },
-  {
-    path: '/reports',
-    view: 'reports',
-    tab: 'customer-reports',
-    title: 'Customer Reports',
-    moduleName: 'Reports',
-    permission: 'REPORT_VIEW',
-  },
 
   // Inventory
   {
@@ -373,6 +365,14 @@ export const ROUTE_DEFINITIONS = [
     moduleName: 'Customers',
     permission: 'CUSTOMER_TARGET_VIEW',
   },
+  {
+    path: '/customers/customer-range',
+    view: 'customers',
+    tab: 'customer-range',
+    title: 'Customer Range',
+    moduleName: 'Customers',
+    permission: 'CUSTOMER_TARGET_VIEW',
+  },
 
   // Purchasing
   {
@@ -474,48 +474,6 @@ export const ROUTE_DEFINITIONS = [
     title: 'Vehicles',
     moduleName: 'Delivery',
     permission: 'DELIVERY_VIEW',
-  },
-
-  // Reports
-  {
-    path: '/reports/sales',
-    view: 'reports',
-    tab: 'sales-reports',
-    title: 'Sales Reports',
-    moduleName: 'Reports',
-    permission: 'REPORT_VIEW',
-  },
-  {
-    path: '/reports/inventory',
-    view: 'reports',
-    tab: 'inventory-reports',
-    title: 'Inventory Reports',
-    moduleName: 'Reports',
-    permission: 'REPORT_VIEW',
-  },
-  {
-    path: '/reports/purchasing',
-    view: 'reports',
-    tab: 'purchase-reports',
-    title: 'Purchase Reports',
-    moduleName: 'Reports',
-    permission: 'REPORT_VIEW',
-  },
-  {
-    path: '/reports/customers',
-    view: 'reports',
-    tab: 'customer-reports',
-    title: 'Customer Reports',
-    moduleName: 'Reports',
-    permission: 'REPORT_VIEW',
-  },
-  {
-    path: '/reports/day-summary',
-    view: 'reports',
-    tab: 'day-summary',
-    title: 'Day Summary Report',
-    moduleName: 'Reports',
-    permission: 'REPORT_VIEW',
   },
 
   // Administration (Employees & Roles)
@@ -703,6 +661,7 @@ export function buildUrl(view, tab = '', params = {}) {
     case 'customers':
       if (tab === 'groups') return '/customers/groups';
       if (tab === 'targets') return '/customers/targets';
+      if (tab === 'customer-range') return '/customers/customer-range';
       return '/customers';
     case 'purchasing':
       if (tab === 'grn') return '/purchasing/grn';
@@ -718,12 +677,6 @@ export function buildUrl(view, tab = '', params = {}) {
       if (tab === 'routes') return '/delivery/routes';
       if (tab === 'vehicles') return '/delivery/vehicles';
       return '/delivery/trips';
-    case 'reports':
-      if (tab === 'sales-reports') return '/reports/sales';
-      if (tab === 'inventory-reports') return '/reports/inventory';
-      if (tab === 'purchase-reports') return '/reports/purchasing';
-      if (tab === 'day-summary') return '/reports/day-summary';
-      return '/reports/customers';
     case 'employees':
       if (tab === 'pending-approvals') return '/employees/pending-approvals';
       if (tab === 'password-resets') return '/employees/password-resets';
@@ -793,7 +746,6 @@ export function resolveLegacyHash(hash) {
     deliveries: '/delivery/trips',
     routes: '/delivery/routes',
     vehicles: '/delivery/vehicles',
-    reports: '/reports/customers',
     employees: '/employees',
     roles: '/employees/roles',
     'pending-approvals': '/employees/pending-approvals',

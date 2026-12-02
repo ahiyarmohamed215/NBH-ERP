@@ -62,8 +62,9 @@ public class DeliveryController {
     @GetMapping("/pending-rejected-returns")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     public ResponseEntity<ApiResponse<List<com.nbh.erp.delivery.dto.RejectedReturnDto>>> pendingRejected(
-            @RequestParam(required=false) List<Long> invoiceIds) {
-        return ResponseEntity.ok(ApiResponse.ok(deliveryService.pendingRejected(invoiceIds)));
+            @RequestParam(required=false) List<Long> invoiceIds,
+            @RequestParam(required=false) Long deliveryId) {
+        return ResponseEntity.ok(ApiResponse.ok(deliveryService.pendingRejected(invoiceIds, deliveryId)));
     }
 
     @GetMapping("/{id}")
@@ -82,9 +83,19 @@ public class DeliveryController {
                 .body(ApiResponse.ok("Delivery trip scheduled successfully", created));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @Operation(summary = "Edit a draft, scheduled, or rescheduled delivery trip")
+    public ResponseEntity<ApiResponse<DeliveryDto>> updateDelivery(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateDeliveryRequest req) {
+        DeliveryDto updated = deliveryService.updateDelivery(id, req);
+        return ResponseEntity.ok(ApiResponse.ok("Delivery trip updated successfully", updated));
+    }
+
     @PostMapping("/{id}/dispatch")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
-    @Operation(summary = "Dispatch vehicle on route (records departure time and marks In Transit)")
+    @Operation(summary = "Confirm departure and planned arrival and mark delivery In Transit")
     public ResponseEntity<ApiResponse<DeliveryDto>> dispatchDelivery(
             @PathVariable Long id,
             @jakarta.validation.Valid @RequestBody(required = false) UpdateDeliveryStatusRequest req) {
@@ -93,12 +104,46 @@ public class DeliveryController {
     }
 
     @GetMapping("/{id}/reconciliation")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('DELIVERY')")
     public ApiResponse<?> reconciliation(@PathVariable Long id){return ApiResponse.ok(completionService.preview(id));}
+
+    @PutMapping("/{id}/arrival")
+    public ApiResponse<DeliveryDto> recordArrival(@PathVariable Long id,
+            @Valid @RequestBody com.nbh.erp.delivery.service.DeliveryCompletionService.ArrivalRequest request) {
+        return ApiResponse.ok(completionService.recordArrival(id, request));
+    }
+
+    @PutMapping("/{id}/invoices/{invoiceId}/outcome")
+    public ApiResponse<?> recordOutcome(@PathVariable Long id, @PathVariable Long invoiceId,
+            @Valid @RequestBody com.nbh.erp.delivery.service.DeliveryCompletionService.OutcomeRequest request) {
+        return ApiResponse.ok(completionService.recordOutcome(id, invoiceId, request));
+    }
+
+    @PostMapping("/{id}/invoices/{invoiceId}/collections")
+    public ApiResponse<?> recordCollection(@PathVariable Long id, @PathVariable Long invoiceId,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody com.nbh.erp.delivery.dto.InvoiceReconciliation.Collection request) {
+        if (requestKey.isBlank()) throw new com.nbh.erp.common.exception.BusinessException("Payment entry key is required");
+        return ApiResponse.ok(completionService.recordCollection(id, invoiceId, request));
+    }
+
+    @DeleteMapping("/{id}/collections/{collectionId}")
+    public ResponseEntity<Void> removeCollection(@PathVariable Long id, @PathVariable Long collectionId) {
+        completionService.removeCollection(id, collectionId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/invoices/{invoiceId}/returns")
+    public ApiResponse<?> recordReturn(@PathVariable Long id, @PathVariable Long invoiceId,
+            @RequestHeader("Idempotency-Key") String requestKey,
+            @Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create request) {
+        if (requestKey.isBlank()) throw new com.nbh.erp.common.exception.BusinessException("Return entry key is required");
+        return ApiResponse.ok(completionService.recordReturn(id, invoiceId, request));
+    }
 
     @PostMapping("/{id}/complete")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
-    @Operation(summary = "Complete delivery trip (records return time, calculates trip duration, marks invoices delivered)")
+    @Operation(summary = "Confirm actual arrival, calculate trip duration, and mark invoices delivered")
     public ResponseEntity<ApiResponse<DeliveryDto>> completeDelivery(
             @PathVariable Long id,
             @jakarta.validation.Valid @RequestBody(required = false) UpdateDeliveryStatusRequest req) {

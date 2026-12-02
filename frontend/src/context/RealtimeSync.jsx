@@ -10,7 +10,7 @@ const topicEvents = {
   sales:['sales','inventory','targets'], quotations:['sales'], payments:['sales','customers'],
   returns:['sales','inventory','customers'],
   customers:['customers'], targets:['targets','customers'], delivery:['delivery'], users:['users'], roles:['roles', 'users'],
-  dashboard:[], reports:[], audit:[],
+  dashboard:[], audit:[],
 };
 export function invalidateRealtime(topics, eventData = {}) {
   const accepted = topics?.filter(topic => Object.hasOwn(topicEvents, topic)) ?? null;

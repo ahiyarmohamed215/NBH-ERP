@@ -48,6 +48,7 @@ class SalesReturnDraftQuantityReservationTest {
     @Autowired private WarehouseRepository warehouseRepository;
     @Autowired private StockService stockService;
     @Autowired private InvoiceService invoiceService;
+    @Autowired private com.nbh.erp.sales.repository.InvoiceRepository invoiceRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -106,6 +107,43 @@ class SalesReturnDraftQuantityReservationTest {
                 .build();
         var invoice = invoiceService.createInvoice(invoiceReq);
         Long lineId = invoice.getItems().getFirst().getId();
+
+        // 0. Pending & Scheduled invoices must not be returnable; On Delivery (OUT_FOR_DELIVERY) and Delivered/Pickup are returnable
+        assertTrue(salesReturnService.eligibleLines(customer.getId(), null).isEmpty(), "Pending invoice must not appear in eligibleLines");
+        var pendingReq = new CustomerReturnRequest(
+                customer.getId(),
+                LocalDate.now(),
+                "Undelivered invoice return",
+                List.of(new CustomerReturnRequest.ProductReturn(product.getId(), n("1"), "RESTOCKABLE", "Wrong item")),
+                List.of(new CustomerReturnRequest.ExpectedAllocation(lineId, n("1")))
+        );
+        var pendingRejectedReq = new CustomerReturnRequest(
+                customer.getId(),
+                LocalDate.now(),
+                "Pending rejected return",
+                List.of(new CustomerReturnRequest.ProductReturn(product.getId(), n("1"), "REJECTED", "Wrong item")),
+                List.of()
+        );
+        assertThrows(BusinessException.class, () -> salesReturnService.saveCustomerDraft(null, pendingReq));
+        assertThrows(BusinessException.class, () -> salesReturnService.createCustomerReturn(pendingReq));
+        assertThrows(BusinessException.class, () -> salesReturnService.createCustomerReturn(pendingRejectedReq));
+
+        var invoiceEntity = invoiceRepository.findById(invoice.getId()).orElseThrow();
+        invoiceEntity.setDeliveryStatus("SCHEDULED");
+        invoiceRepository.saveAndFlush(invoiceEntity);
+        assertTrue(salesReturnService.eligibleLines(customer.getId(), null).isEmpty(), "Scheduled invoice must not appear in eligibleLines");
+        assertThrows(BusinessException.class, () -> salesReturnService.createCustomerReturn(pendingReq));
+
+        invoiceEntity.setDeliveryStatus("OUT_FOR_DELIVERY");
+        invoiceRepository.saveAndFlush(invoiceEntity);
+        assertEquals(1, salesReturnService.eligibleLines(customer.getId(), null).size(), "On Delivery invoice must appear in eligibleLines");
+
+        invoiceEntity.setDeliveryStatus("PICKUP");
+        invoiceRepository.saveAndFlush(invoiceEntity);
+        assertEquals(1, salesReturnService.eligibleLines(customer.getId(), null).size(), "Pickup invoice must appear in eligibleLines");
+
+        invoiceEntity.setDeliveryStatus("DELIVERED");
+        invoiceRepository.saveAndFlush(invoiceEntity);
 
         // 1. Initial available quantity is 10
         var initialEligible = salesReturnService.eligibleLines(customer.getId(), null);

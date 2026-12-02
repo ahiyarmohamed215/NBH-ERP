@@ -1,0 +1,1 @@
+ALTER TABLE customer_range_sets ADD COLUMN draft BOOLEAN NOT NULL DEFAULT FALSE;
