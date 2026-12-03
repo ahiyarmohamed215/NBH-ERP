@@ -317,7 +317,7 @@
 
 .trip-entry-dialog.trip-payment-dialog {
   width: min(820px, calc(100vw - 24px));
-  height: min(calc(440px + 1.5in), calc(100dvh - 24px));
+  height: min(4in, calc(100dvh - 24px));
 }
 
 .trip-entry-dialog.trip-choice-dialog {
@@ -568,8 +568,8 @@
 }
 
 .trip-min-payment-alert.is-clear {
-  color: var(--erp-muted, #64748b);
-  font-weight: 500;
+  color: #166534;
+  font-weight: 600;
 }
 
 .trip-paid-more-note {

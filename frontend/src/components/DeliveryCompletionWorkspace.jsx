@@ -154,9 +154,9 @@ function PaymentDialog({ trip, invoice, balance, summary, outstandingInvoices = 
             <div><dt>Previous invoice balance</dt><dd>{money(previousOutstandingRemaining)}</dd></div>
           </>}
         </dl>
-        {previousOutstandingRemaining > 0 && <p className="trip-min-payment-alert">
+        <p className={`trip-min-payment-alert${previousOutstandingRemaining > 0 ? ' trip-entry-error' : ' is-clear'}`} role="status">
           Collect at least {money(minimumToDeliver)} ({money(previousOutstandingRemaining)} more needed) to clear previous outstanding before marking Delivered.
-        </p>}
+        </p>
 
         {records.length > 0 && (
           <ul className="trip-records" aria-label="Recorded invoice payments and terms">
@@ -277,6 +277,8 @@ function InvoiceDeliveryDialog({ trip, invoice, balance, summary, outstandingInv
   const minimumToDeliver = Number(summary?.minimumToDeliver ?? previousOutstanding);
   const outstandingAllocations = priorOutstandingItems(invoice, summary, outstandingInvoices);
   const currentPaidNow = Number(summary?.collectedForInvoice || 0);
+  const paidAmount = Number(summary?.collected ?? records.filter(row => !isDeferred(row.method)).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+  const returnProductCount = customerReturnDraft?.lines?.length || 0;
   const priorShortfall = previousOutstandingRemaining > 0;
 
   useEffect(() => {
@@ -308,6 +310,14 @@ function InvoiceDeliveryDialog({ trip, invoice, balance, summary, outstandingInv
             <dt>Total bill amount</dt>
             <dd>{money(totalToPay)}</dd>
           </div>
+          <div>
+            <dt>Paid</dt>
+            <dd>{money(paidAmount)}</dd>
+          </div>
+          <div>
+            <dt>Sales return products</dt>
+            <dd>{returnProductCount}</dd>
+          </div>
         </dl>
         <p className={`trip-min-payment-alert${priorShortfall ? ' trip-entry-error' : ' is-clear'}`} role="status">
           Collect at least {money(minimumToDeliver)} ({money(previousOutstandingRemaining)} more needed) to clear previous outstanding before marking Delivered.
@@ -324,9 +334,9 @@ function InvoiceDeliveryDialog({ trip, invoice, balance, summary, outstandingInv
         <section aria-label="Invoice delivery entries" className="trip-invoice-entries">
           {unlocked && <div className="trip-invoice-buttons">
             {canPay && <button type="button" className="btn btn-primary erp-button erp-button-primary"
-              disabled={disabled} aria-haspopup="dialog" onClick={onOpenPayment}><CreditCard size={15}/>{records.length ? 'Edit Payment' : 'Add Payment'}</button>}
+              disabled={disabled} aria-haspopup="dialog" onClick={onOpenPayment}><CreditCard size={15}/>{records.length ? 'View Payment' : 'Add Payment'}</button>}
             {canReturn && <button type="button" className="btn erp-button trip-sales-return-button"
-              disabled={disabled} aria-haspopup="dialog" onClick={onOpenReturn}><RotateCcw size={15}/>{customerReturnDraft?.lines?.length ? 'Edit Sales Return' : 'Add Sales Return'}</button>}
+              disabled={disabled} aria-haspopup="dialog" onClick={onOpenReturn}><RotateCcw size={15}/>{customerReturnDraft?.lines?.length ? 'View Sales Return' : 'Add Sales Return'}</button>}
           </div>}
           {outcomeError && <p className="trip-entry-error" role="alert">{outcomeError}</p>}
           {customerReturnDraft?.lines?.length > 0 && (

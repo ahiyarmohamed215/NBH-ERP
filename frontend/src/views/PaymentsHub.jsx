@@ -1,12 +1,12 @@
-import {customerAccountPosition} from '../utils/customerAccountPosition';
 import {useDataSync} from '../hooks/useDataSync';
 import {canWriteTab,hasPermission,canAccessTab} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
+import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
+import FilterSelect from '../components/FilterSelect';
 import StatusBadge from '../components/StatusBadge';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import React, { useState, useEffect, useMemo } from 'react';
-import SettlementPanel from '../components/SettlementPanel';
 import { formatBusinessDate, invoiceTotal } from '../utils/invoiceMapping';
 import { advanceOriginLabel, outstandingOriginLabel } from '../utils/invoiceBalanceOrigin';
 import { salesApi, paymentApi, customerApi } from '../api/apiClient';
@@ -18,8 +18,6 @@ import {
   DollarSign,
   Tag,
   AlertCircle,
-  Search,
-  Download,
   Printer,
   Plus,
   X,
@@ -27,7 +25,6 @@ import {
   CheckCircle,
   FileText,
   Calendar,
-  Filter,
   RotateCcw,
 } from 'lucide-react';
 
@@ -73,6 +70,7 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   const [advances, setAdvances] = useState([]);
   const [loadingAdvances, setLoadingAdvances] = useState(false);
   const [advanceSearchQuery, setAdvanceSearchQuery] = useState('');
+  const [advanceStatusFilter, setAdvanceStatusFilter] = useState('ALL');
 
   // -------------------------------------------------------------
   // STATE: OUTSTANDING INVOICES DATA & FILTERS
@@ -356,27 +354,6 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     });
   }, [payments, paymentSearchQuery, paymentMethodFilter]);
 
-  const handleExportPaymentsCSV = () => {
-    const headers = ['Receipt #', 'Invoice #', 'Customer', 'Date', 'Method', 'Amount', 'Status'];
-    const rows = filteredPayments.map((p) => [
-      `"${p.receiptNo || ''}"`,
-      `"${p.invoiceNo || ''}"`,
-      `"${p.customerName || ''}"`,
-      `"${p.paymentDate || ''}"`,
-      `"${p.paymentMethod || ''}"`,
-      p.amount,
-      `"${p.status || ''}"`,
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', `Payments_Export_${formatBusinessDate()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    addToast('Payments exported to CSV', 'success');
-  };
-
   // -------------------------------------------------------------
   // ACTIONS: ADVANCE PAYMENTS
   // -------------------------------------------------------------
@@ -423,36 +400,22 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   };
 
   const filteredAdvances = useMemo(() => {
-    if (!advanceSearchQuery.trim()) return advances;
-    const query = advanceSearchQuery.toLowerCase();
-    return advances.filter(
-      (a) =>
-        (a.voucherNo || '').toLowerCase().includes(query) ||
-        (a.customerName || '').toLowerCase().includes(query) ||
-        (a.paymentMethod || '').toLowerCase().includes(query)
-    );
-  }, [advances, advanceSearchQuery]);
-
-  const handleExportAdvancesCSV = () => {
-    const headers = ['Voucher #', 'Customer', 'Date', 'Total Advance', 'Available Credit', 'Method', 'Status'];
-    const rows = filteredAdvances.map((a) => [
-      `"${a.voucherNo || ''}"`,
-      `"${a.customerName || ''}"`,
-      `"${a.date || ''}"`,
-      a.amount,
-      a.balance,
-      `"${a.paymentMethod || ''}"`,
-      `"${a.status || ''}"`,
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', `Advances_Export_${formatBusinessDate()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    addToast('Advance payments exported to CSV', 'success');
-  };
+    return advances.filter((a) => {
+      const isAddedToInvoice = a.status !== 'VOIDED' && Boolean(a.carriedToInvoiceId || a.carriedToInvoiceNumber);
+      if (advanceStatusFilter === 'ADDED_TO_INVOICE' && !isAddedToInvoice) return false;
+      if (advanceStatusFilter === 'ACTIVE' && (a.status === 'VOIDED' || isAddedToInvoice)) return false;
+      if (advanceStatusFilter === 'VOIDED' && a.status !== 'VOIDED') return false;
+      if (advanceSearchQuery.trim()) {
+        const query = advanceSearchQuery.toLowerCase();
+        return (
+          (a.voucherNo || '').toLowerCase().includes(query) ||
+          (a.customerName || '').toLowerCase().includes(query) ||
+          (a.paymentMethod || '').toLowerCase().includes(query)
+        );
+      }
+      return true;
+    });
+  }, [advances, advanceSearchQuery, advanceStatusFilter]);
 
   // -------------------------------------------------------------
   // ACTIONS: REFUNDS
@@ -546,28 +509,6 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       .reduce((sum, r) => sum + Number(r.amount || 0), 0);
   }, [filteredRefunds]);
 
-  const handleExportRefundsCSV = () => {
-    const headers = ['Refund #', 'Customer', 'Date', 'Method', 'Reference #', 'Amount', 'Status', 'Notes'];
-    const rows = filteredRefunds.map((r) => [
-      `"${r.refundNo || ''}"`,
-      `"${r.customerName || ''}"`,
-      `"${r.paymentDate || ''}"`,
-      `"${r.paymentMethod || ''}"`,
-      `"${r.referenceNumber || ''}"`,
-      r.amount,
-      `"${r.status || ''}"`,
-      `"${(r.notes || '').replace(/"/g, '""')}"`,
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', `Refunds_Export_${formatBusinessDate()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    addToast('Refund records exported to CSV', 'success');
-  };
-
   // -------------------------------------------------------------
   // ACTIONS: OUTSTANDING PAYMENTS
   // -------------------------------------------------------------
@@ -588,41 +529,6 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       return true;
     });
   }, [invoices, outstandingStatusFilter, outstandingSearchQuery]);
-
-  const totalOutstandingAmount = useMemo(() => {
-    const balances=new Map();
-    outstandingInvoices.forEach(inv=>{const key=inv.customerId==null?`invoice:${inv.id}`:String(inv.customerId);balances.set(key,(balances.get(key) || 0)+Number(inv.balanceAmount || 0));});
-    return [...balances].reduce((sum,[customerId,outstandingBalance])=>{
-      const customer=customersList.find(item=>String(item.id)===customerId);
-      return sum+customerAccountPosition({outstandingBalance,advanceBalance:customer?.advanceBalance || 0}).outstanding;
-    },0);
-  }, [outstandingInvoices,customersList]);
-
-  const handleExportOutstandingCSV = () => {
-    if (outstandingInvoices.length === 0) {
-      addToast('No outstanding invoices to export', 'error');
-      return;
-    }
-    const headers = ['Invoice #', 'Customer', 'Date', 'Payment Type', 'Total Amount', 'Paid Toward Invoice', 'Outstanding Balance', 'Status'];
-    const rows = outstandingInvoices.map((inv) => [
-      `"${inv.invoiceNumber || ''}"`,
-      `"${inv.customerName || ''}"`,
-      `"${inv.displayDate || inv.invoiceDate || ''}"`,
-      `"${inv.paymentType || ''}"`,
-      inv.totalAmount,
-      inv.paidAmount,
-      inv.balanceAmount,
-      `"${inv.status || ''}"`,
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', `Outstanding_Invoices_Export_${formatBusinessDate()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    addToast('Outstanding invoices exported to CSV', 'success');
-  };
 
   const selectedInvoiceItems = useMemo(() => {
     if (!selectedInvoice) return [];
@@ -670,73 +576,6 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             Track customer payments, advance deposits, outstanding balances, and receipt settlements.
           </p>
         </div>
-
-        {/* Action Button matching current tab */}
-        {currentTab === 'advance-payments' ? (
-          <button disabled={!canWriteTab(user,'payments',currentTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={() => setShowRecordAdvanceModal(true)}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> Record Advance
-          </button>
-        ) : currentTab === 'refunds' ? (
-          <button disabled={!canWriteTab(user,'payments',currentTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={() => {
-              setRefundForm({
-                customerId: '',
-                customerName: '',
-                advanceVoucherId: '',
-                amount: '',
-                paymentMethod: 'Cash',
-                paymentDate: formatBusinessDate(),
-                referenceNumber: '',
-                notes: '',
-              });
-              setShowRecordRefundModal(true);
-            }}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <RotateCcw size={17} /> Process Refund
-          </button>
-        ) : (
-          <button disabled={!canWriteTab(user,'payments',currentTab)} className="erp-button erp-button-primary"
-            type="button"
-            onClick={() => {
-              setPaymentForm({
-                customerName: '',
-                invoiceNo: '',
-                amount: '',
-                paymentMethod: 'Cash',
-                paymentDate: formatBusinessDate(),
-                notes: '',
-              });
-              setShowRecordPaymentModal(true);
-            }}
-            style={{
-              padding: '9px 18px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={17} /> Record Payment
-          </button>
-        )}
       </div>
 
       {/* Sub-Tabs Navigation Bar */}
@@ -772,149 +611,61 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       {/* ------------------------------------------------------------- */}
       {currentTab === 'payments' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-          {/* Toolbar Card */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              width: '100%',
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              flexWrap: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            {/* Left Control: Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '180px' }}>
-              <Search
-                size={17}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '11px',
-                  color: '#94a3b8',
-                  pointerEvents: 'none',
+          <EmployeeDirectoryToolbar
+            value={paymentSearchQuery}
+            onChange={(e) => setPaymentSearchQuery(e.target.value)}
+            onClear={() => setPaymentSearchQuery('')}
+            placeholder="Search payments by receipt #, invoice #, or customer name..."
+            ariaLabel="Search payments"
+            searchSibling={
+              <button
+                type="button"
+                disabled={!canWriteTab(user, 'payments', 'payments')}
+                className="btn btn-primary erp-button erp-button-primary"
+                onClick={() => {
+                  setPaymentForm({
+                    customerName: '',
+                    invoiceNo: '',
+                    amount: '',
+                    paymentMethod: 'Cash',
+                    paymentDate: formatBusinessDate(),
+                    notes: '',
+                  });
+                  setShowRecordPaymentModal(true);
                 }}
-              />
-              <input className="erp-field"
-                type="text"
-                placeholder="Search payments by receipt #, invoice #, or customer name..."
-                value={paymentSearchQuery}
-                onChange={(e) => setPaymentSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
-                  transition: 'border-color 0.15s ease',
-                }}
-                onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#0284c7';
-                }}
-                onBlur={(e) => {
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                }}
-              />
-              {paymentSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setPaymentSearchQuery('')}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '10px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#94a3b8',
-                    padding: '2px',
-                  }}
-                  title="Clear search text"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            {/* Right Controls: Method filter, Reset, Export CSV */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'nowrap' }}>
-              <select className="erp-field"
-                value={paymentMethodFilter}
-                onChange={(e) => setPaymentMethodFilter(e.target.value)}
-                style={{
-                  height: '38px',
-                  padding: '0 26px 0 10px',
-                  border: '1px solid #cbd5e1',
-                  color: '#334155',
-                  backgroundColor: '#ffffff',
-                  cursor: 'pointer',
-                  outline: 'none',
-                }}
+                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
               >
+                <Plus size={17} /> Record Payment
+              </button>
+            }
+            controls={<>
+              <FilterSelect value={paymentMethodFilter} onChange={(e) => setPaymentMethodFilter(e.target.value)} aria-label="Payment method filter" style={{ width: 150 }}>
                 <option value="ALL">All Methods</option>
                 <option value="Cash">Cash</option>
                 <option value="Bank Transfer">Bank Transfer</option>
                 <option value="Cheque">Cheque</option>
                 <option value="Card">Card</option>
-              </select>
-
+              </FilterSelect>
               {(paymentSearchQuery || paymentMethodFilter !== 'ALL') && (
-                <button className="erp-button"
+                <button
                   type="button"
+                  className="erp-button"
                   onClick={() => {
                     setPaymentSearchQuery('');
                     setPaymentMethodFilter('ALL');
-                  }}
-                  style={{
-                    height: '38px',
-                    padding: '0 12px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
                   }}
                   title="Reset filters"
                 >
                   <X size={13} /> Reset
                 </button>
               )}
-
-              {/* Export CSV */}
-              <button
-                type="button"
-                onClick={handleExportPaymentsCSV}
-                style={{
-                  height: '38px',
-                  width: '38px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#64748b',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Export payments to CSV"
-              >
-                <Download size={15} />
-              </button>
-            </div>
-          </div>
+            </>}
+            onPrint={() => window.print()}
+            onRefresh={loadBackendPayments}
+            loading={loadingPayments}
+            printTitle="Print Payments"
+            refreshTitle="Refresh payment records"
+          />
 
           {/* Table Container */}
           <div className="erp-table-frame"
@@ -1017,130 +768,51 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       {/* TAB 2: ADVANCE PAYMENTS (Customer Advances & Credit Ledger) */}
       {/* ------------------------------------------------------------- */}
       {currentTab === 'advance-payments' && (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto' }}>
-          {/* Quick settlement / allocation panel */}
-          <SettlementPanel />
-
-          {/* Toolbar Card */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              width: '100%',
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              flexWrap: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            {/* Left Control: Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '180px' }}>
-              <Search
-                size={17}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '11px',
-                  color: '#94a3b8',
-                  pointerEvents: 'none',
-                }}
-              />
-              <input className="erp-field"
-                type="text"
-                placeholder="Search advances by voucher #, customer, or payment method..."
-                value={advanceSearchQuery}
-                onChange={(e) => setAdvanceSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
-                  transition: 'border-color 0.15s ease',
-                }}
-                onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#0284c7';
-                }}
-                onBlur={(e) => {
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                }}
-              />
-              {advanceSearchQuery && (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
+          <EmployeeDirectoryToolbar
+            value={advanceSearchQuery}
+            onChange={(e) => setAdvanceSearchQuery(e.target.value)}
+            onClear={() => setAdvanceSearchQuery('')}
+            placeholder="Search advances by voucher #, customer, or payment method..."
+            ariaLabel="Search advance payments"
+            searchSibling={
+              <button
+                type="button"
+                disabled={!canWriteTab(user, 'payments', 'advance-payments')}
+                className="btn btn-primary erp-button erp-button-primary"
+                onClick={() => setShowRecordAdvanceModal(true)}
+                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                <Plus size={17} /> Record Advance
+              </button>
+            }
+            controls={<>
+              <FilterSelect value={advanceStatusFilter} onChange={(e) => setAdvanceStatusFilter(e.target.value)} aria-label="Advance status filter" style={{ width: 160 }}>
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="ADDED_TO_INVOICE">Added to Invoice</option>
+                <option value="VOIDED">Voided</option>
+              </FilterSelect>
+              {(advanceSearchQuery || advanceStatusFilter !== 'ALL') && (
                 <button
                   type="button"
-                  onClick={() => setAdvanceSearchQuery('')}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '10px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#94a3b8',
-                    padding: '2px',
+                  className="erp-button"
+                  onClick={() => {
+                    setAdvanceSearchQuery('');
+                    setAdvanceStatusFilter('ALL');
                   }}
-                  title="Clear search text"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            {/* Right Controls: Reset, Export CSV */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'nowrap' }}>
-              {advanceSearchQuery && (
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => setAdvanceSearchQuery('')}
-                  style={{
-                    height: '38px',
-                    padding: '0 12px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                  title="Reset search"
+                  title="Reset filters"
                 >
                   <X size={13} /> Reset
                 </button>
               )}
-
-              {/* Export CSV */}
-              <button
-                type="button"
-                onClick={handleExportAdvancesCSV}
-                style={{
-                  height: '38px',
-                  width: '38px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#64748b',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Export advances to CSV"
-              >
-                <Download size={15} />
-              </button>
-            </div>
-          </div>
+            </>}
+            onPrint={() => window.print()}
+            onRefresh={loadBackendAdvances}
+            loading={loadingAdvances}
+            printTitle="Print Advance Payments"
+            refreshTitle="Refresh advance payment records"
+          />
 
           {/* Table Container */}
           <div className="erp-table-frame"
@@ -1295,148 +967,63 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             </div>
           </div>
 
-          {/* Toolbar Card */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              width: '100%',
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              flexWrap: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            {/* Left Control: Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '180px' }}>
-              <Search
-                size={17}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '11px',
-                  color: '#94a3b8',
-                  pointerEvents: 'none',
+          <EmployeeDirectoryToolbar
+            value={refundSearchQuery}
+            onChange={(e) => setRefundSearchQuery(e.target.value)}
+            onClear={() => setRefundSearchQuery('')}
+            placeholder="Search refunds by voucher #, customer, or reference number..."
+            ariaLabel="Search refunds"
+            searchSibling={
+              <button
+                type="button"
+                disabled={!canWriteTab(user, 'payments', 'refunds')}
+                className="btn btn-primary erp-button erp-button-primary"
+                onClick={() => {
+                  setRefundForm({
+                    customerId: '',
+                    customerName: '',
+                    advanceVoucherId: '',
+                    amount: '',
+                    paymentMethod: 'Cash',
+                    paymentDate: formatBusinessDate(),
+                    referenceNumber: '',
+                    notes: '',
+                  });
+                  setShowRecordRefundModal(true);
                 }}
-              />
-              <input className="erp-field"
-                type="text"
-                placeholder="Search refunds by voucher #, customer, or reference number..."
-                value={refundSearchQuery}
-                onChange={(e) => setRefundSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
-                  transition: 'border-color 0.15s ease',
-                }}
-                onFocus={(e) => {
-                  e.currentTarget.style.borderColor = '#0284c7';
-                }}
-                onBlur={(e) => {
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                }}
-              />
-              {refundSearchQuery && (
+                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                <RotateCcw size={17} /> Process Refund
+              </button>
+            }
+            controls={<>
+              <FilterSelect value={refundMethodFilter} onChange={(e) => setRefundMethodFilter(e.target.value)} aria-label="Refund method filter" style={{ width: 150 }}>
+                <option value="ALL">All Methods</option>
+                <option value="Cash">Cash</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Cheque">Cheque</option>
+                <option value="Online">Online</option>
+              </FilterSelect>
+              {(refundSearchQuery || refundMethodFilter !== 'ALL') && (
                 <button
                   type="button"
-                  onClick={() => setRefundSearchQuery('')}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '10px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#94a3b8',
-                    padding: '2px',
+                  className="erp-button"
+                  onClick={() => {
+                    setRefundSearchQuery('');
+                    setRefundMethodFilter('ALL');
                   }}
-                  title="Clear search text"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            {/* Filter Method & Export */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'nowrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Filter size={15} color="#64748b" />
-                <select className="erp-field"
-                  value={refundMethodFilter}
-                  onChange={(e) => setRefundMethodFilter(e.target.value)}
-                  style={{
-                    height: '38px',
-                    padding: '0 8px',
-                    border: '1px solid #cbd5e1',
-                    color: '#334155',
-                    backgroundColor: '#ffffff',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <option value="ALL">All Methods</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Cheque">Cheque</option>
-                  <option value="Online">Online</option>
-                </select>
-              </div>
-
-              {refundSearchQuery && (
-                <button className="erp-button"
-                  type="button"
-                  onClick={() => setRefundSearchQuery('')}
-                  style={{
-                    height: '38px',
-                    padding: '0 12px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                  title="Reset search"
+                  title="Reset filters"
                 >
                   <X size={13} /> Reset
                 </button>
               )}
-
-              {/* Export CSV */}
-              <button
-                type="button"
-                onClick={handleExportRefundsCSV}
-                style={{
-                  height: '38px',
-                  width: '38px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  padding: 0,
-                  color: '#64748b',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Export refunds to CSV"
-              >
-                <Download size={15} />
-              </button>
-            </div>
-          </div>
+            </>}
+            onPrint={() => window.print()}
+            onRefresh={loadBackendRefunds}
+            loading={loadingRefunds}
+            printTitle="Print Refunds"
+            refreshTitle="Refresh refund records"
+          />
 
           {/* Table Container */}
           <div className="erp-table-frame"
@@ -1545,150 +1132,60 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       {/* ------------------------------------------------------------- */}
       {currentTab === 'outstanding-payments' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-          {/* KPI Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', flexShrink: 0 }}>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
-              <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Total Amount to Collect (After Advances)
-              </div>
-              <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#dc2626', marginTop: '4px', fontFamily: 'monospace' }}>
-                Rs. {totalOutstandingAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
-              <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Pending / Partial Invoices
-              </div>
-              <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                {outstandingInvoices.length}
-              </div>
-            </div>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
-              <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Quick Settlement
-              </div>
-              <div style={{ fontSize: 'var(--erp-text-field)', color: '#475569', marginTop: '6px' }}>
-                Click <strong>"Pay"</strong> on any row below to instantly record a payment receipt against that bill.
-              </div>
-            </div>
-          </div>
-
-          {/* Toolbar Card */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              width: '100%',
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              flexWrap: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            {/* Left Control: Search */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '180px' }}>
-              <Search
-                size={17}
-                style={{ position: 'absolute', left: '12px', top: '11px', color: '#94a3b8', pointerEvents: 'none' }}
-              />
-              <input className="erp-field"
-                type="text"
-                placeholder="Search outstanding invoices by #, customer, or payment method..."
-                value={outstandingSearchQuery}
-                onChange={(e) => setOutstandingSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
+          <EmployeeDirectoryToolbar
+            value={outstandingSearchQuery}
+            onChange={(e) => setOutstandingSearchQuery(e.target.value)}
+            onClear={() => setOutstandingSearchQuery('')}
+            placeholder="Search outstanding invoices by #, customer, or payment method..."
+            ariaLabel="Search outstanding invoices"
+            searchSibling={
+              <button
+                type="button"
+                disabled={!canWriteTab(user, 'payments', 'outstanding-payments')}
+                className="btn btn-primary erp-button erp-button-primary"
+                onClick={() => {
+                  setPaymentForm({
+                    customerName: '',
+                    invoiceNo: '',
+                    amount: '',
+                    paymentMethod: 'Cash',
+                    paymentDate: formatBusinessDate(),
+                    notes: '',
+                  });
+                  setShowRecordPaymentModal(true);
                 }}
-              />
-              {outstandingSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setOutstandingSearchQuery('')}
-                  style={{ position: 'absolute', right: '10px', top: '10px', background: 'transparent', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: '2px' }}
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            {/* Right Controls: Status filter, Reset, Export CSV */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'nowrap' }}>
-              <select className="erp-field"
-                value={outstandingStatusFilter}
-                onChange={(e) => setOutstandingStatusFilter(e.target.value)}
-                style={{
-                  height: '38px',
-                  padding: '0 26px 0 10px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  color: '#334155',
-                  cursor: 'pointer',
-                  outline: 'none',
-                }}
+                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
               >
+                <Plus size={17} /> Record Payment
+              </button>
+            }
+            controls={<>
+              <FilterSelect value={outstandingStatusFilter} onChange={(e) => setOutstandingStatusFilter(e.target.value)} aria-label="Outstanding status filter" style={{ width: 170 }}>
                 <option value="ALL">All Outstanding</option>
                 <option value="PENDING">Pending (Full)</option>
                 <option value="PARTIAL">Partial (Part-Paid)</option>
                 <option value="ADDED_TO_INVOICE">Added to Invoice</option>
-              </select>
-
+              </FilterSelect>
               {(outstandingSearchQuery || outstandingStatusFilter !== 'ALL') && (
-                <button className="erp-button"
+                <button
                   type="button"
+                  className="erp-button"
                   onClick={() => {
                     setOutstandingSearchQuery('');
                     setOutstandingStatusFilter('ALL');
                   }}
-                  style={{
-                    height: '38px',
-                    padding: '0 12px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
+                  title="Reset filters"
                 >
                   <X size={13} /> Reset
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={handleExportOutstandingCSV}
-                style={{
-                  height: '38px',
-                  width: '38px',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  color: '#64748b',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Export Outstanding to CSV"
-              >
-                <Download size={15} />
-              </button>
-            </div>
-          </div>
+            </>}
+            onPrint={() => window.print()}
+            onRefresh={loadBackendInvoices}
+            loading={loadingInvoices}
+            printTitle="Print Outstanding Invoices"
+            refreshTitle="Refresh outstanding invoices"
+          />
 
           {/* Table Container */}
           <div className="erp-table-frame"
