@@ -105,12 +105,13 @@ export function invoiceReconciliationSummary(row,entry={},availableAdvance=Numbe
  const previousOutstandingRemaining=priorLeft;
  const collectedForInvoice=allocation.collectedForInvoice;
  const advanceRemainingAfterPrior=round(Math.max(0,availableAdvance-advanceForPrior));
- const advanceUsed=round(Math.min(advanceRemainingAfterPrior,Math.max(0,due-collectedForInvoice)));
+ const netInvoiceDueAfterAdvance=round(Math.max(0,signedDue-advanceRemainingAfterPrior));
+ const advanceUsed=round(Math.min(advanceRemainingAfterPrior,Math.max(0,due)));
  const outstanding=round(Math.max(0,due-collectedForInvoice-advanceUsed));
  const totalToPay=round(Math.max(0,previousOutstanding+due-availableAdvance));
  const totalRemaining=round(previousOutstandingRemaining+outstanding);
  const minimumToDeliver=round(Math.max(0,previousOutstanding-advanceForPrior));
- const excess=round(Math.max(0,collectedForInvoice-signedDue));
+ const excess=round(Math.max(0,collectedForInvoice-netInvoiceDueAfterAdvance));
  return {
   returned,collected,collectedForInvoice,due,advanceUsed,advanceUsedOnPrior:advanceForPrior,
   advance:excess,

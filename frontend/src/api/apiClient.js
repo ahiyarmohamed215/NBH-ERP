@@ -234,7 +234,7 @@ api.interceptors.response.use(
 
     // If request was a mutation (POST, PUT, PATCH, DELETE), broadcast real-time update & invalidate cache
     const method = response.config?.method?.toLowerCase();
-    if (['post', 'put', 'patch', 'delete'].includes(method) && response.config?.url !== '/auth/activity') {
+    if (['post', 'put', 'patch', 'delete'].includes(method) && response.config?.url !== '/auth/activity' && !response.config?.url?.endsWith('/heartbeat')) {
       const url = response.config?.url || '';
 
       // Invalidate relevant caches
@@ -608,6 +608,7 @@ export const roleApi = {
 
 export const dashboardApi = {
   getSummary: () => api.get('/dashboard/summary'),
+  getWorkspace: (type) => api.get('/dashboard/workspace', { params: type ? { type } : {}, skipCache: true, skipDedupe: true }),
 };
 
 export const warehouseApi = {
@@ -781,6 +782,9 @@ export const salesApi = {
   getPosStaffRankings: (params={}) => api.get('/invoices/held/rankings',{params,skipCache:true,skipDedupe:true}),
   getHeldReviewLimits: id => api.get(`/invoices/held/${id}/review-limits`,{skipCache:true,skipDedupe:true}),
   getPosStockLimits: params => api.get('/invoices/pos/stock-limits',{params,skipCache:true,skipDedupe:true}),
+  syncCartReservations: (sessionId,items,config={}) => api.put(`/invoices/pos/cart-reservations/${encodeURIComponent(sessionId)}`,{items},config),
+  heartbeatCartReservations: (sessionId,config={}) => api.post(`/invoices/pos/cart-reservations/${encodeURIComponent(sessionId)}/heartbeat`,{},config),
+  releaseCartReservations: (sessionId,config={}) => api.delete(`/invoices/pos/cart-reservations/${encodeURIComponent(sessionId)}`,config),
   saveSplitHeld: (data,key) => api.post('/invoices/held/save-split',data,{headers:{'Idempotency-Key':key}}),
   sendHeld: (id,data) => api.post(`/invoices/held/${id}/send`,data),
   reviewHeld: (id,data) => api.post(`/invoices/held/${id}/review`,data),
@@ -795,7 +799,7 @@ export const salesApi = {
   getCustomerAccount: (customerId) => api.get(`/invoices/customer/${customerId}/account`,{skipCache:true}),
   getPosProgress: (params) => api.get('/invoices/pos/progress',{params,skipCache:true,skipDedupe:true}),
   completeHeld: (ids,expectedVersions,packing,options={}) => api.post('/invoices/complete-held', { ids,expectedVersions,packing,...options }),
-  search: (params) => fetchAllPages('/invoices', params),
+  search: (params, config = {}) => fetchAllPages('/invoices', params, config),
   getCustomerOutstanding: (customerId, outstandingOnly = true) => api.get(`/invoices/customer/${customerId}/outstanding`, { params: { outstandingOnly }, skipCache: true, skipDedupe: true }),
   getHeld: (cashier) => api.get('/invoices/held', { params: cashier ? { cashier } : {} }),
   getCashierSalesSummary: (params) => api.get('/invoices/cashiers/summary', { params }),
@@ -839,7 +843,7 @@ export const salesReturnApi = {
 };
 
 export const paymentApi = {
-  search: (params) => fetchAllPages('/payments', params),
+  search: (params, config = {}) => fetchAllPages('/payments', params, config),
   getById: (id) => api.get(`/payments/${id}`),
   create: (data) => api.post('/payments', data),
   createAdvance: (data) => api.post('/payments', { ...data, paymentType: 'ADVANCE' }),
@@ -849,6 +853,10 @@ export const paymentApi = {
 };
 
 export const quotationApi = {
+  getReviewedBills: (params = {}) => api.get('/quotations/reviewed-bills', { params, skipCache: true, skipDedupe: true }),
+  createFromHeldBills: (data) => api.post('/quotations/from-held-bills', data),
+  updateFromHeldBills: (id, data) => api.put(`/quotations/${id}/from-held-bills`, data),
+  downloadPdf: (id, quotationNumber) => downloadAuthenticated(`/pdf/quotations/${id}?download=true`, `Quotation-${String(quotationNumber || id).replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`),
   search: (params) => fetchAllPages('/quotations', params),
   getById: (id) => api.get(`/quotations/${id}`),
   create: (data) => api.post('/quotations', data),
@@ -1010,7 +1018,7 @@ export const deliveryRouteApi = {
 export const deliveryApi = {
   search: (params) => api.get('/deliveries', { params }),
   getSummary: () => api.get('/deliveries/summary'),
-  getPendingInvoices: () => api.get('/deliveries/pending-invoices'),
+  getPendingInvoices: (config = {}) => api.get('/deliveries/pending-invoices', config),
   getPendingRejectedReturns: (invoiceIds, deliveryId = null) => api.get('/deliveries/pending-rejected-returns', {params:{invoiceIds:invoiceIds.join(','),...(deliveryId ? {deliveryId} : {})},skipCache:true}),
   getById: (id) => api.get(`/deliveries/${id}`),
   create: (data) => api.post('/deliveries', data),

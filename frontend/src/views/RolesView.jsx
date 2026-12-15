@@ -10,8 +10,11 @@ import { useDataSync } from '../hooks/useDataSync';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { canEditModule } from '../utils/permissionUtils';
+import { canPerformAction } from '../utils/moduleAccess';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import {
   ShieldCheck,
+  LayoutDashboard,
   Plus,
   Edit2,
   Eye,
@@ -48,9 +51,79 @@ const isAssignableStaff = staff => {
 };
 const permissionLabel = name => String(name).replace(/^ROLE_/, '').toLowerCase().split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
+const MODULE_DISPLAY_ORDER = [
+  'DASHBOARD',
+  'SALES',
+  'ONHOLD',
+  'SALES_RETURN',
+  'QUOTATION',
+  'SALES_PERFORMANCE',
+  'CUSTOMER',
+  'PAYMENT',
+  'DELIVERY',
+  'INVENTORY',
+  'PRODUCT',
+  'WAREHOUSE',
+  'BRAND',
+  'CATEGORY',
+  'SUPPLIER',
+  'GRN',
+  'GTN',
+  'PRN',
+  'USER',
+  'ROLE',
+  'REPORT',
+  'AUDIT',
+];
+
+const MODULE_FRIENDLY_TITLES = {
+  DASHBOARD: 'Dashboard Access',
+  SALES: 'Sales — Invoices',
+  ONHOLD: 'Sales — Onhold Bills & POS',
+  SALES_RETURN: 'Sales — Sales Returns',
+  QUOTATION: 'Sales — Quotations',
+  SALES_PERFORMANCE: 'Sales — Staff Performance',
+  REPORT: 'Reports',
+  GRN: 'GRN',
+  GTN: 'GTN',
+  PRN: 'PRN',
+};
+
+const DASHBOARD_CARD_LABELS = {
+  DASHBOARD_ADMIN_VIEW: 'Admin Dashboard',
+  DASHBOARD_POS_VIEW: 'POS Users Dashboard',
+  DASHBOARD_STAFF_VIEW: 'Staff Common Dashboard',
+  DASHBOARD_VIEW: 'Admin Dashboard (Legacy)',
+};
+
+const moduleDisplayTitle = (mod) => MODULE_FRIENDLY_TITLES[mod] || permissionLabel(mod);
+
+const permissionActionTone = (name) => {
+  const upper = String(name || '').toUpperCase();
+  if (upper.startsWith('DASHBOARD_')) return { label: 'DASHBOARD', tone: 'dashboard' };
+  if (upper.endsWith('_VIEW') || upper.endsWith('_VIEW_ALL')) return { label: 'VIEW', tone: 'view' };
+  if (upper.endsWith('_CREATE')) return { label: 'CREATE', tone: 'create' };
+  if (upper.endsWith('_EDIT') || upper.endsWith('_ADJUST')) return { label: 'EDIT', tone: 'edit' };
+  if (upper.endsWith('_DELETE') || upper.endsWith('_VOID')) return { label: 'DELETE', tone: 'delete' };
+  if (upper.endsWith('_MANAGE') || upper.endsWith('_PROCESS') || upper === 'SALES_RETURN') return { label: 'FULL CRUD', tone: 'manage' };
+  return null;
+};
+
+const getRoleDashboardLabels = (perms = []) => {
+  const set = new Set((perms || []).map(p => String(typeof p === 'string' ? p : p?.name || '').toUpperCase()));
+  const labels = [];
+  if (set.has('DASHBOARD_ADMIN_VIEW') || set.has('DASHBOARD_VIEW')) labels.push('Admin');
+  if (set.has('DASHBOARD_POS_VIEW')) labels.push('POS');
+  if (set.has('DASHBOARD_STAFF_VIEW')) labels.push('Staff');
+  return labels;
+};
+
 export default function RolesView({ onRoleChange, onWorkspaceChange }) {
   const { user } = useAuth();
-  const canEditRole = canEditModule(user, 'ROLE');
+  const { guardAction } = usePermissionGuard();
+  const canCreateRole = canPerformAction(user, 'roles', 'create');
+  const canEditRole = canPerformAction(user, 'roles', 'edit') || canEditModule(user, 'ROLE');
+  const canDeleteRole = canPerformAction(user, 'roles', 'delete');
   const { addToast } = useToast();
   const { requestStatusChange, statusChangeDialog } = usePurchasingStatusChange();
 
@@ -325,6 +398,7 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
   // Status change handler with reason confirmation popup
   const handleRoleStatus = (role, target) => {
     if (['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(role.name)) return;
+    if (!guardAction(canEditRole, { action: 'change role status', moduleName: 'Employee Roles', permission: 'ROLE_EDIT' })) return;
     const current = roleStatus(role);
     requestStatusChange({
       type: 'Role',
@@ -347,6 +421,7 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
   // Role deletion
   const handleDeleteRole = (role) => {
     if (!role || deleting) return;
+    if (!guardAction(canDeleteRole, { action: 'delete employee roles', moduleName: 'Employee Roles', permission: 'ROLE_DELETE' })) return;
     if (['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(role.name)) {
       addToast('The Super Administrator system role is protected and cannot be deleted.', 'warning');
       return;
@@ -383,15 +458,23 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
     }
   };
 
-  // Toggle permission in edit form
+  // Toggle permission in edit form (auto-selects matching *_VIEW when enabling Create/Edit/Delete)
   const handleTogglePermission = (permName) => {
+    const allPermNames = new Set(permissions.map(p => (typeof p === 'object' ? p.name : p)));
     setRoleEditForm((prev) => {
       const exists = prev.permissions.includes(permName);
       if (exists) {
         return { ...prev, permissions: prev.permissions.filter((p) => p !== permName) };
-      } else {
-        return { ...prev, permissions: [...prev.permissions, permName] };
       }
+      const next = new Set([...prev.permissions, permName]);
+      const crudMatch = String(permName).match(/^(.+)_(CREATE|EDIT|DELETE|VOID)$/);
+      if (crudMatch) {
+        const viewCandidate = `${crudMatch[1]}_VIEW`;
+        if (allPermNames.has(viewCandidate)) {
+          next.add(viewCandidate);
+        }
+      }
+      return { ...prev, permissions: Array.from(next) };
     });
   };
 
@@ -455,12 +538,12 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
   // Form submit handler
   const handleSubmit = async (e, saveAsDraft = false) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (isCreatingRole && !canEditRole) {
-      addToast('Permission denied: Only authorized administrators can create roles.', 'error');
+    if (isCreatingRole && !canCreateRole) {
+      guardAction(false, { action: 'create employee roles', moduleName: 'Employee Roles', permission: 'ROLE_CREATE' });
       return;
     }
     if (!isCreatingRole && !canEditRole) {
-      addToast('Permission denied: Only authorized administrators can edit roles.', 'error');
+      guardAction(false, { action: 'edit employee roles', moduleName: 'Employee Roles', permission: 'ROLE_EDIT' });
       return;
     }
     if (!roleEditForm.name.trim()) {
@@ -530,15 +613,32 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
 
   const visiblePermissionGroups = useMemo(() => {
     const words = permSearchQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    return Object.entries(permissionsByModule).map(([module, items]) => {
-      const visible = items.filter(permission => {
-        const name = typeof permission === 'object' ? permission.name : permission;
-        const text = `${module} ${name} ${permissionLabel(name)} ${permission.description || ''}`.toLowerCase();
-        return words.every(word => text.includes(word));
-      });
-      return [module, visible];
-    }).filter(([, items]) => items.length);
-  }, [permissionsByModule, permSearchQuery]);
+    const entries = Object.entries(permissionsByModule)
+      .sort(([a], [b]) => {
+        const ia = MODULE_DISPLAY_ORDER.indexOf(a);
+        const ib = MODULE_DISPLAY_ORDER.indexOf(b);
+        if (ia === -1 && ib === -1) return a.localeCompare(b);
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      })
+      .map(([module, items]) => {
+        const visible = items.filter(permission => {
+          const name = typeof permission === 'object' ? permission.name : permission;
+          // Hide redundant legacy DASHBOARD_VIEW card unless already granted or explicitly searched
+          if (name === 'DASHBOARD_VIEW' && !words.length && !roleEditForm.permissions.includes('DASHBOARD_VIEW') && items.some(p => (typeof p === 'object' ? p.name : p) === 'DASHBOARD_ADMIN_VIEW')) {
+            return false;
+          }
+          const title = moduleDisplayTitle(module);
+          const cardTitle = DASHBOARD_CARD_LABELS[name] || permissionLabel(name);
+          const text = `${module} ${title} ${name} ${cardTitle} ${permissionLabel(name)} ${permission.description || ''}`.toLowerCase();
+          return words.every(word => text.includes(word));
+        });
+        return [module, visible];
+      })
+      .filter(([, items]) => items.length);
+    return entries;
+  }, [permissionsByModule, permSearchQuery, roleEditForm.permissions]);
 
   // Filtered roles for Directory page
   const filteredRoles = useMemo(() => {
@@ -735,10 +835,10 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
           </div>
 
           <button
-            disabled={!canEditRole}
             type="button"
-            onClick={handleOpenCreateRoleView}
-            className="erp-button erp-button-primary"
+            aria-disabled={!canCreateRole || undefined}
+            onClick={() => guardAction(canCreateRole, { action: 'create a new employee role', moduleName: 'Employee Roles', permission: 'ROLE_CREATE' }, handleOpenCreateRoleView)}
+            className={`erp-button erp-button-primary${!canCreateRole ? ' erp-action-restricted' : ''}`}
             aria-label="New Employee Role"
             title="New Employee Role"
             style={{
@@ -831,10 +931,10 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
           ) : filteredRoles.map((role) => {
             const assignedStaff = getAssignedStaffForRole(role);
             const isSuperAdmin = ['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(role.name);
-            const protectedRole = ['ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN'].includes(role.name);
+            const dashboardLabels = getRoleDashboardLabels(role.permissions);
             const canChangeStatus = canEditRole && !isSuperAdmin;
-            const canEditThisRole = canEditRole && !isSuperAdmin;
-            const canDeleteThisRole = canEditRole && !isSuperAdmin;
+            const showEditBtn = !isSuperAdmin;
+            const showDeleteBtn = !isSuperAdmin;
             return (
               <article key={role.id} className="role-directory-card" onClick={() => handleOpenRoleView(role)}>
                 <div className="role-card-header">
@@ -843,24 +943,28 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
                     <span className="role-card-code">{role.roleCode || ('ROL-' + String(role.id).padStart(3, '0'))}</span>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
-                    <StatusBadge status={roleStatus(role)} title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`} onClick={canChangeStatus ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined} />
+                    <StatusBadge status={roleStatus(role)} title={`Status: ${roleStatus(role)}${canChangeStatus ? ' · Click to change status' : ''}`} onClick={!isSuperAdmin ? () => handleRoleStatus(role, roleStatus(role) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE') : undefined} />
                   </div>
                 </div>
                 <div className="role-card-counts">
                   <span><Users size={13} /> {assignedStaff.length} Staff</span>
                   <span><ShieldCheck size={13} /> {role.permissions?.length || 0} Permissions</span>
+                  {dashboardLabels.length > 0 && (
+                    <span className="role-card-dashboard-pill"><LayoutDashboard size={12} /> {dashboardLabels.join(' · ')}</span>
+                  )}
                 </div>
                 <div className="role-card-footer">
                   <button type="button" className="role-directory-view" aria-label={`View role ${role.name}`} onClick={(e) => { e.stopPropagation(); handleOpenRoleView(role); }}>View Role Details →</button>
                   <div onClick={(e) => e.stopPropagation()}>
                       <div className="erp-row-actions grn-style-actions">
                         
-                        {canEditThisRole && <button type="button" className="erp-table-icon-action" title="Edit Role & Permissions" aria-label={`Edit role ${role.name}`} onClick={() => handleOpenEditModal(role)}><Edit2 size={13} /></button>}
+                        {showEditBtn && <button type="button" className={`erp-table-icon-action${!canEditRole ? ' erp-action-restricted' : ''}`} aria-disabled={!canEditRole || undefined} title="Edit Role & Permissions" aria-label={`Edit role ${role.name}`} onClick={() => guardAction(canEditRole, { action: 'edit employee roles', moduleName: 'Employee Roles', permission: 'ROLE_EDIT' }, () => handleOpenEditModal(role))}><Edit2 size={13} /></button>}
                         <button type="button" className="erp-table-icon-action" title="Print Role Specification (A4)" aria-label="Print Role Specification (A4)" onClick={() => handlePrintSingleRole(role)}><Printer size={13} /></button>
-                        {canDeleteThisRole && (
+                        {showDeleteBtn && (
                           <button
                             type="button"
-                            className="erp-table-icon-action"
+                            className={`erp-table-icon-action${!canDeleteRole ? ' erp-action-restricted' : ''}`}
+                            aria-disabled={!canDeleteRole || undefined}
                             data-tone="danger"
                             title="Delete Role"
                             aria-label={`Delete role ${role.name}`}
@@ -915,6 +1019,13 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
             ['Role code', selectedRole.roleCode || ('ROL-' + String(selectedRole.id).padStart(3, '0'))],
             ['Role name', selectedRole.name],
             [
+              'Dashboards',
+              (() => {
+                const labels = getRoleDashboardLabels(selectedRole.permissions);
+                return labels.length ? labels.map(l => `${l} Dashboard`).join(', ') : 'None assigned';
+              })()
+            ],
+            [
               'Assigned staff',
               <button
                 type="button"
@@ -955,17 +1066,22 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
               name="Role"
               status={roleStatus(selectedRole)}
               showStatusChange={roleStatus(selectedRole) !== 'DRAFT'}
-              canManage={canEditRole && !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(selectedRole.name)}
+              canManage={!['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(selectedRole.name)}
+              canEdit={canEditRole}
+              canDelete={canDeleteRole}
+              moduleName="Employee Roles"
+              editPermission="ROLE_EDIT"
+              deletePermission="ROLE_DELETE"
               compact={true}
               editAriaLabel="Edit Role & Permissions"
               onEdit={
-                canEditRole && !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(selectedRole.name)
+                !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(selectedRole.name)
                   ? () => handleOpenEditModal(selectedRole)
                   : undefined
               }
               onStatusChange={(target) => handleRoleStatus(selectedRole, target)}
               onDelete={
-                canEditRole && !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(selectedRole.name)
+                !['ROLE_SUPER_ADMIN', 'SUPER_ADMIN'].includes(selectedRole.name)
                   ? () => handleDeleteRole(selectedRole)
                   : undefined
               }
@@ -1271,21 +1387,27 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
             <div className="role-permission-popup-body">
               <div className="role-permission-groups">
                 {permissionModalGroups.map(([module, items]) => (
-                  <section key={module} className="role-permission-group" aria-label={`${permissionLabel(module)} permissions`}>
+                  <section key={module} className="role-permission-group" aria-label={`${moduleDisplayTitle(module)} permissions`}>
                     <header>
-                      <div><h4>{['GRN', 'GTN', 'PRN'].includes(module) ? module : permissionLabel(module)}</h4></div>
+                      <div><h4>{moduleDisplayTitle(module)}</h4></div>
                       <span>{items.length} allowed</span>
                     </header>
                     <div className="role-permission-options">
-                      {items.map(({ name, description }) => (
+                      {items.map(({ name, description }) => {
+                        const badge = permissionActionTone(name);
+                        const cardHeading = DASHBOARD_CARD_LABELS[name] || permissionLabel(name.startsWith(`${module}_`) ? name.slice(module.length + 1) : name);
+                        return (
                         <div key={name} className="role-permission-option" data-selected="true" title={description || permissionLabel(name)}>
                           <span>
-                            <span className="role-permission-card-heading"><strong>{permissionLabel(name.startsWith(`${module}_`) ? name.slice(module.length + 1) : name)}</strong></span>
+                            <span className="role-permission-card-heading">
+                              <strong>{cardHeading}</strong>
+                              {badge && <em className={`role-perm-badge role-perm-badge-${badge.tone}`}>{badge.label}</em>}
+                            </span>
                             <small>{description || permissionLabel(name)}</small>
                           </span>
                           <span className="role-permission-tick"><Check size={18} aria-hidden="true" /></span>
                         </div>
-                      ))}
+                      );})}
                     </div>
                   </section>
                 ))}
@@ -1820,17 +1942,21 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
                               const names = filtered.map(p => typeof p === 'object' ? p.name : p);
                               const selected = names.filter(name => roleEditForm.permissions.includes(name)).length;
                               return (
-                                <section key={mod} className="role-permission-group" aria-label={`${permissionLabel(mod)} permissions`}>
+                                <section key={mod} className={`role-permission-group${mod === 'DASHBOARD' ? ' role-permission-group-dashboard' : ''}`} aria-label={`${moduleDisplayTitle(mod)} permissions`}>
                                   <header>
                                     <div>
-                                      <h4>{['GRN', 'GTN', 'PRN'].includes(mod) ? mod : permissionLabel(mod)}</h4>
-                                      <span>{selected} of {filtered.length} selected</span>
+                                      <h4>{moduleDisplayTitle(mod)}</h4>
+                                      <span>
+                                        {mod === 'DASHBOARD'
+                                          ? `${selected} of ${filtered.length} dashboard${filtered.length === 1 ? '' : 's'} assigned`
+                                          : `${selected} of ${filtered.length} selected`}
+                                      </span>
                                     </div>
                                     <button
                                       type="button"
                                       className="erp-button role-permission-select-all allocation-secondary"
                                       onClick={() => handleSelectAllInModule(filtered)}
-                                      aria-label={`${selected === filtered.length ? 'Clear' : 'Select'} ${permissionLabel(mod)} permissions`}
+                                      aria-label={`${selected === filtered.length ? 'Clear' : 'Select'} ${moduleDisplayTitle(mod)} permissions`}
                                     >
                                       <span className="role-permission-select-label">{selected === filtered.length ? 'Clear selection' : permSearchQuery.trim() ? 'Select results' : 'Select all'}</span>
                                     </button>
@@ -1839,6 +1965,8 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
                                     {filtered.map(perm => {
                                       const name = typeof perm === 'object' ? perm.name : perm;
                                       const granted = roleEditForm.permissions.includes(name);
+                                      const badge = permissionActionTone(name);
+                                      const cardHeading = DASHBOARD_CARD_LABELS[name] || permissionLabel(name.startsWith(`${mod}_`) ? name.slice(mod.length + 1) : name);
                                       return (
                                         <button
                                           key={name}
@@ -1853,7 +1981,8 @@ export default function RolesView({ onRoleChange, onWorkspaceChange }) {
                                         >
                                           <span>
                                             <span className="role-permission-card-heading">
-                                              <strong>{permissionLabel(name.startsWith(`${mod}_`) ? name.slice(mod.length + 1) : name)}</strong>
+                                              <strong>{cardHeading}</strong>
+                                              {badge && <em className={`role-perm-badge role-perm-badge-${badge.tone}`}>{badge.label}</em>}
                                             </span>
                                             <small id={`permission-help-${name}`}>{perm.description || `Allow ${permissionLabel(name).toLowerCase()}`}</small>
                                           </span>

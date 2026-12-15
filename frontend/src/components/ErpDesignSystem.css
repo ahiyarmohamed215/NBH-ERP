@@ -38,6 +38,8 @@
 .erp-tabs { display:flex; align-items:center; gap:24px; border-bottom:1px solid var(--erp-border); margin-bottom:16px; overflow-x:auto; overflow-y:hidden; flex-shrink:0; max-width:100%; min-width:0; }
 .erp-tab { display:inline-flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; min-height:44px; padding:10px 4px; margin-bottom:-1px; border:0; border-bottom:2.5px solid transparent; border-radius:0; background:transparent; color:var(--erp-muted); font-family:var(--font-sans); font-size:var(--erp-text-nav); font-weight:500; line-height:1.5; white-space:nowrap; cursor:pointer; }
 .erp-tab[data-active="true"] { border-bottom-color:var(--erp-accent); color:var(--erp-accent); font-weight:700; }
+.erp-tab[data-restricted="true"]:not([data-active="true"]) { color:#94a3b8; }
+.erp-action-restricted { opacity:0.68; }
 :is(.erp-tab,.nav-tab):hover:not(:disabled) { border-bottom-color:var(--erp-nav-hover) !important; }
 /* Legacy directory tabs use the same underline without moving their layout. */
 .glass-pill-btn { position:relative; }

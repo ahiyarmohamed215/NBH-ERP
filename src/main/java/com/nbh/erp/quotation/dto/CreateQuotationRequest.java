@@ -82,10 +82,22 @@ public class CreateQuotationRequest {
         private Long productId;
         private String productSku;
         private String productName;
-        private Integer quantity;
+        private BigDecimal quantity;
         private BigDecimal unitPrice;
         private BigDecimal discountRate;
         private BigDecimal discountAmount;
         private BigDecimal totalPrice;
+
+        public static class CreateQuotationItemRequestBuilder {
+            public CreateQuotationItemRequestBuilder quantity(Integer value) {
+                this.quantity = value != null ? BigDecimal.valueOf(value) : null;
+                return this;
+            }
+
+            public CreateQuotationItemRequestBuilder quantity(BigDecimal value) {
+                this.quantity = value;
+                return this;
+            }
+        }
     }
 }

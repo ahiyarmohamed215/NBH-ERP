@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/sales-returns")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGER','ROLE_DIRECTOR','SALES_RETURN','SALES_VIEW','SALES_VIEW_ALL')")
+@PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES_RETURN') or hasAnyAuthority('ROLE_MANAGER','ROLE_DIRECTOR','SALES_VIEW','SALES_VIEW_ALL')")
 @Tag(name = "Sales Returns & Credit Notes", description = "Customer returns, inventory restocking, and credit note APIs")
 public class SalesReturnController {
 
@@ -36,20 +36,20 @@ public class SalesReturnController {
     @GetMapping("/delivery/{deliveryId}/customer/{customerId}/draft")
     public ApiResponse<?> deliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId){return ApiResponse.ok(deliveryReturns.get(deliveryId,customerId));}
     @PutMapping("/delivery/{deliveryId}/customer/{customerId}/draft")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN') or T(com.nbh.erp.security.SecurityUtils).canEdit('SALES_RETURN')")
     public ApiResponse<?> saveDeliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Save request){return ApiResponse.ok(deliveryReturns.save(deliveryId,customerId,request));}
     @PostMapping("/delivery/{deliveryId}/customer/{customerId}/returns")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN')")
     public ApiResponse<?> createDeliveryReturn(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create request){return ApiResponse.ok(deliveryReturns.create(deliveryId,customerId,request));}
     @PostMapping("/delivery/{deliveryId}/customer/{customerId}/draft/submit")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN') or T(com.nbh.erp.security.SecurityUtils).canEdit('SALES_RETURN')")
     public ApiResponse<?> submitDeliveryDraft(@PathVariable Long deliveryId,@PathVariable Long customerId,@Valid @RequestBody com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Submit request){return ApiResponse.ok(deliveryReturns.submit(deliveryId,customerId,request.expectedVersion()));}
     private final com.nbh.erp.salesreturn.service.SalesReturnReasonService reasonService;
     public record ReasonRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=120) String name) {}
     @GetMapping("/reasons")
     public ApiResponse<?> reasons(){return ApiResponse.ok(reasonService.list());}
     @PostMapping("/reasons")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN') or T(com.nbh.erp.security.SecurityUtils).canEdit('SALES_RETURN')")
     public ApiResponse<?> addReason(@Valid @RequestBody ReasonRequest request){return ApiResponse.ok(reasonService.add(request.name()));}
 
 
@@ -84,25 +84,25 @@ public class SalesReturnController {
     }
 
     @PostMapping("/customer-return")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN')")
     public ApiResponse<?> customerReturn(@Valid @RequestBody com.nbh.erp.salesreturn.dto.CustomerReturnRequest request) {
         return ApiResponse.ok(salesReturnService.createCustomerReturn(request));
     }
 
     @PostMapping("/customer-drafts")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN')")
     public ApiResponse<?> saveCustomerDraft(@Valid @RequestBody com.nbh.erp.salesreturn.dto.CustomerReturnRequest request) {
         return ApiResponse.ok(salesReturnService.saveCustomerDraft(null,request));
     }
 
     @PutMapping("/{id}/customer-draft")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('SALES_RETURN') or T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN')")
     public ApiResponse<?> updateCustomerDraft(@PathVariable Long id,@Valid @RequestBody com.nbh.erp.salesreturn.dto.CustomerReturnRequest request) {
         return ApiResponse.ok(salesReturnService.saveCustomerDraft(id,request));
     }
 
     @PostMapping("/{id}/customer-draft/submit")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN') or T(com.nbh.erp.security.SecurityUtils).canEdit('SALES_RETURN')")
     public ApiResponse<?> submitCustomerDraft(@PathVariable Long id,@Valid @RequestBody com.nbh.erp.salesreturn.dto.CustomerReturnRequest request) {
         return ApiResponse.ok(salesReturnService.submitCustomerDraft(id,request));
     }
@@ -115,14 +115,14 @@ public class SalesReturnController {
     public record CancelReturnRequest(String reason) {}
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN','SALES_VOID')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('SALES_RETURN')")
     @Operation(summary = "Cancel a sales return, reverting restocked quantities and customer credit")
     public ApiResponse<SalesReturnDto> cancelSalesReturn(@PathVariable Long id, @RequestBody(required = false) CancelReturnRequest request) {
         return ApiResponse.ok(salesReturnService.cancelReturnDocument(id, request == null ? null : request.reason()));
     }
 
         @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('SALES_RETURN')")
     @Operation(summary = "Update an existing sales return")
     public ApiResponse<SalesReturnDto> updateSalesReturn(
             @PathVariable Long id,
@@ -138,7 +138,7 @@ public class SalesReturnController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_RETURN')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES_RETURN')")
     @Operation(summary = "Process a sales return against an invoice (auto restocks restockable items and optionally issues credit note)")
     public ResponseEntity<ApiResponse<SalesReturnDto>> createSalesReturn(@Valid @RequestBody CreateSalesReturnRequest request) {
         throw new com.nbh.erp.common.exception.BusinessException("Select a customer and products in Sales Returns");

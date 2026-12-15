@@ -72,4 +72,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByCarriedToInvoiceId(Long carriedToInvoiceId);
 
+    @Query("select coalesce(sum(p.amount),0) from Payment p " +
+           "where p.customer.isActive=true and p.carriedToInvoiceId is null " +
+           "and p.paymentType='ADVANCE' and p.status='COMPLETED' " +
+           "and p.paymentMethod<>'CREDIT_NOTE' " +
+           "and (p.notes is null or p.notes not like 'Advance deposit credited from Sales Return%')")
+    java.math.BigDecimal getTotalUnassignedAdvanceBalance();
+
 }

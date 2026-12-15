@@ -278,15 +278,15 @@
   align-items: center;
 }
 
-:is(.trip-entry-dialog, .trip-not-delivered-dialog) {
+:is(.trip-entry-dialog, .trip-not-delivered-dialog, .trip-confirm-delivered-dialog, .trip-confirm-remove-payment-dialog) {
   position: fixed;
   inset: 0;
   margin: auto;
   height: fit-content;
 }
 
-.trip-not-delivered-dialog:not([open]) { display: none; }
-.trip-not-delivered-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+:is(.trip-not-delivered-dialog, .trip-confirm-delivered-dialog, .trip-confirm-remove-payment-dialog):not([open]) { display: none; }
+:is(.trip-not-delivered-dialog, .trip-confirm-delivered-dialog, .trip-confirm-remove-payment-dialog)::backdrop { background: rgb(15 23 42 / 45%); }
 
 .trip-entry-dialog {
   padding: 0;
@@ -310,14 +310,21 @@
   overflow: hidden;
 }
 
+.trip-entry-dialog.trip-return-dialog:has(.sales-return-view-only) {
+  width: min(860px, calc(100vw - 24px));
+  height: min(500px, calc(100dvh - 24px));
+}
+
 .trip-entry-dialog.trip-invoice-dialog {
-  width: min(calc(640px + 3in), calc(100vw - 24px));
+  width: min(calc(760px + 3in), calc(100vw - 24px));
   min-height: min(calc(340px + 2in), calc(100dvh - 24px));
 }
 
 .trip-entry-dialog.trip-payment-dialog {
-  width: min(820px, calc(100vw - 24px));
-  height: min(4in, calc(100dvh - 24px));
+  width: min(920px, calc(100vw - 24px));
+  min-height: min(3.5in, calc(100dvh - 24px));
+  max-height: min(6.2in, calc(100dvh - 24px));
+  height: fit-content;
 }
 
 .trip-entry-dialog.trip-choice-dialog {
@@ -325,11 +332,11 @@
   max-width: calc(100vw - 24px);
 }
 
-:is(.trip-choice-dialog, .trip-not-delivered-dialog) header {
+:is(.trip-choice-dialog, .trip-not-delivered-dialog, .trip-confirm-delivered-dialog, .trip-confirm-remove-payment-dialog) header {
   grid-template-columns: 34px minmax(0, 1fr) 32px;
 }
 
-:is(.trip-choice-dialog, .trip-not-delivered-dialog) header > button.onhold-review-close {
+:is(.trip-choice-dialog, .trip-not-delivered-dialog, .trip-confirm-delivered-dialog, .trip-confirm-remove-payment-dialog) header > button.onhold-review-close {
   width: 32px;
   height: 32px;
   border: 1px solid var(--erp-border, #e2e8f0);
@@ -337,7 +344,7 @@
   background: #ffffff;
 }
 
-:is(.trip-choice-dialog, .trip-not-delivered-dialog) header > button.onhold-review-close:hover:not(:disabled) {
+:is(.trip-choice-dialog, .trip-not-delivered-dialog, .trip-confirm-delivered-dialog, .trip-confirm-remove-payment-dialog) header > button.onhold-review-close:hover:not(:disabled) {
   background: #f8fafc;
   border-color: #cbd5e1;
   color: #0f172a;
@@ -353,18 +360,38 @@
   overflow: hidden;
 }
 
+.trip-entry-dialog.trip-payment-dialog[open] {
+  overflow: visible;
+}
+
+.trip-entry-dialog.trip-payment-dialog > header {
+  border-radius: 10px 10px 0 0;
+}
+
+.trip-entry-dialog.trip-payment-dialog > footer {
+  border-radius: 0 0 10px 10px;
+}
+
 .trip-payment-dialog-form {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px 20px;
+  flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .trip-payment-dialog > header,
+.trip-payment-dialog > footer,
 .trip-payment-dialog-form > * {
   flex-shrink: 0;
+}
+
+.trip-payment-dialog-form > .trip-payment-records-section {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .trip-payment-dialog-form .trip-payment-fields {
@@ -403,7 +430,128 @@
 .trip-payment-dialog-summary dt { color: #475569; font-size: var(--erp-text-caption); }
 .trip-payment-dialog-summary dd { font-size: var(--erp-text-body); font-weight: 700; font-variant-numeric: tabular-nums; }
 
+.trip-payment-records-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trip-payment-records-heading {
+  margin: 0;
+  font-size: var(--erp-text-small);
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.trip-payment-records-list {
+  border: 1px solid var(--erp-border, #e2e8f0);
+  border-radius: 8px;
+  background: #f8fafc;
+  overflow-y: auto;
+  max-height: 180px;
+  min-height: 0;
+}
+
+.trip-payment-records-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--erp-border, #e2e8f0);
+  transition: background-color 0.15s ease;
+}
+
+.trip-payment-records-list li:has(.trip-payment-record-actions) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.trip-payment-records-list li:hover {
+  background: #f8fafc;
+}
+
+.trip-payment-records-list li:last-child {
+  border-bottom: 0;
+}
+
+.trip-payment-records-list li > .trip-payment-record-info {
+  margin-inline-end: 0;
+}
+
+.trip-payment-record-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trip-payment-record-method {
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.trip-payment-record-sub {
+  color: var(--erp-muted, #64748b);
+  font-size: var(--erp-text-caption);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.trip-payment-record-sub.is-terms {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.trip-payment-record-amount {
+  font-size: var(--erp-text-body);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+  text-align: right;
+  min-width: 96px;
+}
+
 .trip-payment-summary-total:not(:only-child) { padding-inline-end: 12px; border-inline-end: 1px solid #bae6fd; }
+.trip-invoice-pay-list { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.trip-invoice-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.trip-invoice-summary-chip { border: 1px solid #e2e8f0; border-radius: 7px; padding: 7px 10px; background: #f8fafc; display: flex; flex-direction: column; gap: 4px; }
+.trip-invoice-summary-chip.is-outstanding { background: #fffbeb; border-color: #fde68a; }
+.trip-invoice-summary-chip.is-current { background: #f0f9ff; border-color: #bae6fd; }
+.trip-invoice-chip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.trip-invoice-chip-top strong { color: #0f172a; font-size: var(--erp-text-small); white-space: nowrap; }
+.trip-invoice-chip-tag { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.trip-invoice-chip-tag.is-outstanding { background: #fef3c7; color: #b45309; }
+.trip-invoice-chip-tag.is-current { background: #e0f2fe; color: #0369a1; }
+.trip-invoice-chip-bottom { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #64748b; }
+.trip-invoice-chip-bottom strong { color: #0f172a; font-size: var(--erp-text-small); font-variant-numeric: tabular-nums; }
+.trip-invoice-pay-row { border: 1px solid #e2e8f0; border-radius: 7px; padding: 8px 10px; background: #fff; display: grid; grid-template-columns: minmax(0, 1fr); }
+.trip-invoice-pay-row-single { grid-template-columns: minmax(0, 1fr); }
+.trip-invoice-pay-head { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; min-width: 0; }
+.trip-invoice-pay-head strong { color: #0f172a; font-size: var(--erp-text-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip-invoice-pay-head small { display: block; color: #64748b; font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip-invoice-pay-due { font-size: var(--erp-text-small); color: #0369a1; white-space: nowrap; }
+.trip-invoice-pay-lines { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; }
+.trip-invoice-pay-line { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.trip-invoice-pay-method-label { width: 118px; flex-shrink: 0; font-size: 12.5px; font-weight: 600; color: #334155; padding: 6px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; box-sizing: border-box; height: 32px; display: inline-flex; align-items: center; }
+.trip-invoice-pay-method .erp-field,
+.trip-invoice-pay-line .erp-field { height: 32px; min-height: 32px; padding-top: 4px; padding-bottom: 4px; font-size: 12.5px; }
+.trip-invoice-pay-amount { width: 115px; flex: 0 0 115px; text-align: right; font-variant-numeric: tabular-nums; }
+.trip-invoice-pay-ref { flex: 1 1 120px; min-width: 100px; }
+.trip-invoice-pay-line-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.trip-invoice-pay-line-actions .erp-table-icon-action { width: 32px; height: 32px; min-width: 32px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: all 0.15s ease; }
+.trip-invoice-pay-line-actions .erp-table-icon-action:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; color: #0f172a; }
+.trip-invoice-pay-line-actions .erp-table-icon-action[data-tone="danger"]:hover:not(:disabled) { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+@media (max-width: 680px) {
+  .trip-invoice-pay-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .trip-invoice-pay-line { flex-wrap: wrap; }
+}
 .trip-payment-dialog-summary .trip-payment-summary-total:only-child {
   grid-column: 1 / -1;
   display: flex;
@@ -552,8 +700,8 @@
 
 .trip-payment-balance {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 16px;
   margin: 0;
   padding: 10px 12px;
   border-radius: 6px;
@@ -623,6 +771,33 @@
 .trip-payment-balance dt { color: var(--erp-muted, #64748b); font-size: var(--erp-text-caption); }
 .trip-payment-balance dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
+.trip-payment-record-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--erp-border, #e2e8f0);
+}
+
+.trip-payment-submit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: end;
+  margin-top: calc(1.35 * var(--erp-text-caption, .74rem) + 5px);
+}
+
+.trip-payment-submit-actions .trip-record-payment,
+.trip-entry-dialog-footer .trip-record-payment {
+  margin-top: 0;
+}
+
+.trip-invoice-pay-list .trip-payment-submit-actions {
+  margin-top: 0;
+  margin-bottom: 0.5cm;
+  align-self: flex-end;
+}
+
 @media (max-width: 600px) {
   .trip-inline-payment .trip-payment-fields,
   .trip-payment-dialog-form .trip-payment-fields {
@@ -631,6 +806,7 @@
   .trip-record-payment { margin-top: 0; }
 
   .trip-payment-dialog-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trip-payment-balance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trip-payment-dialog-summary .trip-payment-summary-total:not(:only-child) {
     grid-column: 1 / -1;
     display: flex;

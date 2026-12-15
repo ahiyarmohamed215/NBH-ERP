@@ -1,787 +1,872 @@
-import SalesTableEmptyState from '../components/SalesTableEmptyState';
-import { usePurchaseItemRemoval } from '../hooks/usePurchaseItemRemoval';
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   FileText,
+  Edit2,
   Plus,
-  Search,
   Printer,
+  Download,
   RefreshCw,
   RotateCcw,
   X,
-  Calendar,
-  Edit2,
+  Check,
   Trash2,
-  AlertTriangle,
-  Layers,
+  CheckCircle,
+  AlertCircle,
+  CheckSquare,
 } from 'lucide-react';
-import { quotationApi, customerApi, productApi, inventoryApi } from '../api/apiClient';
+import { quotationApi, salesApi } from '../api/apiClient';
+import { quotationWarehouseSections } from '../utils/quotationSections';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
+import { canPerformAction } from '../utils/moduleAccess';
+import { useDataSync } from '../hooks/useDataSync';
 import { canEditModule } from '../utils/permissionUtils';
 import { usePurchasingStatusChange } from '../hooks/usePurchasingStatusChange';
-import { formatBusinessDate } from '../utils/invoiceMapping';
-import { readNumericInput } from '../utils/numericInput';
+import { documentDate, documentDateTime } from '../utils/documentDateTime';
 import { printA4Report } from '../utils/printReport';
 import { printQuotationDocument } from '../utils/quotationPrint';
+import SearchBar from '../components/SearchBar';
+import SupplierSearch from '../components/SupplierSearch';
 import DateRangePicker, { matchesDateRange } from '../components/DateRangePicker';
-import DatePicker from '../components/DatePicker';
 import FilterSelect from '../components/FilterSelect';
 import StatusBadge from '../components/StatusBadge';
-import CustomerSearch from '../components/CustomerSearch';
+import SalesTableEmptyState from '../components/SalesTableEmptyState';
 import QuotationDetailsModal from '../components/QuotationDetailsModal';
-import './QuotationView.css';
+import HeldBillDetails from '../components/HeldBillDetails';
+import './GrnView.css';
+import './OnholdBillEditor.css';
+import '../components/OnholdBillsTable.css';
 import '../components/PurchasingAppearance.css';
-import '../components/AllocationWorkspace.css';
+import '../components/InvoiceWarehouseBreakdown.css';
+import './InvoicePresentation.css';
+import './QuotationView.css';
 
-const getDefaultValidUntil = () => {
-  const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const round2 = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+
+const formatMoney = (value) =>
+  Number(value || 0).toLocaleString('en-LK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+const extractList = (res) => {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  if (Array.isArray(res?.data?.content)) return res.data.content;
+  if (Array.isArray(res?.content)) return res.content;
+  if (Array.isArray(res?.data?.data?.content)) return res.data.data.content;
+  if (Array.isArray(res?.data?.data)) return res.data.data;
+  return [];
 };
 
-const toDateOnly = (val) => {
-  if (!val) return getDefaultValidUntil();
-  if (typeof val === 'string') {
-    return val.slice(0, 10);
-  }
-  return getDefaultValidUntil();
-};
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[char]));
 
-const formatDateTime = (val) => {
-  if (!val) return '—';
-  if (typeof val === 'string') {
-    if (val.includes('T')) {
-      const [d, t] = val.split('T');
-      if (!t || t.startsWith('23:59') || t.startsWith('00:00')) {
-        return d;
+const sortBillsNewestFirst = (a, b) =>
+  String(b.reviewedAt || b.createdAt || b.invoiceDate || '').localeCompare(
+    String(a.reviewedAt || a.createdAt || a.invoiceDate || '')
+  ) || Number(b.id || 0) - Number(a.id || 0);
+
+function QuotationPreviewDialog({
+  open,
+  customer,
+  bills,
+  billsTotal,
+  taxAmount,
+  netTotal,
+  busy,
+  error,
+  onClose,
+  onConfirm,
+}) {
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    if (open) {
+      if (!el.open) {
+        if (typeof el.showModal === 'function') {
+          el.showModal();
+        } else {
+          el.setAttribute('open', '');
+        }
       }
-      return `${d} ${t.substring(0, 5)}`;
+    } else if (el.open) {
+      if (typeof el.close === 'function') {
+        el.close();
+      } else {
+        el.removeAttribute('open');
+      }
     }
-    return val;
-  }
-  return val;
-};
+  }, [open]);
 
-const INITIAL_STAGING_ITEM = {
-  productId: '',
-  productCode: '',
-  productName: '',
-  unitOfMeasure: 'PCS',
-  quantity: 1,
-  currentQuantity: 0,
-  stockLoading: false,
-  unitPrice: 0,
-  currentSellingPrice: 0,
-  costPrice: null,
-  discountRate: 0,
-  discountAmount: 0,
-  lineTotal: 0,
-};
+  if (!open) return null;
 
-const INITIAL_FORM_DATA = {
-  quotationNumber: '',
-  quotationDate: formatBusinessDate(),
-  validUntil: getDefaultValidUntil(),
-  customerId: '',
-  customerName: '',
-  customerPhone: '',
-  customerEmail: '',
-  customerAddress: '',
-  status: 'CREATED',
-  notes: '',
-  terms: '',
-  items: [],
-};
+  const totalProductCount = bills.reduce((sum, bill) => sum + (bill.items?.length || 0), 0);
+  const rawPreviewSections = bills.flatMap((bill) => {
+    const billItems = Array.isArray(bill.items) ? bill.items : [];
+    if (billItems.length === 0) return [];
+    const byWh = new Map();
+    for (const item of billItems) {
+      const warehouseId =
+        item.warehouseId ?? bill.warehouseId ?? `name:${item.warehouseName || bill.warehouseName || 'Default'}`;
+      const warehouseName = item.warehouseName || bill.warehouseName || 'Default';
+      const warehouseCode = item.warehouseCode || bill.warehouseCode || '';
+      const key = String(warehouseId);
+      if (!byWh.has(key)) {
+        byWh.set(key, { warehouseId, warehouseName, warehouseCode, items: [] });
+      }
+      byWh.get(key).items.push(item);
+    }
+    const billNetSum = billItems.reduce(
+      (sum, item) => sum + Number(item.totalPrice ?? Number(item.quantity || 0) * Number(item.unitPrice || 0)),
+      0
+    );
+    const wholeBillDiscount = Number(bill.discountAmount || 0);
+    const wholeBillTax = Number(bill.taxAmount || 0);
+    const singleWarehouse = byWh.size === 1;
+    return [...byWh.values()].map((group) => {
+      const subtotal = group.items.reduce(
+        (sum, item) => sum + Number(item.totalPrice ?? Number(item.quantity || 0) * Number(item.unitPrice || 0)),
+        0
+      );
+      const ratio = !singleWarehouse && billNetSum > 0 ? subtotal / billNetSum : singleWarehouse ? 1 : 0;
+      const billDiscount = round2(wholeBillDiscount * ratio);
+      const billTax = round2(wholeBillTax * ratio);
+      const total =
+        singleWarehouse && bill.netTotal != null
+          ? Number(bill.netTotal)
+          : round2(subtotal - billDiscount + billTax);
+      return {
+        warehouseId: group.warehouseId,
+        warehouseCode: group.warehouseCode,
+        warehouseName: group.warehouseName,
+        billId: bill.id,
+        billNumber: bill.heldNumber || `Bill #${bill.id}`,
+        billDate: bill.invoiceDate || null,
+        createdAt: bill.createdAt || null,
+        items: group.items,
+        subtotal,
+        billDiscount,
+        taxAmount: billTax,
+        total,
+      };
+    });
+  });
+  const previewSections = quotationWarehouseSections({ warehouseSections: rawPreviewSections }).sort(
+    (a, b) =>
+      String(a.warehouseName).localeCompare(String(b.warehouseName), undefined, { sensitivity: 'base' }) ||
+      String(a.billNumber).localeCompare(String(b.billNumber), undefined, { numeric: true })
+  );
+  const previewWarehouses = [
+    ...new Map(
+      previewSections.map((section) => [
+        String(section.warehouseId ?? section.warehouseName),
+        { id: section.warehouseId, name: section.warehouseName, code: section.warehouseCode },
+      ])
+    ).values(),
+  ];
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="quotation-preview-title"
+      className="quotation-preview-dialog invoice-details-popup purchasing-no-shadows"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <form
+        className="quotation-preview-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy) onConfirm();
+        }}
+      >
+        <header className="held-invoice-header invoice-popup-letterhead">
+          <div className="invoice-letterhead-top">
+            <div className="invoice-letterhead-brand">
+              <span className="invoice-letterhead-logo">NBH</span>
+              <div>
+                <strong>NBH ENTERPRISE</strong>
+                <span>Direct Import &amp; Distribution</span>
+              </div>
+            </div>
+            <div className="held-create-identity invoice-letterhead-identity">
+              <span className="invoice-popup-eyebrow">Customer Quotation · Preview</span>
+              <h1 id="quotation-preview-title" className="erp-dialog-title">Create Customer Quotation</h1>
+              <time>{documentDate(new Date().toISOString())}</time>
+            </div>
+            <button
+              type="button"
+              className="purchase-inspection-close held-invoice-close"
+              aria-label="Close quotation preview"
+              disabled={busy}
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </header>
+
+        <div className="quotation-preview-body">
+          <div className="quotation-preview-meta">
+            <div>
+              <span className="invoice-meta-label">Customer</span>
+              <strong>{customer?.name || bills[0]?.customerName || '—'}</strong>
+              {customer?.code && <small>Code: {customer.code}</small>}
+              {(customer?.address || bills[0]?.customerAddress) && (
+                <small>{customer?.address || bills[0]?.customerAddress}</small>
+              )}
+              {(customer?.phone || bills[0]?.customerPhone) && (
+                <small>Phone: {customer?.phone || bills[0]?.customerPhone}</small>
+              )}
+            </div>
+            <div>
+              <span className="invoice-meta-label">Quotation Summary</span>
+              <small>Reviewed Onhold Bills: <strong>{bills.length}</strong></small>
+              <small>Total Products: <strong>{totalProductCount}</strong></small>
+              <small>Source onhold bills remain warehouse-reviewed (stock unchanged).</small>
+            </div>
+          </div>
+
+          <div className="held-source-bills-section">
+            <div className="held-source-bills-label">
+              <span>Reviewed Onhold Bills ({bills.length}):</span>
+            </div>
+            <div className="held-source-bills-list">
+              {bills.map((bill) => (
+                <span key={bill.id} className="held-bill-chip">
+                  {bill.heldNumber}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {previewSections.length > 0 ? (
+            <section
+              className="invoice-warehouse-breakdown quotation-preview-items"
+              aria-label="Quotation preview by warehouse and onhold bill"
+            >
+              {previewWarehouses.map((warehouse) => (
+                <section
+                  className="invoice-source-warehouse"
+                  key={String(warehouse.id ?? warehouse.name)}
+                  aria-label={`Warehouse ${warehouse.name}`}
+                >
+                  <header>
+                    <h4>{warehouse.name}</h4>
+                    {warehouse.code && <span>{warehouse.code}</span>}
+                  </header>
+                  {previewSections
+                    .filter((s) => String(s.warehouseId ?? s.warehouseName) === String(warehouse.id ?? warehouse.name))
+                    .map((section, sIdx) => {
+                      const secGross = section.items.reduce(
+                        (sum, it) => sum + Number(it.quantity || 0) * Number(it.unitPrice || 0),
+                        0
+                      );
+                      const secNet = section.items.reduce(
+                        (sum, it) => sum + Number(it.totalPrice ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
+                        0
+                      );
+                      const billDateLabel = section.createdAt
+                        ? documentDateTime(section.createdAt)
+                        : documentDate(section.billDate);
+                      return (
+                        <article className="invoice-source-bill" key={`${section.billId ?? section.billNumber}-${sIdx}`}>
+                          <div className="invoice-source-heading">
+                            <div className="invoice-source-identity">
+                              <h5>{section.billNumber}</h5>
+                              {billDateLabel && (
+                                <span>
+                                  Billed Date: <time>{billDateLabel}</time>
+                                </span>
+                              )}
+                            </div>
+                            <span>
+                              {section.items.length} {section.items.length === 1 ? 'Product' : 'Products'}
+                            </span>
+                          </div>
+                          <div className="erp-table-frame erp-table-scroll">
+                            <table className="erp-table">
+                              <thead>
+                                <tr>
+                                  {[
+                                    'Product',
+                                    'Quantity',
+                                    'Unit Price',
+                                    'Line Subtotal',
+                                    'Line Discount %',
+                                    'Line Discount',
+                                    'Line Total',
+                                  ].map((label) => (
+                                    <th key={label}>{label}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {section.items.map((item, idx) => {
+                                  const qty = Number(item.quantity || 0);
+                                  const unitPrice = Number(item.unitPrice || 0);
+                                  const gross = qty * unitPrice;
+                                  const net = Number(item.totalPrice ?? gross);
+                                  return (
+                                    <tr key={item.id || `${section.billId}-${idx}`}>
+                                      <td>
+                                        <strong>{item.productName || 'Product'}</strong>
+                                        <small>{item.productSku || ''}</small>
+                                      </td>
+                                      <td>{qty}</td>
+                                      <td>LKR {formatMoney(unitPrice)}</td>
+                                      <td>LKR {formatMoney(gross)}</td>
+                                      <td>{Number(item.discountRate || 0)}%</td>
+                                      <td>LKR {formatMoney(Math.max(0, gross - net))}</td>
+                                      <td>LKR {formatMoney(net)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div className="invoice-bill-summary-row">
+                            <dl className="invoice-source-totals">
+                              <div>
+                                <dt>Subtotal</dt>
+                                <dd>LKR {formatMoney(secGross)}</dd>
+                              </div>
+                              <div>
+                                <dt>Line Discount</dt>
+                                <dd>LKR {formatMoney(Math.max(0, secGross - secNet))}</dd>
+                              </div>
+                              {Number(section.billDiscount) > 0 && (
+                                <div>
+                                  <dt>Additional Onhold Bill Discount</dt>
+                                  <dd>LKR {formatMoney(section.billDiscount)}</dd>
+                                </div>
+                              )}
+                              {Number(section.taxAmount) > 0 && (
+                                <div>
+                                  <dt>Tax</dt>
+                                  <dd>LKR {formatMoney(section.taxAmount)}</dd>
+                                </div>
+                              )}
+                              <div>
+                                <dt>Net Onhold Bill Total</dt>
+                                <dd>LKR {formatMoney(section.total ?? secNet)}</dd>
+                              </div>
+                            </dl>
+                          </div>
+                        </article>
+                      );
+                    })}
+                </section>
+              ))}
+            </section>
+          ) : (
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Consolidated quotation items"
+              className="erp-table-frame erp-table-scroll quotation-preview-items"
+            >
+              <table className="erp-table">
+                <tbody>
+                  <tr>
+                    <td className="erp-table-cell" style={{ textAlign: 'center', color: '#94a3b8', padding: '20px' }}>
+                      No product items found in the selected onhold bills.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <section className="held-confirm-totals" aria-label="Quotation totals">
+            <div>
+              <span>Onhold Bills Total ({bills.length})</span>
+              <strong>LKR {formatMoney(billsTotal)}</strong>
+            </div>
+            {taxAmount > 0 && (
+              <div>
+                <span>Tax</span>
+                <strong>+ LKR {formatMoney(taxAmount)}</strong>
+              </div>
+            )}
+            <div className="held-confirm-due">
+              <span>Total Quotation Amount</span>
+              <strong>LKR {formatMoney(netTotal)}</strong>
+            </div>
+          </section>
+
+          {error && (
+            <div className="held-invoice-error" role="alert">
+              <AlertCircle size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+        </div>
+
+        <footer className="held-invoice-footer">
+          <button
+            type="button"
+            className="erp-button btn-glass held-btn-cancel"
+            disabled={busy}
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            autoFocus
+            className="erp-button erp-button-primary held-btn-submit"
+            disabled={busy || totalProductCount === 0}
+          >
+            {busy ? (
+              'Generating…'
+            ) : (
+              <>
+                <Check size={16} /> Create Quotation
+              </>
+            )}
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  );
+}
 
 const QuotationView = React.forwardRef(function QuotationView(props, ref) {
   const { user } = useAuth();
-  const canManage =
-    canEditModule(user, 'QUOTATION') ||
-    (user?.permissions || []).includes('QUOTATION_MANAGE') ||
-    (user?.permissions || []).includes('SALES_CREATE');
+  const { addToast } = useToast();
+  const { guardAction } = usePermissionGuard();
+  const { requestStatusChange, statusChangeDialog } = usePurchasingStatusChange();
+
+  const canCreateQuotationPerm = canPerformAction(user, 'quotations', 'create');
+  const canEditQuotationPerm = canPerformAction(user, 'quotations', 'edit') || canEditModule(user, 'QUOTATION');
+  const canDeleteQuotationPerm = canPerformAction(user, 'quotations', 'delete');
+  const canManage = canCreateQuotationPerm || canEditQuotationPerm || canDeleteQuotationPerm;
 
   const [showQuotationForm, setShowQuotationForm] = useState(false);
-  useEffect(() => {
-    props.onFormModeChange?.(showQuotationForm);
-    return () => props.onFormModeChange?.(false);
-  }, [showQuotationForm, props.onFormModeChange]);
 
+  const onFormModeChange = props.onFormModeChange;
+  useEffect(() => {
+    onFormModeChange?.(showQuotationForm);
+    return () => onFormModeChange?.(false);
+  }, [showQuotationForm, onFormModeChange]);
+
+  // Main table state: created quotations only
+  const [quotations, setQuotations] = useState([]);
+  const [loadingQuotations, setLoadingQuotations] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [quotations, setQuotations] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [products, setProducts] = useState([]);
-  const [stockBalances, setStockBalances] = useState([]);
-  const [loading, setLoading] = useState(true);
+
+  // Builder state: warehouse-reviewed onhold bills (loaded inside New Quotation only)
+  const [reviewedBills, setReviewedBills] = useState([]);
+  const [reviewedCustomers, setReviewedCustomers] = useState([]);
+  const [loadingReviewed, setLoadingReviewed] = useState(false);
+  const [editingDraft, setEditingDraft] = useState(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [billSearchQuery, setBillSearchQuery] = useState('');
+  const [selectedBillIds, setSelectedBillIds] = useState([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState('');
+  const [saveError, setSaveError] = useState('');
 
-  const [editingQuotationId, setEditingQuotationId] = useState(null);
-  const [editingQuotationStatus, setEditingQuotationStatus] = useState(null);
-
-  // Staging line workstation
-  const [stagingItem, setStagingItem] = useState({ ...INITIAL_STAGING_ITEM });
-  const [editingLineIndex, setEditingLineIndex] = useState(null);
-  const [productQuery, setProductQuery] = useState('');
-  const [showProductDropdown, setShowProductDropdown] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const productSearchContainerRef = useRef(null);
-  const productSearchInputRef = useRef(null);
-  const dropdownListRef = useRef(null);
-  const qtyInputRef = useRef(null);
-  const discountInputRef = useRef(null);
-
-  // Form state
-  const [formData, setFormData] = useState({ ...INITIAL_FORM_DATA });
-
-  // Add Customer Modal
-  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
-  const [savingCustomer, setSavingCustomer] = useState(false);
-  const [customerSaveError, setCustomerSaveError] = useState('');
-
-  // Inspection modal
+  // Detail & PDF states
+  const [inspectedBill, setInspectedBill] = useState(null);
   const [selectedQuotation, setSelectedQuotation] = useState(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState(null);
 
-  const { addToast } = useToast();
-  const { requestStatusChange, statusChangeDialog } = usePurchasingStatusChange();
+  const quotationsSeqRef = useRef(0);
+  const reviewedSeqRef = useRef(0);
+  const reviewedLoadedRef = useRef(false);
 
-  const resetStagingItem = () => {
-    setEditingLineIndex(null);
-    setStagingItem({ ...INITIAL_STAGING_ITEM });
-    setProductQuery('');
-    setShowProductDropdown(false);
-    setHighlightedIndex(0);
-  };
-
-  const handleRemoveItem = (index) => {
-    setFormData((prev) => ({
-      ...prev,
-      items: prev.items.filter((_, i) => i !== index),
-    }));
-    if (editingLineIndex === index) {
-      resetStagingItem();
+  const loadQuotations = useCallback(async (background = false) => {
+    const seq = ++quotationsSeqRef.current;
+    if (!background) setLoadingQuotations(true);
+    try {
+      const res = await quotationApi.search({ size: 200 });
+      if (seq !== quotationsSeqRef.current) return;
+      setQuotations(extractList(res));
+    } catch (err) {
+      if (seq === quotationsSeqRef.current) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to load quotations', 'error');
+      }
+    } finally {
+      if (seq === quotationsSeqRef.current && !background) setLoadingQuotations(false);
     }
-  };
+  }, [addToast]);
 
-  const { requestRemove, removalDialog } = usePurchaseItemRemoval({
-    items: formData.items,
-    products: products,
-    onRemove: handleRemoveItem,
-    requireReason: false,
-    title: 'Remove product from quotation?',
-    description: 'Are you sure you want to remove this product from the quotation table?',
-    confirmLabel: 'Remove product',
-  });
+  const loadReviewedBills = useCallback(async (background = false) => {
+    const seq = ++reviewedSeqRef.current;
+    if (!background) setLoadingReviewed(true);
+    try {
+      const res = await quotationApi.getReviewedBills();
+      if (seq !== reviewedSeqRef.current) return;
+      const payload = res?.data?.data || res?.data || {};
+      const billsList = Array.isArray(payload?.bills)
+        ? payload.bills
+        : extractList(res).filter((b) => !b.originalCopy && b.status === 'STOCK_ADJUSTED' && !b.mergedInvoiceId);
+      const custList = Array.isArray(payload?.customers) ? payload.customers : [];
+      reviewedLoadedRef.current = true;
+      setReviewedBills(billsList);
+      setReviewedCustomers(custList);
+    } catch (err) {
+      if (seq === reviewedSeqRef.current) {
+        addToast(err?.response?.data?.message || err?.message || 'Failed to load warehouse-reviewed onhold bills', 'error');
+      }
+    } finally {
+      if (seq === reviewedSeqRef.current && !background) setLoadingReviewed(false);
+    }
+  }, [addToast]);
 
-  const resetAllForm = () => {
-    setEditingQuotationId(null);
-    setEditingQuotationStatus(null);
-    setFormData({
-      ...INITIAL_FORM_DATA,
-      quotationDate: formatBusinessDate(),
-      validUntil: getDefaultValidUntil(),
-      items: [],
+  useEffect(() => {
+    loadQuotations(false);
+  }, [loadQuotations]);
+
+  useDataSync(
+    () => {
+      loadQuotations(true);
+      if (showQuotationForm) {
+        loadReviewedBills(true);
+      }
+    },
+    ['erp:sales_updated', 'erp:quotations_updated'],
+    [loadQuotations, loadReviewedBills, showQuotationForm],
+    ['sales', 'quotations']
+  );
+
+  // Drop any selected bill IDs that are no longer unmerged warehouse-reviewed bills
+  useEffect(() => {
+    if (!reviewedLoadedRef.current || loadingReviewed) return;
+    const validIds = new Set(reviewedBills.map((b) => b.id));
+    setSelectedBillIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
     });
-    resetStagingItem();
-  };
+  }, [reviewedBills, loadingReviewed]);
 
-  const openCreate = () => {
-    resetAllForm();
+  const resetBuilder = useCallback(() => {
+    setEditingDraft(null);
+    setSelectedCustomerId('');
+    setBillSearchQuery('');
+    setSelectedBillIds([]);
+    setPreviewOpen(false);
+    setSavingMode('');
+    setSaveError('');
+  }, []);
+
+  const openCreate = useCallback(() => {
+    resetBuilder();
     setShowQuotationForm(true);
-  };
+    loadReviewedBills(false);
+  }, [resetBuilder, loadReviewedBills]);
+
+  const openEditDraft = useCallback((qt) => {
+    if (!qt || qt.status !== 'DRAFT') return;
+    resetBuilder();
+    setSelectedQuotation(null);
+    setEditingDraft(qt);
+    setSelectedCustomerId(qt.customerId != null ? String(qt.customerId) : '');
+    setSelectedBillIds(Array.isArray(qt.sourceHeldBillIds) ? qt.sourceHeldBillIds.map(Number) : []);
+    setShowQuotationForm(true);
+    loadReviewedBills(false);
+  }, [resetBuilder, loadReviewedBills]);
 
   React.useImperativeHandle(ref, () => ({
     openCreate,
     openList: () => setShowQuotationForm(false),
-    refresh: loadData,
-  }));
+    refresh: () => loadQuotations(false),
+  }), [openCreate, loadQuotations]);
 
-  useEffect(() => {
-    const handleOutsideClick = (e) => {
-      if (productSearchContainerRef.current && !productSearchContainerRef.current.contains(e.target)) {
-        setShowProductDropdown(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
-  // Global F2 keyboard shortcut to focus product search bar
-  useEffect(() => {
-    const handleGlobalKeyDown = (e) => {
-      // Do not intercept if inspection modal or status/removal dialogs are open
-      if (selectedQuotation || statusChangeDialog || removalDialog) {
-        return;
-      }
-
-      if (e.key === 'F2') {
-        e.preventDefault();
-        if (!showQuotationForm) {
-          setShowQuotationForm(true);
-          setTimeout(() => {
-            productSearchInputRef.current?.focus();
-            productSearchInputRef.current?.select();
-            setShowProductDropdown(true);
-            setHighlightedIndex(0);
-          }, 80);
-        } else {
-          productSearchInputRef.current?.focus();
-          productSearchInputRef.current?.select();
-          setShowProductDropdown(true);
-          setHighlightedIndex(0);
+  // Filtered created quotations shown in the main Quotation table
+  const visibleQuotations = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return quotations
+      .filter((qt) => {
+        const qStatus = String(qt.status || '').toUpperCase();
+        if (statusFilter !== 'ALL') {
+          if (statusFilter === 'CREATED') {
+            if (!['CREATED', 'PENDING', 'ACCEPTED'].includes(qStatus)) return false;
+          } else if (qStatus !== statusFilter) {
+            return false;
+          }
         }
-      }
-    };
+        const dateVal = qt.quotationDate || qt.date || qt.createdAt;
+        if ((fromDate || toDate) && !matchesDateRange(dateVal, fromDate, toDate)) return false;
+        if (!query) return true;
+        const haystack = [
+          qt.quotationNumber,
+          qt.quotationNo,
+          qt.customerName,
+          qt.customerCode,
+          qt.customerAddress,
+          qt.customerPhone,
+          ...(Array.isArray(qt.sourceHeldNumbers) ? qt.sourceHeldNumbers : []),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(query);
+      })
+      .sort(
+        (a, b) =>
+          String(b.createdAt || b.quotationDate || b.date || '').localeCompare(
+            String(a.createdAt || a.quotationDate || a.date || '')
+          ) || Number(b.id || 0) - Number(a.id || 0)
+      );
+  }, [quotations, statusFilter, fromDate, toDate, searchTerm]);
 
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [showQuotationForm, selectedQuotation, statusChangeDialog, removalDialog]);
-
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const extractList = (res) => {
-    if (Array.isArray(res)) return res;
-    if (Array.isArray(res?.data)) return res.data;
-    if (Array.isArray(res?.data?.content)) return res.data.content;
-    if (Array.isArray(res?.content)) return res.content;
-    if (Array.isArray(res?.data?.data?.content)) return res.data.data.content;
-    if (Array.isArray(res?.data?.data)) return res.data.data;
-    return [];
-  };
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      const [quotRes, custRes, prodRes, balRes] = await Promise.all([
-        quotationApi.search({ size: 200 }).catch((err) => {
-          console.warn('Failed to load quotations search:', err);
-          return { data: { content: [] } };
-        }),
-        customerApi.getActive().catch(() => ({ data: [] })),
-        productApi.searchActive('').catch(() => ({ data: [] })),
-        inventoryApi.getBalances({ size: 1000 }).catch(() => ({ data: [] })),
-      ]);
-
-      const qList = extractList(quotRes);
-      const cList = extractList(custRes);
-      const pList = extractList(prodRes);
-      const bList = extractList(balRes);
-
-      setQuotations(qList);
-      setCustomers(cList);
-      setProducts(pList);
-      setStockBalances(bList);
-    } catch (err) {
-      console.error('Failed to load quotation data:', err);
-      addToast('Failed to load quotations: ' + (err.response?.data?.message || err.message), 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Build stock balance map by product ID
-  const stockMap = useMemo(() => {
-    const map = {};
-    stockBalances.forEach((b) => {
-      const pid = b.productId ?? b.product?.id;
-      if (pid != null) {
-        const qty = Number(b.availableQuantity ?? b.quantity ?? 0);
-        map[pid] = (map[pid] || 0) + Math.max(0, qty);
-      }
-    });
-    return map;
-  }, [stockBalances]);
-
-  // Total available stock helper for a product across all warehouses
-  const getProductAvailableStock = (prod) => {
-    if (!prod) return 0;
-    if (stockMap[prod.id] !== undefined) {
-      return stockMap[prod.id];
-    }
-    return Number(prod.availableQuantity ?? prod.stockQuantity ?? 0);
-  };
-
-  // Filtered products for search
-  const filteredProducts = useMemo(() => {
-    const isStagedProduct = stagingItem.productId && stagingItem.productName && productQuery === stagingItem.productName;
-    const query = (isStagedProduct ? '' : productQuery).trim().toLowerCase();
-    if (!query) return products;
-    return products.filter((p) => {
-      const sku = (p.sku || '').toLowerCase();
-      const name = (p.name || '').toLowerCase();
-      const barcode = (p.barcode || '').toLowerCase();
-      return sku.includes(query) || name.includes(query) || barcode.includes(query);
-    });
-  }, [products, productQuery, stagingItem.productId, stagingItem.productName]);
-
-  useEffect(() => {
-    setHighlightedIndex(0);
-  }, [productQuery]);
-
-  // Select product for staging
-  const selectProductForStaging = (product) => {
-    setProductQuery(product.name);
-    setShowProductDropdown(false);
-
-    const unitPrice = Number(product.sellingPrice || 0);
-    const costPrice = product.costPrice != null ? Number(product.costPrice) : null;
-    const stock = getProductAvailableStock(product);
-    const qty = stagingItem.quantity > 0 ? stagingItem.quantity : 1;
-    const gross = qty * unitPrice;
-    const discAmt =
-      stagingItem.discountRate > 0 ? (gross * stagingItem.discountRate) / 100 : stagingItem.discountAmount;
-    const lineTotal = Math.max(0, gross - discAmt);
-
-    setStagingItem((prev) => ({
-      ...prev,
-      productId: product.id,
-      productCode: product.sku || '',
-      productName: product.name,
-      unitOfMeasure: product.unitOfMeasure || 'PCS',
-      quantity: qty,
-      unitPrice: unitPrice,
-      currentSellingPrice: unitPrice,
-      costPrice: costPrice,
-      currentQuantity: stock,
-      discountAmount: Number(discAmt.toFixed(2)),
-      lineTotal: Number(lineTotal.toFixed(2)),
-    }));
-
-    setTimeout(() => {
-      qtyInputRef.current?.focus();
-      qtyInputRef.current?.select();
-    }, 60);
-  };
-
-  // Keyboard navigation for product dropdown
-  const handleProductSearchKeyDown = (e) => {
-    if (!showProductDropdown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      setShowProductDropdown(true);
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setHighlightedIndex((prev) => {
-        const next = Math.min(filteredProducts.length - 1, prev + 1);
-        const rowEl = dropdownListRef.current?.children[next];
-        rowEl?.scrollIntoView({ block: 'nearest' });
-        return next;
+  // Existing active customers with warehouse-reviewed onhold bills
+  const existingCustomerOptions = useMemo(() => {
+    const summaryMap = new Map(reviewedCustomers.map((c) => [String(c.id), c]));
+    const map = new Map();
+    for (const bill of reviewedBills) {
+      if (bill.customerId == null) continue;
+      const id = String(bill.customerId);
+      const prev = map.get(id);
+      const meta = summaryMap.get(id);
+      map.set(id, {
+        id,
+        name: meta?.name || bill.customerName || bill.customerCode || `Customer ${id}`,
+        code: meta?.code || bill.customerCode || '',
+        address: meta?.address || bill.customerAddress || '',
+        phone: meta?.phone || bill.customerPhone || '',
+        email: meta?.email || '',
+        billCount: (prev?.billCount || 0) + 1,
+        totalAmount: round2((prev?.totalAmount || 0) + Number(bill.netTotal || 0)),
       });
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setHighlightedIndex((prev) => {
-        const next = Math.max(0, prev - 1);
-        const rowEl = dropdownListRef.current?.children[next];
-        rowEl?.scrollIntoView({ block: 'nearest' });
-        return next;
-      });
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const prodToSelect = filteredProducts[highlightedIndex] || filteredProducts[0];
-      if (prodToSelect) {
-        selectProductForStaging(prodToSelect);
-      } else if (stagingItem.productId) {
-        setShowProductDropdown(false);
-        qtyInputRef.current?.focus();
-        qtyInputRef.current?.select();
-      }
-    } else if (e.key === 'Escape') {
-      setShowProductDropdown(false);
     }
-  };
+    return [...map.values()].sort(
+      (a, b) => a.name.localeCompare(b.name) || (a.address || '').localeCompare(b.address || '')
+    );
+  }, [reviewedBills, reviewedCustomers]);
 
-  // Staging change handlers
-  const handleStagingChange = (field, val) => {
-    setStagingItem((prev) => {
-      const updated = { ...prev, [field]: val };
-      const qty = field === 'quantity' ? Number(val || 0) : Number(prev.quantity || 0);
-      const price = field === 'unitPrice' ? Number(val || 0) : Number(prev.unitPrice || 0);
-      const gross = qty * price;
-
-      let discRate = prev.discountRate;
-      let discAmt = prev.discountAmount;
-
-      if (field === 'discountRate') {
-        const num = val === '' ? 0 : Number(val || 0);
-        // Hard limit discount to 20% max even if user types or pastes more
-        discRate = Math.min(20, Math.max(0, isNaN(num) ? 0 : num));
-        discAmt = (gross * discRate) / 100;
-      } else if (field === 'discountAmount') {
-        discAmt = Number(val || 0);
-        discRate = gross > 0 ? (discAmt / gross) * 100 : 0;
-        if (discRate > 20) {
-          discRate = 20;
-          discAmt = (gross * 20) / 100;
-        }
-      } else {
-        if (discRate > 20) {
-          discRate = 20;
-        }
-        discAmt = (gross * Number(discRate || 0)) / 100;
-      }
-
-      const total = Math.max(0, gross - discAmt);
-
-      return {
-        ...updated,
-        quantity: qty,
-        unitPrice: price,
-        discountRate: val === '' && field === 'discountRate' ? '' : Number(discRate.toFixed(2)),
-        discountAmount: Number(discAmt.toFixed(2)),
-        lineTotal: Number(total.toFixed(2)),
-      };
-    });
-  };
-
-  // Add / Update item in quotation table
-  const handleAddItemToQuotation = () => {
-    if (!stagingItem.productId && !stagingItem.productName) {
-      addToast('Please search and select a product first', 'warning');
-      productSearchInputRef.current?.focus();
-      productSearchInputRef.current?.select();
-      setShowProductDropdown(true);
-      return;
-    }
-    if (stagingItem.quantity <= 0) {
-      addToast('Quantity must be greater than 0', 'warning');
-      qtyInputRef.current?.focus();
-      qtyInputRef.current?.select();
-      return;
-    }
-
-    const discRate = Math.min(20, Math.max(0, Number(stagingItem.discountRate || 0)));
-    const qty = stagingItem.quantity;
-    const price = stagingItem.unitPrice;
-    const gross = qty * price;
-    const discAmt = Number(((gross * discRate) / 100).toFixed(2));
-    const lineTotal = Number(Math.max(0, gross - discAmt).toFixed(2));
-
-    const newItem = {
-      productId: stagingItem.productId || null,
-      productSku: stagingItem.productCode || '—',
-      productName: stagingItem.productName || 'Quoted Product',
-      quantity: qty,
-      unitPrice: price,
-      discountRate: discRate,
-      discountAmount: discAmt,
-      totalPrice: lineTotal,
-    };
-
-    setFormData((prev) => {
-      const items = [...prev.items];
-      if (editingLineIndex !== null) {
-        items[editingLineIndex] = newItem;
-      } else {
-        const existingIdx = items.findIndex((it) => it.productId && it.productId === newItem.productId);
-        if (existingIdx >= 0) {
-          const existing = items[existingIdx];
-          const newQty = existing.quantity + newItem.quantity;
-          const gross = newQty * newItem.unitPrice;
-          const safeRate = Math.min(20, Math.max(0, Number(newItem.discountRate || 0)));
-          const disc = (gross * safeRate) / 100;
-          items[existingIdx] = {
-            ...existing,
-            quantity: newQty,
-            unitPrice: newItem.unitPrice,
-            discountRate: safeRate,
-            discountAmount: Number(disc.toFixed(2)),
-            totalPrice: Number(Math.max(0, gross - disc).toFixed(2)),
-          };
-        } else {
-          items.push(newItem);
-        }
-      }
-      return { ...prev, items };
-    });
-
-    addToast(editingLineIndex !== null ? 'Line item updated' : 'Product added to table', 'success');
-    resetStagingItem();
-    setTimeout(() => {
-      productSearchInputRef.current?.focus();
-      productSearchInputRef.current?.select();
-    }, 60);
-  };
-
-  const handleEditItem = (index) => {
-    const item = formData.items[index];
-    if (!item) return;
-    setEditingLineIndex(index);
-    const prod = products.find((p) => p.id === item.productId);
-    const stock = prod ? getProductAvailableStock(prod) : 0;
-    setStagingItem({
-      productId: item.productId || '',
-      productCode: item.productSku || '',
-      productName: item.productName || '',
-      unitOfMeasure: 'PCS',
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      currentSellingPrice: item.unitPrice,
-      costPrice: null,
-      currentQuantity: stock,
-      stockLoading: false,
-      discountRate: item.discountRate || 0,
-      discountAmount: item.discountAmount || 0,
-      lineTotal: item.totalPrice,
-    });
-    setProductQuery(item.productName || '');
-    setTimeout(() => {
-      qtyInputRef.current?.focus();
-      qtyInputRef.current?.select();
-    }, 60);
-  };
-
-  // Customer selection
-  const handleCustomerChange = (customerId) => {
-    const cust = customers.find((c) => String(c.id) === String(customerId));
-    setFormData((prev) => ({
-      ...prev,
-      customerId: customerId || '',
-      customerName: cust ? cust.name : prev.customerName,
-      customerPhone: cust ? cust.phone : prev.customerPhone,
-      customerEmail: cust ? cust.email : prev.customerEmail,
-      customerAddress: cust ? cust.address : prev.customerAddress,
-    }));
-  };
-
-  const handleSelectCustomer = (customer) => {
-    if (customer) {
-      setFormData((prev) => ({
-        ...prev,
-        customerId: customer.id,
-        customerName: customer.name,
-        customerPhone: customer.phone || '',
-        customerEmail: customer.email || '',
-        customerAddress: customer.address || '',
-      }));
-    } else {
-      setFormData((prev) => ({
-        ...prev,
-        customerId: '',
-      }));
-    }
-  };
-
-  const handleCustomerTextChange = (text) => {
-    setFormData((prev) => ({
-      ...prev,
-      customerId: '',
-      customerName: text,
-      customerPhone: '',
-      customerEmail: '',
-      customerAddress: '',
-    }));
-  };
-
-  const handleSaveNewCustomer = (custData) => {
-    setCustomerSaveError('');
-    const name = (custData.name || '').trim();
-    if (!name) {
-      setCustomerSaveError('Customer name is required');
-      return false;
-    }
-    const phone = (custData.phone || '').trim();
-    const email = (custData.email || '').trim();
-    const address = (custData.address || '').trim();
-
-    // Temporary / walk-in customer for quotation billing only (not stored in customer master table)
-    setFormData((prev) => ({
-      ...prev,
-      customerId: '',
-      customerName: name,
-      customerPhone: phone,
-      customerEmail: email,
-      customerAddress: address,
-    }));
-
-    addToast(`Walk-in customer "${name}" applied to quotation`, 'success');
-    setShowAddCustomerModal(false);
-    return true;
-  };
-
-  // Calculations for total cards
-  const totals = useMemo(() => {
-    const subtotal = formData.items.reduce((acc, it) => acc + it.quantity * it.unitPrice, 0);
-    const discountAmount = formData.items.reduce((acc, it) => acc + Number(it.discountAmount || 0), 0);
-    const netTotal = Math.max(0, subtotal - discountAmount);
-    const totalUnits = formData.items.reduce((acc, it) => acc + Number(it.quantity || 0), 0);
-    return {
-      subtotal,
-      discountAmount,
-      netTotal,
-      totalUnits,
-    };
-  }, [formData.items]);
-
-  // Check if at least one text field has been filled (enables drafting)
-  const canSaveDraft = Boolean(
-    (formData.customerName && formData.customerName.trim()) ||
-    formData.customerId ||
-    (formData.customerPhone && formData.customerPhone.trim()) ||
-    (formData.customerEmail && formData.customerEmail.trim()) ||
-    (formData.notes && formData.notes.trim()) ||
-    (formData.terms && formData.terms.trim()) ||
-    formData.items.length > 0 ||
-    (productQuery && productQuery.trim()) ||
-    stagingItem.productId ||
-    (stagingItem.productName && stagingItem.productName.trim())
+  const selectedCustomer = useMemo(
+    () => existingCustomerOptions.find((c) => c.id === selectedCustomerId) || null,
+    [existingCustomerOptions, selectedCustomerId]
   );
 
-  // Save Quotation (Create or Draft)
-  const handleSaveQuotation = async (status = 'CREATED') => {
-    const isDraft = status === 'DRAFT';
+  // Inside New Quotation: show ONLY warehouse-reviewed onhold bills.
+  // Before choosing a customer, list all reviewed bills; selecting a customer (or clicking any bill) scopes to that customer.
+  const availableReviewedBills = useMemo(() => {
+    const query = billSearchQuery.trim().toLowerCase();
+    return reviewedBills
+      .filter((bill) => !selectedCustomerId || String(bill.customerId) === selectedCustomerId)
+      .filter((bill) => {
+        if (!query) return true;
+        return [
+          bill.heldNumber,
+          bill.customerName,
+          bill.customerCode,
+          bill.createdByName,
+          bill.createdBy,
+          bill.customerAddress,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(query);
+      })
+      .sort(sortBillsNewestFirst);
+  }, [reviewedBills, selectedCustomerId, billSearchQuery]);
 
-    if (!isDraft) {
-      if (!formData.customerId && !formData.customerName.trim()) {
-        addToast('Please enter or select a customer name', 'warning');
-        return;
-      }
-      if (formData.items.length === 0) {
-        addToast('Please add at least one line item to the quotation', 'warning');
-        return;
-      }
-    } else {
-      // For draft: allow drafting when at least one text field has input
-      if (!canSaveDraft) {
-        addToast('Please fill at least one text field to save as draft', 'warning');
-        return;
-      }
+  const selectedBills = useMemo(() => {
+    const byId = new Map(reviewedBills.map((b) => [b.id, b]));
+    return selectedBillIds.map((id) => byId.get(id)).filter(Boolean);
+  }, [reviewedBills, selectedBillIds]);
+
+  const allCustomerBillsSelected =
+    Boolean(selectedCustomerId) &&
+    availableReviewedBills.length > 0 &&
+    availableReviewedBills.every((b) => selectedBillIds.includes(b.id));
+
+  const canSelectBill = (bill) =>
+    !loadingReviewed &&
+    !saving &&
+    bill?.customerId != null &&
+    (!selectedCustomerId || String(bill.customerId) === selectedCustomerId) &&
+    (selectedBillIds.length < 100 || selectedBillIds.includes(bill.id));
+
+  const toggleBillSelection = (bill) => {
+    if (!canSelectBill(bill)) return;
+    const billCustomerId = String(bill.customerId);
+    if (!selectedCustomerId) {
+      setSelectedCustomerId(billCustomerId);
+      setSelectedBillIds([bill.id]);
+      return;
     }
+    setSelectedBillIds((prev) =>
+      prev.includes(bill.id) ? prev.filter((id) => id !== bill.id) : [...prev, bill.id]
+    );
+  };
 
+  const handleAddAllBills = () => {
+    if (!selectedCustomerId || !availableReviewedBills.length || saving) return;
+    setSelectedBillIds((prev) => {
+      const next = [...prev];
+      for (const bill of availableReviewedBills) {
+        if (!next.includes(bill.id)) {
+          if (next.length >= 100) {
+            addToast('Reached the maximum of 100 bills per quotation.', 'warning');
+            break;
+          }
+          next.push(bill.id);
+        }
+      }
+      return next;
+    });
+  };
+
+  // Totals (matches backend QuotationService.createFromHeldBills with no extra quotation discount)
+  const billsSubtotal = selectedBills.reduce((sum, b) => sum + Number(b.subtotal ?? b.netTotal ?? 0), 0);
+  const sourceBillDiscounts = selectedBills.reduce((sum, b) => sum + Number(b.discountAmount || 0), 0);
+  const quotationTax = round2(selectedBills.reduce((sum, b) => sum + Number(b.taxAmount || 0), 0));
+  const billsTotal = round2(selectedBills.reduce((sum, b) => sum + Number(b.netTotal || 0), 0));
+  const quotationNetTotal = Math.max(
+    0,
+    round2(billsSubtotal - sourceBillDiscounts + quotationTax)
+  );
+  const canCreateQuotation =
+    canManage &&
+    Boolean(selectedCustomerId) &&
+    selectedBills.length > 0 &&
+    !loadingReviewed &&
+    !saving;
+
+  const submitHeldQuotation = async (targetStatus) => {
+    if (!canCreateQuotation) return;
+    const isDraftTarget = targetStatus === 'DRAFT';
+    setSaving(true);
+    setSavingMode(targetStatus);
+    setSaveError('');
     try {
-      setSaving(true);
-      let itemsToSave = formData.items.map((it) => {
-        const safeRate = Math.min(20, Math.max(0, Number(it.discountRate || 0)));
-        const gross = it.quantity * it.unitPrice;
-        const discAmt = Number(((gross * safeRate) / 100).toFixed(2));
-        return {
-          productId: it.productId ? Number(it.productId) : null,
-          productSku: it.productSku,
-          productName: it.productName,
-          quantity: it.quantity,
-          unitPrice: it.unitPrice,
-          discountRate: safeRate,
-          discountAmount: discAmt,
-          totalPrice: Number(Math.max(0, gross - discAmt).toFixed(2)),
-        };
-      });
-
-      // If drafting with no table items yet but product staging has input, include it in draft
-      if (isDraft && itemsToSave.length === 0 && (stagingItem.productId || stagingItem.productName)) {
-        const safeRate = Math.min(20, Math.max(0, Number(stagingItem.discountRate || 0)));
-        const qty = stagingItem.quantity || 1;
-        const price = stagingItem.unitPrice || 0;
-        const gross = qty * price;
-        const discAmt = Number(((gross * safeRate) / 100).toFixed(2));
-        itemsToSave.push({
-          productId: stagingItem.productId ? Number(stagingItem.productId) : null,
-          productSku: stagingItem.productCode || '—',
-          productName: stagingItem.productName || 'Quoted Product',
-          quantity: qty,
-          unitPrice: price,
-          discountRate: safeRate,
-          discountAmount: discAmt,
-          totalPrice: Number(Math.max(0, gross - discAmt).toFixed(2)),
-        });
-      }
-
       const payload = {
-        customerId: formData.customerId && !String(formData.customerId).startsWith('walkin-') && !isNaN(Number(formData.customerId))
-          ? Number(formData.customerId)
-          : null,
-        customerName: formData.customerName.trim() || (isDraft ? 'Draft Customer' : 'Walk-in Customer'),
-        customerPhone: formData.customerPhone || null,
-        customerEmail: formData.customerEmail || null,
-        customerAddress: formData.customerAddress || null,
-        quotationDate: formData.quotationDate || formatBusinessDate(),
-        validUntil: formData.validUntil
-          ? (formData.validUntil.includes('T') ? formData.validUntil : `${formData.validUntil}T23:59:59`)
-          : null,
-        discountAmount: totals.discountAmount,
-        totalAmount: totals.netTotal,
-        status: status,
-        notes: formData.notes || null,
-        terms: formData.terms || null,
-        items: itemsToSave,
+        customerId: Number(selectedCustomerId),
+        heldBillIds: selectedBills.map((b) => b.id),
+        validUntil: null,
+        discountPercent: 0,
+        notes: null,
+        status: targetStatus,
       };
-
-      if (editingQuotationId) {
-        await quotationApi.update(editingQuotationId, payload);
-        addToast(
-          isDraft ? 'Quotation draft updated successfully!' : 'Quotation updated successfully!',
-          'success'
-        );
-      } else {
-        const res = await quotationApi.create(payload);
-        const created = res.data?.data || res.data;
-        addToast(
-          isDraft
-            ? `Quotation draft ${created.quotationNumber || created.quotationNo || ''} saved successfully!`
-            : `Quotation ${created.quotationNumber || created.quotationNo || ''} created successfully!`,
-          'success'
-        );
-      }
-
+      const res = editingDraft?.id != null
+        ? await quotationApi.updateFromHeldBills(editingDraft.id, payload)
+        : await quotationApi.createFromHeldBills(payload);
+      const saved = res?.data?.data || res?.data;
+      addToast(
+        isDraftTarget
+          ? `Draft quotation ${saved?.quotationNumber || ''} saved.`
+          : `Quotation ${saved?.quotationNumber || ''} created successfully.`,
+        'success'
+      );
+      setPreviewOpen(false);
       setShowQuotationForm(false);
-      resetAllForm();
-      await loadData();
+      resetBuilder();
+      if (!isDraftTarget && saved?.id != null) {
+        setSelectedQuotation(saved);
+      }
+      await loadQuotations(false);
     } catch (err) {
-      console.error('Failed to save quotation:', err);
-      addToast(err.response?.data?.message || 'Failed to save quotation', 'error');
+      const msg =
+        err?.response?.data?.message ||
+        err?.friendlyMessage ||
+        err?.message ||
+        (isDraftTarget ? 'Unable to save draft quotation.' : 'Unable to create quotation.');
+      setSaveError(msg);
+      addToast(msg, 'error');
     } finally {
       setSaving(false);
+      setSavingMode('');
     }
   };
 
-  // Edit existing quotation
-  const handleEditQuotation = (quotation) => {
-    if (quotation.status === 'CANCELLED' || quotation.status === 'CONVERTED') {
-      addToast(`Cannot edit a ${quotation.status.toLowerCase()} quotation`, 'warning');
+  const handleConfirmCreate = () => submitHeldQuotation('CREATED');
+  const handleSaveDraft = () => submitHeldQuotation('DRAFT');
+
+  const handleFinalizeDraft = async (qt) => {
+    if (!qt?.id || qt.status !== 'DRAFT' || saving) return;
+    const ids = Array.isArray(qt.sourceHeldBillIds) ? qt.sourceHeldBillIds.map(Number) : [];
+    if (!qt.customerId || !ids.length) {
+      openEditDraft(qt);
       return;
     }
-    setEditingQuotationId(quotation.id);
-    setEditingQuotationStatus(quotation.status);
-    setFormData({
-      quotationNumber: quotation.quotationNumber || quotation.quotationNo || '',
-      quotationDate: quotation.quotationDate || quotation.date || formatBusinessDate(),
-      validUntil: toDateOnly(quotation.validUntil),
-      customerId: quotation.customerId || '',
-      customerName: quotation.customerName || '',
-      customerPhone: quotation.customerPhone || '',
-      customerEmail: quotation.customerEmail || '',
-      status: quotation.status || 'CREATED',
-      notes: quotation.notes || '',
-      terms: quotation.terms || '',
-      items: (quotation.items || []).map((it) => ({
-        productId: it.productId,
-        productSku: it.productSku || '—',
-        productName: it.productName || 'Quoted Item',
-        quantity: it.quantity || 1,
-        unitPrice: Number(it.unitPrice || 0),
-        discountRate: Number(it.discountRate || 0),
-        discountAmount: Number(it.discountAmount || 0),
-        totalPrice: Number(it.totalPrice || it.quantity * it.unitPrice),
-      })),
-    });
-    resetStagingItem();
-    setSelectedQuotation(null);
-    setShowQuotationForm(true);
+    setSaving(true);
+    setSavingMode('CREATED');
+    try {
+      const res = await quotationApi.updateFromHeldBills(qt.id, {
+        customerId: Number(qt.customerId),
+        heldBillIds: ids,
+        validUntil: null,
+        discountPercent: 0,
+        notes: null,
+        status: 'CREATED',
+      });
+      const finalized = res?.data?.data || res?.data;
+      addToast(`Quotation ${finalized?.quotationNumber || qt.quotationNumber || ''} created successfully.`, 'success');
+      if (finalized?.id != null) setSelectedQuotation(finalized);
+      await loadQuotations(false);
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Unable to finalize draft quotation.', 'error');
+    } finally {
+      setSaving(false);
+      setSavingMode('');
+    }
   };
 
-  // Cancel Quotation with mandatory reason
+  const handleViewHeldDetail = async (billRef) => {
+    const id = Number(billRef?.id);
+    if (!Number.isFinite(id) || id <= 0) return;
+    const cached = reviewedBills.find((b) => Number(b.id) === id);
+    if (cached) {
+      setInspectedBill(cached);
+      return;
+    }
+    try {
+      const res = await salesApi.getById(id);
+      const fullBill = res?.data?.data || res?.data;
+      if (fullBill) {
+        setInspectedBill(fullBill);
+      } else {
+        addToast('Unable to load onhold bill details.', 'error');
+      }
+    } catch (err) {
+      addToast(
+        err?.response?.data?.message || err?.message || 'Unable to load onhold bill details.',
+        'error'
+      );
+    }
+  };
+
+  const handleDownloadPdf = async (qt) => {
+    if (!qt?.id || downloadingPdfId === qt.id) return;
+    setDownloadingPdfId(qt.id);
+    try {
+      await quotationApi.downloadPdf(qt.id, qt.quotationNumber || qt.quotationNo);
+    } catch (err) {
+      addToast(
+        err?.response?.data?.message || err?.message || 'Unable to download quotation PDF.',
+        'error'
+      );
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
   const handleCancelQuotation = (quotation) => {
-    if (quotation.status === 'CANCELLED') {
-      addToast('Quotation is already cancelled', 'info');
-      return;
-    }
-    if (quotation.status === 'CONVERTED') {
-      addToast('Cannot cancel quotation that has already been converted to an invoice', 'warning');
-      return;
-    }
-
+    if (quotation.status === 'CANCELLED') return;
+    if (!guardAction(canDeleteQuotationPerm, { action: 'cancel or delete quotations', moduleName: 'Quotations', permission: 'QUOTATION_DELETE' })) return;
     requestStatusChange({
       type: 'Quotation',
       number: quotation.quotationNumber || quotation.quotationNo,
@@ -790,1266 +875,630 @@ const QuotationView = React.forwardRef(function QuotationView(props, ref) {
       current: quotation.status,
       target: 'CANCELLED',
       zIndex: 2000,
-      description: 'Enter the reason for cancelling this quotation. This will be permanently recorded in the audit log.',
+      description: 'Enter the reason for cancelling this quotation. The linked warehouse-reviewed onhold bills will remain unchanged.',
       onConfirm: async (reason) => {
         await quotationApi.cancel(quotation.id, { reason });
-        addToast(`Quotation ${quotation.quotationNumber || quotation.quotationNo} has been cancelled`, 'success');
+        addToast(`Quotation ${quotation.quotationNumber || quotation.quotationNo} has been cancelled.`, 'success');
         setSelectedQuotation(null);
-        await loadData();
+        await loadQuotations(false);
       },
     });
   };
 
-  // Filtered quotations for directory
-  const filteredQuotations = useMemo(() => {
-    const list = Array.isArray(quotations) ? quotations : [];
-    return list.filter((q) => {
-      const qStatus = (q.status || '').toUpperCase();
-      if (statusFilter !== 'ALL') {
-        if (statusFilter === 'CREATED') {
-          if (qStatus !== 'CREATED' && qStatus !== 'PENDING' && qStatus !== 'ACCEPTED') return false;
-        } else if (statusFilter === 'DRAFT') {
-          if (qStatus !== 'DRAFT') return false;
-        } else if (statusFilter === 'CANCELLED') {
-          if (qStatus !== 'CANCELLED') return false;
-        } else if (qStatus !== statusFilter) {
-          return false;
-        }
-      }
-      const dateVal = q.quotationDate || q.date;
-      if (fromDate && toDate && dateVal && !matchesDateRange(dateVal, fromDate, toDate)) return false;
-      if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase();
-        const number = (q.quotationNumber || q.quotationNo || '').toLowerCase();
-        const cust = (q.customerName || '').toLowerCase();
-        const phone = (q.customerPhone || '').toLowerCase();
-        const customerObj = customers.find((c) => c.id === q.customerId);
-        const addr = (q.customerAddress || q.address || customerObj?.address || '').toLowerCase();
-        return number.includes(query) || cust.includes(query) || phone.includes(query) || addr.includes(query);
-      }
-      return true;
-    });
-  }, [quotations, statusFilter, fromDate, toDate, searchTerm, customers]);
-
-  // A4 print single quotation (Invoice-style corporate quotation bill)
-  const handlePrintQuotation = (qt) => {
-    printQuotationDocument(qt);
-  };
-
-  // A4 print directory
   const handlePrintDirectory = () => {
+    const totalAmount = round2(visibleQuotations.reduce((sum, q) => sum + Number(q.totalAmount || 0), 0));
+    const totalProducts = visibleQuotations.reduce((sum, q) => sum + (q.items?.length || 0), 0);
+    const totalBills = visibleQuotations.reduce(
+      (sum, q) => sum + (Array.isArray(q.sourceHeldNumbers) ? q.sourceHeldNumbers.length : Number(q.sourceBillCount || 0)),
+      0
+    );
     printA4Report({
-      title: 'Quotations Directory',
+      title: 'Customer Quotations',
       metaItems: [
-        { label: 'Total Quotations', value: String(filteredQuotations.length) },
-        { label: 'Filter', value: statusFilter },
-        { label: 'Date', value: new Date().toLocaleDateString() },
+        { label: 'Search', value: escapeHtml(searchTerm.trim()) || 'All Customers' },
+        { label: 'Status', value: escapeHtml(statusFilter) },
+        { label: 'Date Range', value: `${escapeHtml(fromDate || 'Any date')} to ${escapeHtml(toDate || 'Any date')}` },
       ],
       columns: [
-        { header: 'Quotation #', accessor: 'quotationNumber', align: 'left' },
-        { header: 'Customer', accessor: 'customerName', align: 'left' },
-        { header: 'Total (LKR)', accessor: 'totalAmount', align: 'right' },
-        { header: 'Date', accessor: 'date', align: 'center' },
-        { header: 'Valid Until', accessor: 'validUntil', align: 'center' },
-        { header: 'Status', accessor: 'status', align: 'center' },
+        { header: 'Quotation #', accessor: 'quotationNumber' },
+        { header: 'Customer', accessor: 'customer' },
+        { header: 'Amount (LKR)', accessor: 'amount', align: 'right' },
+        { header: 'Date', accessor: 'date' },
+        { header: 'Status', accessor: 'status' },
       ],
-      data: filteredQuotations.map((q) => {
-        const customerObj = customers.find((c) => c.id === q.customerId);
-        const addr = q.customerAddress || q.address || customerObj?.address;
-        const name = q.customerName || 'Walk-in';
-        return {
-          quotationNumber: q.quotationNumber || q.quotationNo,
-          customerName: addr ? `${name} — ${addr}` : name,
-          date: q.quotationDate || q.date || '—',
-          validUntil: formatDateTime(q.validUntil),
-          status: q.status,
-          totalAmount: Number(q.totalAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }),
-        };
-      }),
+      data: visibleQuotations.map((qt) => ({
+        quotationNumber: escapeHtml(qt.quotationNumber || qt.quotationNo || ''),
+        customer: escapeHtml([qt.customerName, qt.customerCode].filter(Boolean).join(' · ')),
+        amount: formatMoney(qt.totalAmount),
+        date: escapeHtml(documentDateTime(qt.quotationDate || qt.date || qt.createdAt)),
+        status: escapeHtml(qt.status || ''),
+      })),
+      summaryItems: [
+        { label: 'Total Quotations', value: String(visibleQuotations.length) },
+        { label: 'Total Onhold Bills', value: String(totalBills) },
+        { label: 'Total Products', value: String(totalProducts) },
+        { label: 'Total Amount Value', value: `LKR ${formatMoney(totalAmount)}` },
+      ],
     });
   };
 
-  return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-      {!showQuotationForm ? (
-        <>
-          {/* Quotation Directory Toolbar */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              width: '100%',
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              flexWrap: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
-            {/* Search Input */}
-            <div style={{ position: 'relative', flex: 1, minWidth: '180px' }}>
-              <Search
-                size={17}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '11px',
-                  color: '#94a3b8',
-                  pointerEvents: 'none',
-                }}
-              />
-              <input
-                className="erp-field"
-                type="text"
-                placeholder="Search quotations by quotation # or customer name..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  padding: '0 32px 0 38px',
-                  border: '1px solid #cbd5e1',
-                  outline: 'none',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  boxSizing: 'border-box',
-                }}
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '10px',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#94a3b8',
-                    padding: '2px',
-                  }}
-                  title="Clear search text"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
+  const hasDirectoryFilters = Boolean(searchTerm.trim() || statusFilter !== 'ALL' || fromDate || toDate);
+  const hasBuilderFilters = Boolean(selectedCustomerId || billSearchQuery.trim());
 
-            <button
-              type="button"
-              className="erp-button erp-button-primary quotation-toolbar-create"
-              disabled={!canManage}
-              onClick={openCreate}
-            >
-              <Plus size={15} />
-              New Quotation
-            </button>
-
-            {/* Date Range, Status Filter & Actions */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'nowrap' }}>
-              <DateRangePicker
-                from={fromDate}
-                to={toDate}
-                onChange={(from, to) => {
-                  setFromDate(from);
-                  setToDate(to);
-                }}
-                documentType="Quotations"
-                placeholder="Date Range"
-              />
-
-              <FilterSelect
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Filter quotations by status"
-                style={{ width: '140px' }}
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="DRAFT">Draft</option>
-                <option value="CREATED">Created</option>
-                <option value="CANCELLED">Cancelled</option>
-              </FilterSelect>
-
-              {(searchTerm || statusFilter !== 'ALL' || fromDate || toDate) && (
-                <button
-                  className="erp-button"
-                  type="button"
-                  onClick={() => {
-                    setSearchTerm('');
-                    setStatusFilter('ALL');
-                    setFromDate('');
-                    setToDate('');
-                  }}
-                  style={{
-                    height: '38px',
-                    padding: '0 12px',
-                    border: '1px solid #e2e8f0',
-                    backgroundColor: '#f1f5f9',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                  title="Reset filters"
-                >
-                  <RotateCcw size={13} /> Reset
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handlePrintDirectory}
-                style={{
-                  height: '38px',
-                  width: '38px',
-                  minWidth: '38px',
-                  padding: 0,
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  color: '#334155',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Print Quotations Directory (A4)"
-                aria-label="Print Quotations Directory (A4)"
-              >
-                <Printer size={15} />
-              </button>
-
-              <button
-                type="button"
-                onClick={loadData}
-                disabled={loading}
-                style={{
-                  height: '38px',
-                  width: '38px',
-                  minWidth: '38px',
-                  padding: 0,
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  color: '#334155',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-                title="Refresh records"
-                aria-label="Refresh records"
-              >
-                <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-              </button>
+  // Full-height two-column Create Quotation workspace matching Create Invoice (OnholdBillsTable)
+  if (showQuotationForm) {
+    return (
+      <div
+        className="grn-page onhold-editor onhold-invoice-workspace quotation-builder-workspace"
+        aria-labelledby="create-quotation-title"
+      >
+        <header className="onhold-review-header">
+          <div className="onhold-review-heading">
+            <span className="onhold-review-symbol"><FileText size={20} /></span>
+            <div>
+              <div className="onhold-review-title-row">
+                <h1 className="erp-dialog-title" id="create-quotation-title">
+                  {editingDraft ? 'Edit Draft Quotation' : 'Create Quotation'}
+                </h1>
+              </div>
+              <p>
+                {editingDraft
+                  ? `${editingDraft.quotationNumber || editingDraft.quotationNo} · Update selected bills, save draft, or create the quotation.`
+                  : 'Select warehouse-reviewed bills for one customer. Click a row to select or deselect it.'}
+              </p>
             </div>
           </div>
-
-          {/* Directory Table */}
-          <div
-            className="erp-table-frame"
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              overflow: 'hidden',
-              width: '100%',
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
+          <button
+            type="button"
+            className="onhold-review-close"
+            aria-label="Close create quotation"
+            disabled={saving}
+            onClick={() => {
+              setShowQuotationForm(false);
+              resetBuilder();
             }}
           >
-            <div className="erp-table-scroll" style={{ width: '100%', maxWidth: '100%', overflowY: 'auto', overflowX: 'auto', flex: 1, minHeight: 0 }}>
-              <table
-                className={`erp-table${!loading && !filteredQuotations.length ? ' sales-table-is-empty' : ''}`}
-                style={{ width: '100%', minWidth: '840px', borderCollapse: 'collapse', textAlign: 'left' }}
+            <X size={18} />
+          </button>
+        </header>
+
+        <div className="grn-form-body onhold-review-body">
+          <div className="grn-workspace onhold-invoice-grid">
+            <aside className="grn-entry onhold-invoice-details onhold-invoice-inputs" aria-label="Quotation Inputs">
+              <h2 className="onhold-invoice-panel-title">Quotation Details</h2>
+
+              <div className="onhold-invoice-selectors quotation-single-selector">
+                <SupplierSearch
+                  selectOnFocus
+                  suppliers={existingCustomerOptions.map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    address: row.address,
+                  }))}
+                  showAddress
+                  addressPosition="right"
+                  entityLabel="Customer"
+                  label="Customer"
+                  ariaLabel="Quotation existing customer"
+                  placeholder="Search customers..."
+                  value={selectedCustomerId}
+                  disabled={saving}
+                  onChange={(value) => {
+                    setSelectedCustomerId(String(value || ''));
+                    setSelectedBillIds([]);
+                    setBillSearchQuery('');
+                  }}
+                />
+              </div>
+
+              <div className={`onhold-invoice-filter-row quotation-bill-search-row${hasBuilderFilters ? ' has-reset' : ''}`}>
+                <div className="onhold-invoice-search-field">
+                  <label>Search Bills</label>
+                  <SearchBar
+                    value={billSearchQuery}
+                    onChange={(event) => setBillSearchQuery(event.target.value)}
+                    onClear={() => setBillSearchQuery('')}
+                    placeholder="Search bills..."
+                    ariaLabel="Search reviewed onhold bills"
+                  />
+                </div>
+                {hasBuilderFilters && (
+                  <button
+                    type="button"
+                    className="erp-button onhold-invoice-reset"
+                    title="Reset all filters to default"
+                    disabled={saving}
+                    onClick={() => {
+                      setSelectedCustomerId('');
+                      setBillSearchQuery('');
+                      setSelectedBillIds([]);
+                    }}
+                  >
+                    <X size={13} />Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="onhold-invoice-available-heading">
+                <h2 className="onhold-invoice-panel-title">Reviewed Onhold Bills</h2>
+                <span>{availableReviewedBills.length} Available</span>
+              </div>
+
+              <div
+                className="onhold-invoice-available"
+                role="group"
+                aria-label="Available Reviewed Bills"
+                aria-busy={Boolean(loadingReviewed)}
               >
-                <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
-                  <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>QUOTATION NUMBER</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CUSTOMER</th>
-                    <th className="erp-table-heading onhold-money" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PRODUCTS</th>
-                    <th className="erp-table-heading onhold-money" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>VALUES</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>DATE</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>VALID UNTIL</th>
-                    <th className="erp-table-heading" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
+                {loadingReviewed ? (
+                  <p role="status">Refreshing onhold bill records…</p>
+                ) : (
+                  availableReviewedBills.map((bill) => (
+                    <button
+                      key={bill.id}
+                      type="button"
+                      className="onhold-invoice-bill-option"
+                      data-customer-name={bill.customerName}
+                      data-customer-address={bill.customerAddress || ''}
+                      aria-label={`Select ${bill.heldNumber}`}
+                      aria-pressed={selectedBillIds.includes(bill.id)}
+                      disabled={!canSelectBill(bill)}
+                      onClick={() => toggleBillSelection(bill)}
+                    >
+                      <span>
+                        <strong>{bill.heldNumber}</strong>
+                        <small>{[bill.customerName, bill.customerAddress].filter(Boolean).join(' - ')}</small>
+                      </span>
+                      <span className="onhold-invoice-bill-amount">
+                        <span>
+                          LKR {formatMoney(bill.netTotal)}
+                          {selectedBillIds.includes(bill.id) && <Check size={13} />}
+                        </span>
+                        <small className="onhold-invoice-bill-date">
+                          {documentDate(bill.createdAt || bill.invoiceDate)}
+                        </small>
+                      </span>
+                    </button>
+                  ))
+                )}
+                {!loadingReviewed && !availableReviewedBills.length && (
+                  <p>No reviewed bills match these filters.</p>
+                )}
+              </div>
+            </aside>
+
+            <section className="grn-items onhold-invoice-selected" aria-label="Selected Onhold Bills">
+              <div className="onhold-invoice-selected-heading">
+                <h2 className="onhold-invoice-panel-title">Selected Onhold Bills ({selectedBills.length})</h2>
+                <div className="onhold-sales-return-header-actions">
+                  {selectedCustomerId && availableReviewedBills.length > 0 && (
+                    <button
+                      type="button"
+                      className="erp-button quotation-add-all-btn"
+                      disabled={saving || allCustomerBillsSelected}
+                      onClick={handleAddAllBills}
+                    >
+                      <CheckSquare size={12} />
+                      {allCustomerBillsSelected ? 'All Added' : `Add All (${availableReviewedBills.length})`}
+                    </button>
+                  )}
+                  {selectedBills.length > 0 && (
+                    <button
+                      type="button"
+                      className="erp-button quotation-clear-bills-btn"
+                      disabled={saving}
+                      onClick={() => setSelectedBillIds([])}
+                    >
+                      <X size={12} /> Clear All
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div
+                className="grn-table-scroll erp-table-frame erp-table-scroll onhold-selected-table"
+                role="region"
+                aria-label="Selected Bill Records"
+                aria-busy={Boolean(loadingReviewed)}
+                tabIndex={0}
+              >
+                <table className="erp-table">
+                  <thead>
                     <tr>
-                      <td className="erp-table-cell" colSpan={8} style={{ textAlign: 'center', color: '#64748b' }}>
-                        Loading quotation records...
-                      </td>
-                    </tr>
-                  ) : filteredQuotations.length === 0 ? (
-                    <SalesTableEmptyState
-                      colSpan={8}
-                      title={quotations.length ? 'No Quotations Match Your Filters' : 'No Quotations Found'}
-                      description={
-                        quotations.length
-                          ? 'Try a different search or clear the filters to see more quotations.'
-                          : 'Click + New Quotation to prepare a quotation for a customer.'
-                      }
-                    />
-                  ) : (
-                    filteredQuotations.map((qt) => {
-                      const displayStatus =
-                        qt.status === 'PENDING' || qt.status === 'ACCEPTED' ? 'CREATED' : qt.status;
-                      const isDraft = qt.status === 'DRAFT';
-                      const isCancelled = qt.status === 'CANCELLED';
-                      const isConverted = qt.status === 'CONVERTED';
-
-                      return (
-                        <tr
-                          key={qt.id}
-                          onClick={() => setSelectedQuotation(qt)}
-                          style={{
-                            borderBottom: '1px solid #f1f5f9',
-                            cursor: 'pointer',
-                            transition: 'background-color 0.1s ease',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                      {['Onhold Bill', 'Bill Date', 'Staff', 'Amount', 'Actions'].map((label) => (
+                        <th
+                          key={label}
+                          className={`erp-table-heading${label === 'Amount' ? ' onhold-money' : label === 'Actions' ? ' erp-table-actions' : ''}`}
                         >
-                          <td className="erp-table-cell erp-table-code" style={{ fontWeight: 700, color: '#0284c7', fontFamily: 'monospace' }}>
-                            {qt.quotationNumber || qt.quotationNo}
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loadingReviewed ? (
+                      <tr>
+                        <td colSpan={5} className="erp-table-cell onhold-loading-cell">
+                          <span role="status">Refreshing onhold bill records…</span>
+                        </td>
+                      </tr>
+                    ) : (
+                      selectedBills.map((bill) => (
+                        <tr
+                          key={bill.id}
+                          tabIndex={0}
+                          aria-label={`View Selected ${bill.heldNumber}`}
+                          onClick={() => setInspectedBill(bill)}
+                          onKeyDown={(event) => {
+                            if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
+                              event.preventDefault();
+                              setInspectedBill(bill);
+                            }
+                          }}
+                        >
+                          <td className="erp-table-cell erp-table-code">{bill.heldNumber}</td>
+                          <td className="erp-table-cell erp-table-date">
+                            {documentDate(bill.createdAt || bill.invoiceDate)}
                           </td>
-                          <td className="erp-table-cell" style={{ color: '#0f172a' }}>
-                            {(() => {
-                              const customerObj = customers.find((c) => c.id === qt.customerId);
-                              const addr = qt.customerAddress || qt.address || customerObj?.address;
-                              return (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                                  <span style={{ fontWeight: 600, color: '#0f172a' }}>{qt.customerName || 'Walk-in'}</span>
-                                  {addr && (
-                                    <small
-                                      className="quotation-customer-address-sub"
-                                      style={{
-                                        fontSize: '11px',
-                                        fontWeight: 400,
-                                        color: '#64748b',
-                                        lineHeight: 1.25,
-                                        overflowWrap: 'anywhere',
-                                        display: 'block',
-                                      }}
-                                    >
-                                      {addr}
-                                    </small>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </td>
-                          <td className="erp-table-cell onhold-money" style={{ textAlign: 'right', color: '#475569' }}>
-                            {qt.items?.length || 0}
-                          </td>
-                          <td className="erp-table-cell onhold-money onhold-bill-total" style={{ textAlign: 'right' }}>
-                            LKR {Number(qt.totalAmount || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </td>
-                          <td className="erp-table-cell" style={{ color: '#64748b' }}>
-                            {qt.quotationDate || qt.date || '—'}
-                          </td>
-                          <td className="erp-table-cell" style={{ color: '#64748b' }}>
-                            {formatDateTime(qt.validUntil)}
-                          </td>
-                          <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                            <StatusBadge status={displayStatus} />
-                          </td>
-                          <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                              {canManage && !isCancelled && !isConverted && (
-                                <button
-                                  type="button"
-                                  className="erp-table-icon-action"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleEditQuotation(qt);
-                                  }}
-                                  title="Edit quotation"
-                                  aria-label="Edit quotation"
-                                >
-                                  <Edit2 size={13} />
-                                </button>
-                              )}
-
+                          <td className="erp-table-cell">{bill.createdByName || bill.createdBy || '—'}</td>
+                          <td className="erp-table-cell onhold-money">LKR {formatMoney(bill.netTotal)}</td>
+                          <td className="erp-table-cell erp-table-actions" onClick={(event) => event.stopPropagation()}>
+                            <div>
                               <button
                                 type="button"
                                 className="erp-table-icon-action"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handlePrintQuotation(qt);
-                                }}
-                                title="Print quotation PDF"
-                                aria-label="Print quotation PDF"
+                                data-tone="danger"
+                                aria-label={`Remove ${bill.heldNumber}`}
+                                title="Remove From Quotation"
+                                disabled={saving}
+                                onClick={() => setSelectedBillIds((prev) => prev.filter((id) => id !== bill.id))}
                               >
-                                <Printer size={13} />
+                                <Trash2 size={13} />
                               </button>
                             </div>
                           </td>
                         </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      ) : (
-        /* Workstation: Customer -> Valid Until (Date & Time) -> Product Search (POS Dropdown) -> SPP -> Quoted Qty -> Discount -> Line Total -> Add to Table */
-        <div className="quotation-page grn-page">
-          <div className="quotation-page-content grn-page-content">
-            {/* Header */}
-            <div
-              style={{
-                padding: '12px 20px',
-                borderBottom: '1px solid #e2e8f0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                backgroundColor: '#ffffff',
-                flexShrink: 0,
-                flexWrap: 'wrap',
-                gap: '8px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '8px',
-                    backgroundColor: '#e0f2fe',
-                    color: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <FileText size={20} />
-                </div>
-                <div>
-                  <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: 0 }}>
-                    {editingQuotationId
-                      ? `Edit Customer Quotation — ${formData.quotationNumber || 'Draft'}`
-                      : 'New Customer Quotation'}
-                  </h2>
-                  <p style={{ fontSize: 'var(--erp-text-small)', color: '#64748b', margin: '1px 0 0 0' }}>
-                    Customer quotation workstation — Customer details, validity, POS inventory search, SPP pricing & line items
-                  </p>
-                </div>
+                      ))
+                    )}
+                    {!loadingReviewed && !selectedBills.length && (
+                      <tr>
+                        <td colSpan={5} className="erp-table-cell grn-empty">
+                          Select reviewed bills from the left to add them to this quotation.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {editingQuotationStatus && (
-                  <StatusBadge status={editingQuotationStatus === 'PENDING' ? 'CREATED' : editingQuotationStatus} />
+            </section>
+
+            <footer className="onhold-editor-footer grn-form-actions onhold-invoice-footer">
+              <div className="onhold-invoice-footer-actions">
+                <div className="onhold-invoice-total">
+                  <span>Onhold Bills</span>
+                  <strong>{selectedBills.length}</strong>
+                </div>
+                {quotationTax > 0 && (
+                  <>
+                    <div className="onhold-invoice-total">
+                      <span>Onhold Bill Total</span>
+                      <strong>LKR {formatMoney(billsTotal)}</strong>
+                    </div>
+                    <div className="onhold-invoice-total">
+                      <span>Tax</span>
+                      <strong>+LKR {formatMoney(quotationTax)}</strong>
+                    </div>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowQuotationForm(false)}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#64748b',
-                  }}
-                  title="Close workstation"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            {/* Workstation Body */}
-            <div className="quotation-form-body grn-form-body">
-              <div className="quotation-form-content grn-form-content">
-                <div className="quotation-workspace grn-workspace">
-                  {/* Left Workstation: Form Flow */}
-                  <div
-                    className="quotation-entry"
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '10px',
-                      background: '#f5f9ff',
-                      border: '1px solid #dbeafe',
-                      boxShadow: 'none',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '6px', overflow: 'visible', minHeight: 0,
+                <div className="onhold-invoice-total onhold-invoice-net-total">
+                  <span>Net Quotation Total</span>
+                  <strong>LKR {formatMoney(quotationNetTotal)}</strong>
+                </div>
+                <div className="onhold-invoice-submit-actions quotation-grn-footer-actions">
+                  <button
+                    type="button"
+                    className="erp-button quotation-grn-btn-cancel"
+                    disabled={saving}
+                    onClick={() => {
+                      setShowQuotationForm(false);
+                      resetBuilder();
                     }}
                   >
-                    {/* 1. Customer & Validity Section */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #dbeafe', paddingBottom: '4px' }}>
-                        <span style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 700, color: '#1e3a8a', letterSpacing: '0.04em' }}>
-                          1. Customer & Validity
-                        </span>
-                      </div>
-
-                      <div className="quotation-customer-validity-row">
-                        <div className="quotation-field-col">
-                          <div className="quotation-label-row">
-                            <label htmlFor="quotation-customer-input" className="quotation-col-label">
-                              Customer Name *
-                            </label>
-                            <button
-                              type="button"
-                              className="sales-return-add-reason quotation-add-customer-btn"
-                              aria-label="Add customer"
-                              onClick={() => {
-                                setCustomerSaveError('');
-                                setShowAddCustomerModal(true);
-                              }}
-                            >
-                              <Plus size={12} /> Add Customer
-                            </button>
-                          </div>
-                          <CustomerSearch
-                            id="quotation-customer-input"
-                            className="quotation-customer-search"
-                            compactResults
-                            customers={customers}
-                            value={formData.customerId}
-                            customerName={formData.customerName}
-                            allowCustom={true}
-                            onChange={handleCustomerChange}
-                            onSelectCustomer={handleSelectCustomer}
-                            onTextChange={handleCustomerTextChange}
-                            label=""
-                            ariaLabel="Customer Name"
-                            placeholder="Search or type customer name (e.g. Walk-in)..."
-                            showAddress={true}
-                            showContactDetails={false}
-                            addressPosition="right"
-                          />
-                        </div>
-
-                        <div className="quotation-field-col quotation-validity-col">
-                          <div className="quotation-label-row">
-                            <label className="quotation-col-label" title="Valid Until">
-                              Valid Until *
-                            </label>
-                          </div>
-                          <DatePicker
-                            value={formData.validUntil}
-                            onChange={(val) => setFormData((prev) => ({ ...prev, validUntil: val }))}
-                            placeholder="Valid date"
-                            ariaLabel="Valid Until"
-                            className="quotation-validity-input"
-                            shortYear
-                            required
-                          />
-                        </div>
-                      </div>
-
-                      <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#475569' }}>
-                        Remarks / Payment Terms
-                        <textarea
-                          className="erp-field"
-                          name="notes"
-                          maxLength={5000}
-                          rows={3}
-                          placeholder="Quotation notes, warranty terms, delivery timeline..."
-                          value={formData.notes}
-                          onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                          style={{ height: 'calc(54px + 0.5cm)', minHeight: 'calc(48px + 0.5cm)', maxHeight: 'calc(75px + 0.5cm)', resize: 'none', padding: '6px 8px', boxSizing: 'border-box', background: '#ffffff', fontSize: 'var(--erp-text-caption)' }}
-                        />
-                      </label>
-                    </div>
-
-                    {/* 2. Product Search & Intake Section */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px', borderTop: '1px solid #dbeafe' }}>
-                      <div className="quotation-search-header" style={{ borderBottom: '1px solid #dbeafe', paddingBottom: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 700, color: '#1e3a8a', letterSpacing: '0.04em' }}>
-                          2. Product Search & Pricing
-                        </span>
-                      </div>
-
-                      {/* Product Search Bar */}
-                      <div ref={productSearchContainerRef} className="quotation-search-wrapper">
-                        <div className="quotation-search-bar">
-                          <Search size={16} className="quotation-search-icon" />
-                          <input
-                            ref={productSearchInputRef}
-                            type="text"
-                            placeholder="Search product code, name, or barcode..."
-                            value={productQuery}
-                            onFocus={(e) => {
-                              setShowProductDropdown(true);
-                              e.target.select();
-                            }}
-                            onClick={(e) => {
-                              setShowProductDropdown(true);
-                              e.target.select();
-                            }}
-                            onChange={(e) => {
-                              setProductQuery(e.target.value);
-                              setShowProductDropdown(true);
-                            }}
-                            onKeyDown={handleProductSearchKeyDown}
-                            aria-label="Search product with available stock"
-                            aria-expanded={showProductDropdown}
-                            role="combobox"
-                          />
-                          {productQuery && (
-                            <button
-                              type="button"
-                              className="quotation-search-clear"
-                              onClick={() => {
-                                setProductQuery('');
-                                resetStagingItem();
-                                setShowProductDropdown(true);
-                                productSearchInputRef.current?.focus();
-                              }}
-                              title="Clear product search"
-                            >
-                              <X size={15} />
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Dropdown like POS inventory list rows */}
-                        {showProductDropdown && (
-                          <div ref={dropdownListRef} className="quotation-pos-dropdown" role="listbox">
-                            {filteredProducts.slice(0, 50).map((p, idx) => {
-                              const totalStock = getProductAvailableStock(p);
-                              const isOutOfStock = totalStock <= 0;
-                              const isLowStock = totalStock > 0 && totalStock <= (p.minStockLevel || 5);
-                              const isSelected = stagingItem.productId === p.id;
-                              const isHighlighted = idx === highlightedIndex;
-
-                              return (
-                                <div
-                                  key={p.id}
-                                  role="option"
-                                  aria-selected={isSelected}
-                                  className={`quotation-pos-row ${isHighlighted ? 'highlighted' : ''} ${isSelected ? 'selected' : ''}`}
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    selectProductForStaging(p);
-                                  }}
-                                  onMouseEnter={() => setHighlightedIndex(idx)}
-                                >
-                                  {/* Left details */}
-                                  <div className="quotation-pos-row-details">
-                                    <div className="quotation-pos-row-title">
-                                      <span className="quotation-pos-row-name">{p.name}</span>
-                                    </div>
-                                    <div className="quotation-pos-row-meta">
-                                      <span className="quotation-pos-row-sku">{p.sku}</span>
-                                      {p.brandName && <span>• {p.brandName}</span>}
-                                      {p.categoryName && <span>• {p.categoryName}</span>}
-                                    </div>
-                                  </div>
-
-                                  {/* Right stock & price */}
-                                  <div className="quotation-pos-row-pricing">
-                                    <div className="quotation-pos-row-price">
-                                      Rs. {Number(p.sellingPrice || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </div>
-                                    <div className="quotation-pos-row-stock">
-                                      <StatusBadge
-                                        status={isOutOfStock ? 'OUT_OF_STOCK' : isLowStock ? 'LOW_STOCK' : 'IN_STOCK'}
-                                        label={
-                                          isOutOfStock
-                                            ? 'Out of Stock (0)'
-                                            : isLowStock
-                                            ? `Low Stock (${totalStock})`
-                                            : `In Stock (${totalStock})`
-                                        }
-                                      />
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                            {filteredProducts.length === 0 && (
-                              <div style={{ padding: '20px', textAlign: 'center', color: '#94a3b8', fontSize: 'var(--erp-text-small)' }}>
-                                No products found matching &ldquo;{productQuery}&rdquo;
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Product Summary Card: Code -> Unit Price -> Qty Available (Always visible to prevent layout shift) */}
-                      <div className="quotation-product-summary" aria-live="polite">
-                        <div>
-                          <span>Product Code</span>
-                          <strong style={{ fontFamily: 'monospace', color: stagingItem.productId ? '#0284c7' : '#94a3b8' }}>
-                            {stagingItem.productId ? (stagingItem.productCode || '—') : '—'}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Unit Price</span>
-                          <strong style={{ color: stagingItem.productId ? '#0f172a' : '#94a3b8' }}>
-                            {stagingItem.productId
-                              ? `Rs. ${Number(stagingItem.unitPrice ?? stagingItem.currentSellingPrice ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                              : 'Rs. 0.00'}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Qty Available</span>
-                          <strong
-                            style={{
-                              color: !stagingItem.productId
-                                ? '#94a3b8'
-                                : (stagingItem.currentQuantity ?? 0) <= 0
-                                ? '#e11d48'
-                                : '#0369a1',
-                            }}
-                          >
-                            {stagingItem.productId
-                              ? `${stagingItem.currentQuantity ?? 0} ${stagingItem.unitOfMeasure || 'PCS'}`
-                              : '0'}
-                          </strong>
-                        </div>
-                      </div>
-
-                      {/* 3. User Inputs: Quoted Qty & Discount % on the same line */}
-                      <div className="quotation-line-fields">
-                        <input type="hidden" name="unitPrice" value={stagingItem.unitPrice} readOnly />
-                        <label>
-                          Quoted Qty *
-                          <input
-                            ref={qtyInputRef}
-                            name="quantity"
-                            className="erp-field"
-                            type="number"
-                            min="1"
-                            step="1"
-                            inputMode="numeric"
-                            onFocus={(e) => e.target.select()}
-                            value={stagingItem.quantity}
-                            onChange={(e) => handleStagingChange('quantity', readNumericInput(e))}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                discountInputRef.current?.focus();
-                                discountInputRef.current?.select();
-                              }
-                            }}
-                            placeholder="Qty"
-                            disabled={!stagingItem.productId && !stagingItem.productName}
-                          />
-                        </label>
-
-                        <label>
-                          Discount %
-                          <input
-                            ref={discountInputRef}
-                            className="erp-field"
-                            type="number"
-                            min="0"
-                            max="20"
-                            step="0.1"
-                            inputMode="decimal"
-                            onFocus={(e) => e.target.select()}
-                            value={stagingItem.discountRate}
-                            onChange={(e) => {
-                              const raw = readNumericInput(e);
-                              if (raw === '') {
-                                handleStagingChange('discountRate', '');
-                              } else {
-                                const num = Number(raw);
-                                const clamped = isNaN(num) ? 0 : Math.min(20, Math.max(0, num));
-                                handleStagingChange('discountRate', clamped);
-                              }
-                            }}
-                            onBlur={() => {
-                              if (stagingItem.discountRate === '' || isNaN(Number(stagingItem.discountRate))) {
-                                handleStagingChange('discountRate', 0);
-                              } else if (Number(stagingItem.discountRate) > 20) {
-                                handleStagingChange('discountRate', 20);
-                              }
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddItemToQuotation();
-                              }
-                            }}
-                            placeholder="0.0%"
-                            disabled={!stagingItem.productId && !stagingItem.productName}
-                          />
-                        </label>
-                      </div>
-
-                      {/* Add Product to Table / Edit Line Actions */}
-                      {editingLineIndex === null ? (
-                        <button
-                          type="button"
-                          className="allocation-primary quotation-add-item"
-                          disabled={!stagingItem.productId && !stagingItem.productName}
-                          onClick={handleAddItemToQuotation}
-                          style={{
-                            height: '36px',
-                            minHeight: '36px',
-                            padding: '8px 16px',
-                            borderRadius: '6px',
-                            fontSize: 'var(--erp-text-button)',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Add Product to Table
-                        </button>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', width: '100%' }}>
-                          <button
-                            type="button"
-                            className="allocation-secondary"
-                            onClick={resetStagingItem}
-                            style={{
-                              width: '100%',
-                              height: '36px',
-                              minHeight: '36px',
-                              padding: '8px 16px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              background: '#f8fafc',
-                              color: '#334155',
-                              fontSize: 'var(--erp-text-button)',
-                              fontWeight: 600,
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                            }}
-                            title="Cancel edit"
-                          >
-                            Cancel Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="allocation-primary"
-                            disabled={!stagingItem.productId && !stagingItem.productName}
-                            onClick={handleAddItemToQuotation}
-                            style={{
-                              width: '100%',
-                              height: '36px',
-                              minHeight: '36px',
-                              padding: '8px 16px',
-                              borderRadius: '6px',
-                              fontSize: 'var(--erp-text-button)',
-                              fontWeight: 600,
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                            }}
-                            title="Update edit"
-                          >
-                            Update Edit
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right Workstation: Quoted Products Table & Financial Summary */}
-                  <div className="quotation-items grn-items">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <span style={{ fontSize: 'var(--erp-text-body)', fontWeight: 800, color: '#1e293b' }}>
-                        Quoted items ({formData.items.length})
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 'var(--erp-text-small)',
-                          color: '#475569',
-                          fontWeight: 600,
-                          background: '#f1f5f9',
-                          padding: '3px 10px',
-                          borderRadius: '6px',
-                        }}
-                      >
-                        Total units: <strong style={{ color: '#0284c7' }}>{totals.totalUnits}</strong>
-                      </span>
-                    </div>
-
-                    <div className="quotation-table-scroll grn-table-scroll erp-table-scroll erp-table-frame">
-                      <table className="glass-table erp-table pos-cart-table" style={{ margin: 0, width: '100%' }}>
-                        <thead>
-                          <tr>
-                            <th className="erp-table-heading">Product</th>
-                            <th className="quotation-number grn-number erp-table-heading">Qty</th>
-                            <th className="quotation-number grn-number erp-table-heading">Unit Price</th>
-                            <th className="quotation-number grn-number erp-table-heading">Discount</th>
-                            <th className="quotation-number grn-number erp-table-heading">Line total</th>
-                            <th className="quotation-number grn-number erp-table-heading erp-table-actions">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {formData.items.length === 0 ? (
-                            <tr>
-                              <td colSpan="6" className="quotation-empty grn-empty erp-table-cell">
-                                <div className="quotation-empty-content">
-                                  <span className="quotation-empty-icon" aria-hidden="true"><FileText size={24}/></span>
-                                  <strong>No Quotation Products Added</strong>
-                                  <p>Search for a product, enter its quantity and pricing, then click Add Product to Table.</p>
-                                </div>
-                              </td>
-                            </tr>
-                          ) : (
-                            formData.items.map((item, index) => (
-                              <tr
-                                key={item.productId || index}
-                                className={editingLineIndex === index ? 'quotation-editing-row grn-editing-row' : ''}
-                              >
-                                <td className="erp-table-cell">
-                                  <div style={{ fontWeight: 600, color: '#0f172a', lineHeight: 1.25, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.productName || '—'}</div>
-                                  {item.productSku && (
-                                    <div style={{ fontSize: 'var(--erp-text-caption)', fontFamily: 'monospace', fontWeight: 600, color: '#0284c7', marginTop: '1px', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                      {item.productSku}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="quotation-number grn-number erp-table-cell">{item.quantity}</td>
-                                <td className="quotation-number grn-number erp-table-cell">
-                                  Rs. {Number(item.unitPrice || 0).toFixed(2)}
-                                </td>
-                                <td className="quotation-number grn-number erp-table-cell">
-                                  {Number(item.discountAmount || 0) > 0
-                                    ? 'Rs. ' + Number(item.discountAmount).toFixed(2)
-                                    : Number(item.discountRate || 0) > 0
-                                    ? Number(item.discountRate) + '%'
-                                    : '—'}
-                                </td>
-                                <td className="quotation-number grn-number erp-table-cell" style={{ fontWeight: 700, color: '#0f172a' }}>
-                                  Rs. {Number(item.totalPrice || 0).toFixed(2)}
-                                </td>
-                                <td className="quotation-number grn-number erp-table-cell erp-table-actions">
-                                  <div className="quotation-row-actions grn-row-actions">
-                                    <button
-                                      className="erp-table-icon-action"
-                                      type="button"
-                                      title="Edit line"
-                                      aria-label={`Edit item ${index + 1}`}
-                                      onClick={() => handleEditItem(index)}
-                                    >
-                                      <Edit2 size={14} />
-                                    </button>
-                                    <button
-                                      className="erp-table-icon-action"
-                                      data-tone="danger"
-                                      type="button"
-                                      title="Remove line"
-                                      aria-label={`Remove item ${index + 1}`}
-                                      onClick={() => requestRemove(index)}
-                                    >
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Workstation Footer Actions: Discount & Net Total on the left + Action buttons on the right */}
-                  <div
-                    className="quotation-form-actions grn-form-actions"
-                    style={{
-                      padding: '8px 0 0 0',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '12px',
-                      flexWrap: 'wrap',
-                      width: '100%',
-                      minWidth: 0,
-                      boxSizing: 'border-box',
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="quotation-grn-btn-draft"
+                    disabled={!canCreateQuotation}
+                    onClick={handleSaveDraft}
+                  >
+                    {saving && savingMode === 'DRAFT' ? 'Saving...' : editingDraft ? 'Update Draft' : 'Save Draft'}
+                  </button>
+                  <button
+                    type="button"
+                    className="quotation-grn-btn-primary"
+                    disabled={!canCreateQuotation}
+                    onClick={() => {
+                      setSaveError('');
+                      setPreviewOpen(true);
                     }}
                   >
-                    {/* Left: Discount & Net Total */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px' }}>
-                        <span style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: '#64748b' }}>
-                          Discount:
-                        </span>
-                        <strong style={{ fontSize: 'var(--erp-text-caption)', fontWeight: 600, color: totals.discountAmount > 0 ? '#e11d48' : '#64748b', fontFamily: 'monospace' }}>
-                          {totals.discountAmount > 0 ? '-' : ''}Rs. {Number(totals.discountAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </strong>
-                      </div>
-
-                      <span style={{ color: '#cbd5e1' }}>•</span>
-
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px' }}>
-                        <span style={{ fontSize: 'var(--erp-text-body)', fontWeight: 600, color: '#334155' }}>
-                          Net Total:
-                        </span>
-                        <strong style={{ fontSize: 'var(--erp-text-body)', fontWeight: 700, color: '#0284c7', fontFamily: 'monospace' }}>
-                          Rs. {Number(totals.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {/* Right: Action Buttons (Cancel, Save Draft, and Create/Update Quotation) */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto', flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="allocation-secondary quotation-cancel-btn"
-                        onClick={() => setShowQuotationForm(false)}
-                      >
-                        Cancel
-                      </button>
-
-                      {/* Save Draft Button */}
-                      {(!editingQuotationId || editingQuotationStatus === 'DRAFT') && (
-                        <button
-                          type="button"
-                          className="allocation-secondary"
-                          onClick={() => handleSaveQuotation('DRAFT')}
-                          disabled={saving || !canSaveDraft}
-                        >
-                          {saving ? 'Saving...' : 'Save Draft'}
-                        </button>
-                      )}
-
-                      {/* Create / Update Quotation Button */}
-                      <button
-                        type="button"
-                        className="allocation-primary"
-                        onClick={() => handleSaveQuotation('CREATED')}
-                        disabled={
-                          saving ||
-                          (!formData.customerId && !formData.customerName.trim()) ||
-                          formData.items.length === 0
-                        }
-                      >
-                        {saving
-                          ? 'Saving...'
-                          : editingQuotationId && editingQuotationStatus !== 'DRAFT'
-                          ? 'Update Quotation'
-                          : 'Create Quotation'}
-                      </button>
-                    </div>
-                  </div>
+                    <CheckCircle size={16} />
+                    {saving && savingMode === 'CREATED' ? 'Saving...' : 'Create Quotation'}
+                  </button>
                 </div>
               </div>
-            </div>
+            </footer>
           </div>
         </div>
-      )}
 
-      {/* Inspection Modal */}
-      {selectedQuotation && (
-        <QuotationDetailsModal
-          quotation={selectedQuotation}
-          onClose={() => setSelectedQuotation(null)}
-          onPrint={() => handlePrintQuotation(selectedQuotation)}
-          onEdit={() => handleEditQuotation(selectedQuotation)}
-          onCancel={() => handleCancelQuotation(selectedQuotation)}
-          canManage={canManage}
+        <QuotationPreviewDialog
+          open={previewOpen}
+          customer={selectedCustomer}
+          bills={selectedBills}
+          billsTotal={billsTotal}
+          taxAmount={quotationTax}
+          netTotal={quotationNetTotal}
+          busy={saving}
+          error={saveError}
+          onClose={() => setPreviewOpen(false)}
+          onConfirm={handleConfirmCreate}
         />
-      )}
 
-      {/* Add Customer Modal */}
-      {showAddCustomerModal && (
-        <AddQuotationCustomerModal
-          onClose={() => {
-            if (!savingCustomer) {
-              setShowAddCustomerModal(false);
-              setCustomerSaveError('');
-            }
-          }}
-          onSave={handleSaveNewCustomer}
-          busy={savingCustomer}
-          error={customerSaveError}
-        />
-      )}
+        {inspectedBill && (
+          <HeldBillDetails
+            bill={inspectedBill}
+            user={user}
+            onClose={() => setInspectedBill(null)}
+            onChanged={() => loadReviewedBills(true)}
+            zIndex={1700}
+          />
+        )}
+      </div>
+    );
+  }
 
-      {/* Status Change / Cancellation Reason Dialog */}
-      {statusChangeDialog}
-      {removalDialog}
-    </div>
-  );
-});
-
-function AddQuotationCustomerModal({ onSave, onClose, busy, error }) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
-  const [localError, setLocalError] = useState('');
-
-  const submit = async (e) => {
-    if (e?.preventDefault) e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setLocalError('Customer name is required');
-      return;
-    }
-    if (trimmed.length > 150) {
-      setLocalError('Customer name must be 150 characters or less');
-      return;
-    }
-    setLocalError('');
-    await onSave({ name: trimmed, phone, email, address });
-  };
-
+  // Main Quotation page: shows ONLY created quotations
   return (
-    <div
-      className="modal-backdrop purchasing-no-shadows quotation-customer-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (!busy && e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="erp-dialog quotation-customer-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-quotation-customer-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="erp-dialog-header">
-          <div className="quotation-customer-dialog-heading">
-            <h3 id="add-quotation-customer-title" className="erp-dialog-title">
-              Add Customer (Walk-in)
-            </h3>
-            <p className="quotation-customer-dialog-subtitle">
-              Enter walk-in customer details for this quotation (not saved to customer master table).
-            </p>
-          </div>
+    <div className="onhold-directory quotation-directory-root purchasing-no-shadows">
+      <div className="onhold-directory-toolbar">
+        <SearchBar
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          onClear={() => setSearchTerm('')}
+          placeholder="Search quotation #, customer name, code, or onhold bill #..."
+          ariaLabel="Search quotations by customer or number"
+        />
+
+        <div className="onhold-directory-actions">
           <button
             type="button"
-            className="purchase-inspection-close quotation-customer-close"
-            aria-label="Close dialog"
-            disabled={busy}
-            onClick={onClose}
+            className={`erp-button erp-button-primary quotation-toolbar-create${!canCreateQuotationPerm ? ' erp-action-restricted' : ''}`}
+            aria-disabled={!canCreateQuotationPerm || undefined}
+            onClick={() => guardAction(canCreateQuotationPerm, { action: 'create a new quotation', moduleName: 'Quotations', permission: 'QUOTATION_CREATE' }, openCreate)}
           >
-            <X size={16} />
+            <Plus size={15} /> New Quotation
           </button>
         </div>
 
-        <form className="quotation-customer-form" onSubmit={submit}>
-          <div className="quotation-customer-field-group">
-            <label htmlFor="new-quotation-customer-name" className="quotation-customer-label">
-              Customer Name *
-            </label>
-            <input
-              id="new-quotation-customer-name"
-              className="erp-field"
-              aria-label="Customer name"
-              maxLength={150}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setLocalError('');
-              }}
-              placeholder="e.g. Walk-in Customer or Business Name"
-              autoFocus
-              disabled={busy}
-            />
-          </div>
+        <div className="purchase-date-controls onhold-directory-controls">
+          <DateRangePicker
+            placeholder="Date Range"
+            documentType="Quotations"
+            from={fromDate}
+            to={toDate}
+            onChange={(start, end) => {
+              setFromDate(start);
+              setToDate(end);
+            }}
+          />
 
-          <div className="quotation-customer-field-group">
-            <label htmlFor="new-quotation-customer-phone" className="quotation-customer-label">
-              Phone Number
-            </label>
-            <input
-              id="new-quotation-customer-phone"
-              className="erp-field"
-              type="tel"
-              aria-label="Customer phone number"
-              maxLength={25}
-              value={phone}
-              onChange={(e) => {
-                setPhone(e.target.value);
-                setLocalError('');
-              }}
-              placeholder="e.g. 0771234567"
-              disabled={busy}
-            />
-          </div>
+          <FilterSelect
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+            aria-label="Filter quotations by status"
+            style={{ width: '140px' }}
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="DRAFT">Draft</option>
+            <option value="CREATED">Created</option>
+            <option value="CANCELLED">Cancelled</option>
+          </FilterSelect>
 
-          <div className="quotation-customer-field-group">
-            <label htmlFor="new-quotation-customer-email" className="quotation-customer-label">
-              Email Address
-            </label>
-            <input
-              id="new-quotation-customer-email"
-              className="erp-field"
-              type="email"
-              aria-label="Customer email address"
-              maxLength={100}
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                setLocalError('');
+          {hasDirectoryFilters && (
+            <button
+              type="button"
+              className="erp-button onhold-reset"
+              title="Reset filters"
+              onClick={() => {
+                setSearchTerm('');
+                setStatusFilter('ALL');
+                setFromDate('');
+                setToDate('');
               }}
-              placeholder="e.g. customer@example.com"
-              disabled={busy}
-            />
-          </div>
-
-          <div className="quotation-customer-field-group">
-            <label htmlFor="new-quotation-customer-address" className="quotation-customer-label">
-              Address
-            </label>
-            <textarea
-              id="new-quotation-customer-address"
-              className="erp-field"
-              aria-label="Customer address"
-              rows={2}
-              maxLength={250}
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setLocalError('');
-              }}
-              placeholder="e.g. 45 Harbour Road, Colombo"
-              disabled={busy}
-              style={{ resize: 'none' }}
-            />
-          </div>
-
-          {(localError || error) && (
-            <small className="sales-return-error" role="alert" style={{ color: '#e11d48', fontSize: '11px', fontWeight: 600 }}>
-              {localError || error}
-            </small>
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
           )}
 
-          <div className="quotation-customer-dialog-actions">
-            <button
-              type="button"
-              className="erp-button allocation-secondary"
-              disabled={busy}
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="erp-button allocation-primary erp-button-primary quotation-save-customer-btn"
-              disabled={busy}
-              onClick={submit}
-            >
-              {busy ? 'Saving…' : 'Add Customer'}
-            </button>
-          </div>
-        </form>
+          <button
+            type="button"
+            className="onhold-toolbar-icon"
+            aria-label="Print table (A4)"
+            title="Print table (A4)"
+            onClick={handlePrintDirectory}
+            disabled={loadingQuotations}
+          >
+            <Printer size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="onhold-toolbar-icon"
+            aria-label="Refresh records"
+            title="Refresh records"
+            onClick={() => loadQuotations(false)}
+            disabled={loadingQuotations}
+          >
+            <RefreshCw size={15} className={loadingQuotations ? 'animate-spin' : undefined} />
+          </button>
+        </div>
       </div>
+
+      <div className="erp-table-frame quotation-grn-table-frame">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Quotations"
+          aria-busy={Boolean(loadingQuotations)}
+          className="erp-table-scroll quotation-grn-table-scroll"
+        >
+          <table className={`erp-table quotation-grn-table${!loadingQuotations && !visibleQuotations.length ? ' sales-table-is-empty' : ''}`}>
+            <thead>
+              <tr>
+                <th scope="col" className="erp-table-heading">QUOTATION NUMBER</th>
+                <th scope="col" className="erp-table-heading">CUSTOMER</th>
+                <th scope="col" className="erp-table-heading quotation-grn-col-right">AMOUNT (LKR)</th>
+                <th scope="col" className="erp-table-heading">DATE</th>
+                <th scope="col" className="erp-table-heading">STATUS</th>
+                <th scope="col" className="erp-table-heading erp-table-actions quotation-grn-col-right">ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingQuotations && (
+                <tr>
+                  <td colSpan={6} className="erp-table-cell quotation-grn-loading-cell">
+                    <span role="status">Loading quotation records...</span>
+                  </td>
+                </tr>
+              )}
+              {!loadingQuotations &&
+                visibleQuotations.map((qt) => {
+                  const qNum = qt.quotationNumber || qt.quotationNo;
+                  const displayStatus =
+                    qt.status === 'PENDING' || qt.status === 'ACCEPTED' ? 'CREATED' : qt.status;
+                  return (
+                    <tr
+                      key={qt.id}
+                      tabIndex={0}
+                      className="quotation-grn-row"
+                      title="Click row to view complete quotation details"
+                      aria-label={`View quotation ${qNum}`}
+                      onClick={() => setSelectedQuotation(qt)}
+                      onKeyDown={(event) => {
+                        if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
+                          event.preventDefault();
+                          setSelectedQuotation(qt);
+                        }
+                      }}
+                    >
+                      <td className="erp-table-cell">
+                        <span className="erp-table-code quotation-grn-code">{qNum}</span>
+                      </td>
+                      <td className="erp-table-cell quotation-grn-customer">
+                        <span>{qt.customerName || '—'}</span>
+                        {(qt.customerCode || qt.customerAddress) && (
+                          <div className="quotation-grn-subtext">
+                            {[qt.customerCode, qt.customerAddress].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </td>
+                      <td className="erp-table-cell quotation-grn-amount">
+                        LKR {formatMoney(qt.totalAmount)}
+                      </td>
+                      <td className="erp-table-cell erp-table-date">
+                        {documentDate(qt.quotationDate || qt.date || qt.createdAt) || '—'}
+                      </td>
+                      <td className="erp-table-cell">
+                        <StatusBadge status={displayStatus} />
+                      </td>
+                      <td className="erp-table-cell erp-table-actions quotation-grn-col-right" onClick={(event) => event.stopPropagation()}>
+                        <div className="quotation-grn-row-actions">
+                          {qt.status === 'DRAFT' && (
+                            <button
+                              type="button"
+                              className={`erp-table-icon-action quotation-grn-icon-btn${!canEditQuotationPerm ? ' erp-action-restricted' : ''}`}
+                              aria-disabled={!canEditQuotationPerm || undefined}
+                              aria-label={`Edit draft ${qNum}`}
+                              title="Edit draft"
+                              onClick={() => guardAction(canEditQuotationPerm, { action: 'edit quotations', moduleName: 'Quotations', permission: 'QUOTATION_EDIT' }, () => openEditDraft(qt))}
+                            >
+                              <Edit2 size={13} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="erp-table-icon-action quotation-grn-icon-btn"
+                            aria-label={`Download PDF ${qNum}`}
+                            title="Download PDF"
+                            disabled={downloadingPdfId === qt.id}
+                            onClick={() => handleDownloadPdf(qt)}
+                          >
+                            <Download size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="erp-table-icon-action quotation-grn-icon-btn"
+                            aria-label={`Print ${qNum}`}
+                            title="Print quotation"
+                            onClick={() => printQuotationDocument(qt)}
+                          >
+                            <Printer size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              {!loadingQuotations && visibleQuotations.length === 0 && (
+                <SalesTableEmptyState
+                  colSpan={6}
+                  title={quotations.length ? 'No Quotations Match Your Filters' : 'No Quotations Found'}
+                  description={
+                    quotations.length
+                      ? 'Try a different search or clear the filters to see more quotation records.'
+                      : 'Click + New Quotation to create a customer quotation from warehouse-reviewed onhold bills.'
+                  }
+                />
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {selectedQuotation && (
+        <QuotationDetailsModal
+          quotation={selectedQuotation}
+          canManage={true}
+          processing={saving}
+          downloadingPdf={downloadingPdfId === selectedQuotation.id}
+          onClose={() => setSelectedQuotation(null)}
+          onEdit={(qt) => guardAction(canEditQuotationPerm, { action: 'edit quotations', moduleName: 'Quotations', permission: 'QUOTATION_EDIT' }, () => openEditDraft(qt))}
+          onFinalize={(qt) => guardAction(canCreateQuotationPerm || canEditQuotationPerm, { action: 'finalize draft quotations', moduleName: 'Quotations', permission: 'QUOTATION_CREATE' }, () => handleFinalizeDraft(qt))}
+          onDownloadPdf={handleDownloadPdf}
+          onPrint={printQuotationDocument}
+          onCancel={handleCancelQuotation}
+          onViewHeldDetail={handleViewHeldDetail}
+          zIndex={1600}
+        />
+      )}
+
+      {inspectedBill && (
+        <HeldBillDetails
+          bill={inspectedBill}
+          user={user}
+          onClose={() => setInspectedBill(null)}
+          onChanged={() => {
+            loadQuotations(true);
+            loadReviewedBills(true);
+          }}
+          zIndex={1800}
+        />
+      )}
+
+      {statusChangeDialog}
     </div>
   );
-}
+});
 
 export default QuotationView;

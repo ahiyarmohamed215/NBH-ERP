@@ -25,8 +25,9 @@ const staff=permissions=>({username:'assigned-staff',roles:['ROLE_CUSTOM'],permi
 test('assigned view permissions open the correct module and keep actions read-only',()=>{
  const cases=[['dashboard','','DASHBOARD_VIEW'],['customers','list','CUSTOMER_VIEW'],['employees','list','USER_VIEW'],['inventory','products','PRODUCT_VIEW'],['purchasing','grn','GRN_VIEW'],['invoicing','quotations','QUOTATION_VIEW'],['payments','payments','PAYMENT_VIEW'],['delivery','deliveries','DELIVERY_VIEW']];
  for(const[module,tab,permission]of cases){const user=staff([permission]);assert.equal(canAccessModule(user,module),true,permission);assert.equal(canAccessTab(user,module,tab),true,permission);assert.equal(canWriteTab(user,module,tab),false,permission);}
- assert.equal(canAccessModule(staff(['REPORT_VIEW']),'reports'),false);
- assert.equal(canAccessModule({username:'admin-role',roles:['ROLE_ADMIN'],permissions:[]},'reports'),false);
+ assert.equal(canAccessModule(staff(['REPORT_VIEW']),'reports'),true);
+ assert.equal(canAccessModule({username:'admin-role',roles:['ROLE_ADMIN'],permissions:[]},'reports'),true);
+ assert.equal(canAccessModule(staff(['SALES_VIEW']),'reports'),false);
  assert.equal(canAccessModule(staff(['ROLE_VIEW']),'employees'),true);
  assert.equal(resolveModuleTab(staff(['ROLE_VIEW']),'employees','list','list'),'roles');
  assert.equal(canAccessTab(staff(['PRODUCT_VIEW']),'inventory','adjustments'),false);

@@ -41,6 +41,8 @@ public class PdfGenerationService {
     private final com.nbh.erp.customer.repository.CustomerRepository customerRepository;
     private final com.nbh.erp.customergroup.repository.CustomerGroupRepository customerGroupRepository;
     private final com.nbh.erp.user.repository.UserRepository userRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nbh.erp.quotation.repository.QuotationRepository quotationRepository;
 
     @Value("${app.company.name:NBH Warehouse & Distribution}")
     private String companyName;
@@ -1772,6 +1774,423 @@ public class PdfGenerationService {
         }
 
         return out.toByteArray();
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] generateQuotationPdf(Long quotationId) {
+        if (quotationRepository == null) {
+            throw new IllegalStateException("Quotation repository is not configured");
+        }
+        com.nbh.erp.quotation.entity.Quotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Quotation", "id", quotationId));
+        com.nbh.erp.customer.repository.CustomerRepository.requireActive(quotation.getCustomer());
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Document document = new Document(PageSize.A4, 34, 34, 34, 34);
+        try {
+            PdfWriter.getInstance(document, out);
+            document.open();
+
+            // Exact same font hierarchy and styling as generateCommercialInvoicePdf
+            Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18, new Color(15, 23, 42));
+            Font subHeaderFont = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(100, 116, 139));
+            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14, new Color(2, 132, 199));
+            Font docNumFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12, new Color(15, 23, 42));
+            Font tableHeadFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.WHITE);
+            Font bodyFont = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(51, 65, 85));
+            Font boldBody = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, new Color(15, 23, 42));
+            Font smallLabel = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, new Color(100, 116, 139));
+            Font badgeFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, new Color(3, 105, 161));
+
+            String qNumber = quotation.getQuotationNumber() != null ? quotation.getQuotationNumber() : ("QT-" + quotation.getId());
+            String displayStatus = quotation.getStatus() != null ? quotation.getStatus().toUpperCase(java.util.Locale.ROOT) : "CREATED";
+
+            java.util.List<com.nbh.erp.quotation.entity.QuotationItem> items =
+                    quotation.getItems() != null ? quotation.getItems() : java.util.List.of();
+            java.util.List<Long> heldIds = com.nbh.erp.quotation.dto.QuotationDto.parseSourceIds(quotation.getSourceHeldBillIds());
+            java.util.List<Invoice> sourceBills = heldIds.isEmpty()
+                    ? java.util.List.of()
+                    : java.util.stream.StreamSupport.stream(invoiceRepository.findAllById(heldIds).spliterator(), false).toList();
+            int sourceItemCount = sourceBills.stream().mapToInt(b -> b.getItems() != null ? b.getItems().size() : 0).sum();
+            java.util.List<com.nbh.erp.sales.dto.InvoiceWarehouseSection> warehouseSections =
+                    (!sourceBills.isEmpty() && sourceBills.size() == heldIds.size() && sourceItemCount == items.size())
+                            ? com.nbh.erp.sales.dto.InvoiceWarehouseSection.from(sourceBills)
+                            : buildFallbackQuotationWarehouseSections(quotation, items, sourceBills);
+
+            String warehousesText = warehouseSections.stream()
+                    .map(com.nbh.erp.sales.dto.InvoiceWarehouseSection::warehouseName)
+                    .filter(n -> n != null && !n.isBlank())
+                    .distinct()
+                    .collect(java.util.stream.Collectors.joining(", "));
+
+            // Header Section (matches generateCommercialInvoicePdf)
+            PdfPTable headerTable = new PdfPTable(2);
+            headerTable.setWidthPercentage(100);
+            headerTable.setWidths(new float[]{3.2f, 2.0f});
+
+            PdfPCell hLeft = new PdfPCell();
+            hLeft.setBorder(Rectangle.NO_BORDER);
+            hLeft.addElement(new Paragraph(companyName != null && !companyName.isBlank() ? companyName : "NBH ENTERPRISE", headerFont));
+            Paragraph sub = new Paragraph(companyAddress + " | Tel: " + companyPhone, subHeaderFont);
+            sub.setSpacingBefore(2);
+            hLeft.addElement(sub);
+
+            PdfPCell hRight = new PdfPCell();
+            hRight.setBorder(Rectangle.NO_BORDER);
+            hRight.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            Paragraph dt = new Paragraph("CUSTOMER QUOTATION", titleFont);
+            dt.setAlignment(Element.ALIGN_RIGHT);
+            hRight.addElement(dt);
+            Paragraph dn = new Paragraph(qNumber, docNumFont);
+            dn.setAlignment(Element.ALIGN_RIGHT);
+            hRight.addElement(dn);
+            Paragraph st = new Paragraph("STATUS: " + displayStatus, badgeFont);
+            st.setAlignment(Element.ALIGN_RIGHT);
+            hRight.addElement(st);
+
+            headerTable.addCell(hLeft);
+            headerTable.addCell(hRight);
+            headerTable.setSpacingAfter(12);
+            document.add(headerTable);
+
+            // Document Info Box (matches generateCommercialInvoicePdf)
+            PdfPTable metaTable = new PdfPTable(2);
+            metaTable.setWidthPercentage(100);
+            metaTable.setWidths(new float[]{1.1f, 0.9f});
+
+            String custName = quotation.getCustomer() != null ? quotation.getCustomer().getName()
+                    : java.util.Objects.toString(quotation.getCustomerName(), "Customer");
+            String custCode = quotation.getCustomer() != null ? quotation.getCustomer().getCustomerCode() : null;
+            String custAddress = quotation.getCustomerAddress() != null && !quotation.getCustomerAddress().isBlank()
+                    ? quotation.getCustomerAddress()
+                    : (quotation.getCustomer() != null ? quotation.getCustomer().getAddress() : null);
+            String custPhone = quotation.getCustomerPhone() != null && !quotation.getCustomerPhone().isBlank()
+                    ? quotation.getCustomerPhone()
+                    : (quotation.getCustomer() != null ? quotation.getCustomer().getPhone() : null);
+            String routeName = (quotation.getCustomer() != null && quotation.getCustomer().getDeliveryRoute() != null)
+                    ? quotation.getCustomer().getDeliveryRoute().getRouteName()
+                    : null;
+
+            PdfPCell leftCell = new PdfPCell();
+            leftCell.setBackgroundColor(new Color(248, 250, 252));
+            leftCell.setBorderColor(new Color(226, 232, 240));
+            leftCell.setPadding(8);
+            leftCell.addElement(new Paragraph("QUOTED TO", smallLabel));
+            leftCell.addElement(new Paragraph(custName + (custCode != null && !custCode.isBlank() ? " (" + custCode + ")" : ""), boldBody));
+            if (custAddress != null && !custAddress.isBlank()) {
+                leftCell.addElement(new Paragraph(custAddress, bodyFont));
+            }
+            if (custPhone != null && !custPhone.isBlank()) {
+                leftCell.addElement(new Paragraph("Phone: " + custPhone, bodyFont));
+            }
+            if (routeName != null && !routeName.isBlank()) {
+                leftCell.addElement(new Paragraph("Route: " + routeName, bodyFont));
+            }
+
+            PdfPCell rightCell = new PdfPCell();
+            rightCell.setBackgroundColor(new Color(248, 250, 252));
+            rightCell.setBorderColor(new Color(226, 232, 240));
+            rightCell.setPadding(8);
+            rightCell.addElement(new Paragraph("QUOTATION DETAILS", smallLabel));
+            rightCell.addElement(new Paragraph("Date: " + DateUtils.formatDate(quotation.getQuotationDate()), bodyFont));
+            if (quotation.getValidUntil() != null) {
+                rightCell.addElement(new Paragraph("Valid Until: " + DateUtils.formatDate(quotation.getValidUntil().toLocalDate()), bodyFont));
+            }
+            if (!warehousesText.isBlank()) {
+                rightCell.addElement(new Paragraph("Warehouse: " + warehousesText, bodyFont));
+            }
+            if (quotation.getCreatedBy() != null && !quotation.getCreatedBy().isBlank()) {
+                rightCell.addElement(new Paragraph("Staff: " + quotation.getCreatedBy(), bodyFont));
+            }
+            rightCell.addElement(new Paragraph("Status: " + displayStatus, boldBody));
+            if (quotation.getSourceHeldNumbers() != null && !quotation.getSourceHeldNumbers().isBlank()) {
+                String refs = String.join(", ", java.util.Arrays.stream(quotation.getSourceHeldNumbers().split(","))
+                        .map(String::trim).filter(s -> !s.isEmpty()).toList());
+                rightCell.addElement(new Paragraph("Source Bills: " + refs, bodyFont));
+            }
+
+            metaTable.addCell(leftCell);
+            metaTable.addCell(rightCell);
+            metaTable.setSpacingAfter(10);
+            document.add(metaTable);
+
+            // Warehouse & Onhold Bill breakdown (identical to generateCommercialInvoicePdf)
+            if (!warehouseSections.isEmpty()) {
+                String currentWarehouseKey = null;
+                for (var section : warehouseSections) {
+                    String whKey = section.warehouseId() + "::" + java.util.Objects.toString(section.warehouseName(), "");
+                    if (!java.util.Objects.equals(currentWarehouseKey, whKey)) {
+                        currentWarehouseKey = whKey;
+                        String whTitle = section.warehouseName()
+                                + (section.warehouseCode() != null && !section.warehouseCode().isBlank() ? " - " + section.warehouseCode() : "");
+                        Paragraph heading = new Paragraph(whTitle, titleFont);
+                        heading.setSpacingBefore(10);
+                        heading.setSpacingAfter(6);
+                        document.add(heading);
+                    }
+                    Paragraph billHeading = new Paragraph(
+                            "Onhold Bill: " + section.billNumber()
+                                    + "   |   Billed Date: " + (section.billDate() != null ? section.billDate().toString() : "-"),
+                            boldBody
+                    );
+                    billHeading.setSpacingBefore(6);
+                    billHeading.setSpacingAfter(5);
+                    document.add(billHeading);
+
+                    PdfPTable sourceTable = new PdfPTable(7);
+                    sourceTable.setWidthPercentage(100);
+                    sourceTable.setWidths(new float[]{3f, .7f, 1.2f, 1.3f, .8f, 1.3f, 1.4f});
+                    sourceTable.setHeaderRows(1);
+                    sourceTable.setSplitLate(false);
+                    for (String label : new String[]{"Product / Code", "Qty", "Unit Price", "Line Subtotal", "Disc %", "Line Discount", "Line Total"}) {
+                        PdfPCell cell = new PdfPCell(new Phrase(label, tableHeadFont));
+                        cell.setBackgroundColor(new Color(2, 132, 199));
+                        cell.setPadding(5);
+                        sourceTable.addCell(cell);
+                    }
+                    BigDecimal grossSubtotal = BigDecimal.ZERO;
+                    for (var item : section.items()) {
+                        BigDecimal qty = item.getQuantity() != null ? item.getQuantity() : BigDecimal.ZERO;
+                        BigDecimal unitPrice = item.getUnitPrice() != null ? item.getUnitPrice() : BigDecimal.ZERO;
+                        BigDecimal gross = qty.multiply(unitPrice);
+                        BigDecimal net = item.getTotalPrice() != null ? item.getTotalPrice() : gross;
+                        BigDecimal discRate = item.getDiscountRate() != null ? item.getDiscountRate() : BigDecimal.ZERO;
+                        grossSubtotal = grossSubtotal.add(gross);
+                        addTableCell(sourceTable, item.getProductName() + " (" + item.getProductSku() + ")", bodyFont, Element.ALIGN_LEFT);
+                        addTableCell(sourceTable, NumberUtils.formatQuantity(qty), bodyFont, Element.ALIGN_RIGHT);
+                        addTableCell(sourceTable, NumberUtils.formatCurrency(unitPrice), bodyFont, Element.ALIGN_RIGHT);
+                        addTableCell(sourceTable, NumberUtils.formatCurrency(gross), bodyFont, Element.ALIGN_RIGHT);
+                        addTableCell(sourceTable, discRate.stripTrailingZeros().toPlainString() + "%", bodyFont, Element.ALIGN_RIGHT);
+                        addTableCell(sourceTable, NumberUtils.formatCurrency(gross.subtract(net).max(BigDecimal.ZERO)), bodyFont, Element.ALIGN_RIGHT);
+                        addTableCell(sourceTable, NumberUtils.formatCurrency(net), bodyFont, Element.ALIGN_RIGHT);
+                    }
+                    document.add(sourceTable);
+
+                    PdfPTable sourceTotals = new PdfPTable(2);
+                    sourceTotals.setWidthPercentage(100);
+                    sourceTotals.setSpacingAfter(10);
+                    BigDecimal secSub = section.subtotal() != null ? section.subtotal() : grossSubtotal;
+                    BigDecimal secDisc = section.billDiscount() != null ? section.billDiscount() : BigDecimal.ZERO;
+                    BigDecimal secTax = section.taxAmount() != null ? section.taxAmount() : BigDecimal.ZERO;
+                    BigDecimal secTotal = section.total() != null ? section.total() : secSub.subtract(secDisc).add(secTax);
+                    addTotalRow(sourceTotals, "Subtotal", NumberUtils.formatCurrency(grossSubtotal) + " " + currencySymbol, bodyFont);
+                    addTotalRow(sourceTotals, "Line Discount", NumberUtils.formatCurrency(grossSubtotal.subtract(secSub).max(BigDecimal.ZERO)) + " " + currencySymbol, bodyFont);
+                    if (secDisc.signum() > 0) {
+                        addTotalRow(sourceTotals, "Additional onhold bill discount", NumberUtils.formatCurrency(secDisc) + " " + currencySymbol, bodyFont);
+                    }
+                    if (secTax.signum() > 0) {
+                        addTotalRow(sourceTotals, "Tax", NumberUtils.formatCurrency(secTax) + " " + currencySymbol, bodyFont);
+                    }
+                    addTotalRow(sourceTotals, "Net onhold bill total", NumberUtils.formatCurrency(secTotal) + " " + currencySymbol, boldBody);
+                    document.add(sourceTotals);
+                }
+            } else {
+                PdfPTable itemsTable = new PdfPTable(6);
+                itemsTable.setWidthPercentage(100);
+                itemsTable.setWidths(new float[]{1f, 3.5f, 1.2f, 1.5f, 1.2f, 1.6f});
+                itemsTable.setHeaderRows(1);
+                itemsTable.setSplitLate(false);
+                String[] headers = {"#", "Item Description", "Qty", "Price (" + currencySymbol + ")", "Disc", "Total (" + currencySymbol + ")"};
+                for (String h : headers) {
+                    PdfPCell cell = new PdfPCell(new Phrase(h, tableHeadFont));
+                    cell.setBackgroundColor(new Color(2, 132, 199));
+                    cell.setPadding(5);
+                    cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                    itemsTable.addCell(cell);
+                }
+                int index = 1;
+                for (var item : items) {
+                    BigDecimal qty = item.getQuantity() != null ? item.getQuantity() : BigDecimal.ZERO;
+                    BigDecimal unitPrice = item.getUnitPrice() != null ? item.getUnitPrice() : BigDecimal.ZERO;
+                    BigDecimal lineGross = qty.multiply(unitPrice);
+                    BigDecimal lineNet = item.getTotalPrice() != null ? item.getTotalPrice() : lineGross;
+                    BigDecimal lineDiscount = lineGross.subtract(lineNet).max(BigDecimal.ZERO);
+                    addTableCell(itemsTable, String.valueOf(index++), bodyFont, Element.ALIGN_CENTER);
+                    addTableCell(itemsTable, item.getProductName() + " (" + item.getProductSku() + ")", bodyFont, Element.ALIGN_LEFT);
+                    addTableCell(itemsTable, NumberUtils.formatQuantity(qty), bodyFont, Element.ALIGN_RIGHT);
+                    addTableCell(itemsTable, NumberUtils.formatCurrency(unitPrice), bodyFont, Element.ALIGN_RIGHT);
+                    addTableCell(itemsTable, NumberUtils.formatCurrency(lineDiscount), bodyFont, Element.ALIGN_RIGHT);
+                    addTableCell(itemsTable, NumberUtils.formatCurrency(lineNet), bodyFont, Element.ALIGN_RIGHT);
+                }
+                itemsTable.setSpacingAfter(12);
+                document.add(itemsTable);
+            }
+
+            BigDecimal subtotal = quotation.getSubtotal() != null ? quotation.getSubtotal() : BigDecimal.ZERO;
+            BigDecimal discount = quotation.getDiscountAmount() != null ? quotation.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal tax = quotation.getTaxAmount() != null ? quotation.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal total = quotation.getTotalAmount() != null ? quotation.getTotalAmount() : BigDecimal.ZERO;
+
+            // Bottom Section: Notes & Financial Totals (matches generateCommercialInvoicePdf)
+            PdfPTable bottomSection = new PdfPTable(2);
+            bottomSection.setWidthPercentage(100);
+            bottomSection.setWidths(new float[]{1.2f, 1.0f});
+            bottomSection.setSpacingBefore(4);
+
+            PdfPCell notesCell = new PdfPCell();
+            notesCell.setBorderColor(new Color(226, 232, 240));
+            notesCell.setBackgroundColor(new Color(248, 250, 252));
+            notesCell.setPadding(8);
+            notesCell.addElement(new Paragraph(quotation.getValidUntil() != null ? "NOTES & VALIDITY" : "NOTES", smallLabel));
+            if (quotation.getNotes() != null && !quotation.getNotes().isBlank()) {
+                notesCell.addElement(new Paragraph(quotation.getNotes().trim(), bodyFont));
+            }
+            if (quotation.getTerms() != null && !quotation.getTerms().isBlank()) {
+                Paragraph tp = new Paragraph(quotation.getTerms().trim(), bodyFont);
+                tp.setSpacingBefore(3);
+                notesCell.addElement(tp);
+            }
+            Paragraph notice = new Paragraph(
+                    quotation.getValidUntil() != null
+                            ? "This quotation summarizes the warehouse-reviewed onhold bill items listed above and is subject to the stated validity date."
+                            : "This quotation summarizes the warehouse-reviewed onhold bill items listed above prior to final invoicing.",
+                    subHeaderFont
+            );
+            notice.setSpacingBefore(4);
+            notesCell.addElement(notice);
+            bottomSection.addCell(notesCell);
+
+            PdfPCell totCell = new PdfPCell();
+            totCell.setBorder(Rectangle.NO_BORDER);
+            PdfPTable totalsTable = new PdfPTable(2);
+            totalsTable.setWidthPercentage(100);
+            totalsTable.setWidths(new float[]{1.2f, 1.2f});
+
+            if (!warehouseSections.isEmpty()) {
+                BigDecimal sourceTotal = warehouseSections.stream()
+                        .map(s -> s.total() != null ? s.total() : BigDecimal.ZERO)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal sourceDiscount = warehouseSections.stream()
+                        .map(s -> s.billDiscount() != null ? s.billDiscount() : BigDecimal.ZERO)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal overallDiscount = discount.subtract(sourceDiscount).max(BigDecimal.ZERO);
+                addTotalRow(totalsTable, "Onhold Bills Total:", NumberUtils.formatCurrency(sourceTotal) + " " + currencySymbol, bodyFont);
+                if (overallDiscount.signum() > 0) {
+                    String discLabel = quotation.getDiscountPercent() != null && quotation.getDiscountPercent().signum() > 0
+                            ? "Overall Discount (" + quotation.getDiscountPercent().stripTrailingZeros().toPlainString() + "%):"
+                            : "Overall Discount:";
+                    addTotalRow(totalsTable, discLabel, "-" + NumberUtils.formatCurrency(overallDiscount) + " " + currencySymbol, bodyFont);
+                }
+            } else {
+                addTotalRow(totalsTable, "Subtotal:", NumberUtils.formatCurrency(subtotal) + " " + currencySymbol, bodyFont);
+                if (discount.signum() > 0) {
+                    String discLabel = quotation.getDiscountPercent() != null && quotation.getDiscountPercent().signum() > 0
+                            ? "Discount (" + quotation.getDiscountPercent().stripTrailingZeros().toPlainString() + "%):"
+                            : "Discount:";
+                    addTotalRow(totalsTable, discLabel, "-" + NumberUtils.formatCurrency(discount) + " " + currencySymbol, bodyFont);
+                }
+                if (tax.signum() > 0) {
+                    addTotalRow(totalsTable, "Tax:", NumberUtils.formatCurrency(tax) + " " + currencySymbol, bodyFont);
+                }
+            }
+            addTotalRow(totalsTable, "Net Quotation Total:", NumberUtils.formatCurrency(total) + " " + currencySymbol, boldBody);
+            totCell.addElement(totalsTable);
+            bottomSection.addCell(totCell);
+            bottomSection.setSpacingAfter(14);
+            document.add(bottomSection);
+
+            // Signatures Section (matches generateCommercialInvoicePdf)
+            PdfPTable signatures = new PdfPTable(2);
+            signatures.setWidthPercentage(100);
+            signatures.setWidths(new float[]{1f, 1f});
+            signatures.setSpacingBefore(8);
+
+            PdfPCell s1 = new PdfPCell();
+            s1.setBorder(Rectangle.NO_BORDER);
+            s1.addElement(new Paragraph("____________________________________", subHeaderFont));
+            s1.addElement(new Paragraph("Prepared / Authorized By", boldBody));
+            s1.addElement(new Paragraph("Name & Signature / Date", subHeaderFont));
+
+            PdfPCell s2 = new PdfPCell();
+            s2.setBorder(Rectangle.NO_BORDER);
+            s2.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            Paragraph line2 = new Paragraph("____________________________________", subHeaderFont);
+            line2.setAlignment(Element.ALIGN_RIGHT);
+            s2.addElement(line2);
+            Paragraph role2 = new Paragraph("Customer Acceptance", boldBody);
+            role2.setAlignment(Element.ALIGN_RIGHT);
+            s2.addElement(role2);
+            Paragraph date2 = new Paragraph("Name & Signature / Date", subHeaderFont);
+            date2.setAlignment(Element.ALIGN_RIGHT);
+            s2.addElement(date2);
+
+            signatures.addCell(s1);
+            signatures.addCell(s2);
+            document.add(signatures);
+
+            // Footer Note (matches generateCommercialInvoicePdf)
+            Paragraph footer = new Paragraph("Thank you for your business! · Generated by NBH ERP", subHeaderFont);
+            footer.setAlignment(Element.ALIGN_CENTER);
+            footer.setSpacingBefore(18);
+            document.add(footer);
+
+            document.close();
+        } catch (Exception e) {
+            log.error("Failed to generate Quotation PDF for ID: " + quotationId, e);
+            throw new RuntimeException("Could not generate Quotation PDF", e);
+        }
+        return out.toByteArray();
+    }
+
+    private java.util.List<com.nbh.erp.sales.dto.InvoiceWarehouseSection> buildFallbackQuotationWarehouseSections(
+            com.nbh.erp.quotation.entity.Quotation quotation,
+            java.util.List<com.nbh.erp.quotation.entity.QuotationItem> items,
+            java.util.List<Invoice> sourceBills
+    ) {
+        if (items.stream().noneMatch(i -> i.getSourceHeldNumber() != null && !i.getSourceHeldNumber().isBlank())) {
+            return java.util.List.of();
+        }
+        java.util.Map<String, Invoice> byNumber = new java.util.LinkedHashMap<>();
+        for (Invoice b : sourceBills) {
+            if (b.getHeldNumber() != null) byNumber.put(b.getHeldNumber(), b);
+        }
+        java.util.Map<String, java.util.List<com.nbh.erp.quotation.entity.QuotationItem>> grouped = new java.util.LinkedHashMap<>();
+        for (var item : items) {
+            String whKey = item.getWarehouseId() != null
+                    ? String.valueOf(item.getWarehouseId())
+                    : java.util.Objects.toString(item.getWarehouseName(), "DEFAULT");
+            String billKey = java.util.Objects.toString(item.getSourceHeldNumber(), "ITEMS");
+            grouped.computeIfAbsent(whKey + "||" + billKey, ignored -> new java.util.ArrayList<>()).add(item);
+        }
+        java.util.List<com.nbh.erp.sales.dto.InvoiceWarehouseSection> sections = new java.util.ArrayList<>();
+        long syntheticWh = -1L;
+        long syntheticBill = -1L;
+        for (var groupItems : grouped.values()) {
+            var first = groupItems.getFirst();
+            String billNumber = first.getSourceHeldNumber() != null ? first.getSourceHeldNumber() : "Items";
+            Invoice src = byNumber.get(billNumber);
+            Long whId = first.getWarehouseId() != null ? first.getWarehouseId() : syntheticWh--;
+            String whName = first.getWarehouseName() != null && !first.getWarehouseName().isBlank() ? first.getWarehouseName() : "Warehouse";
+            String whCode = (src != null && src.getWarehouse() != null && java.util.Objects.equals(src.getWarehouse().getId(), whId) && src.getWarehouse().getCode() != null)
+                    ? src.getWarehouse().getCode() : "";
+            Long billId = src != null ? src.getId() : syntheticBill--;
+            java.time.LocalDate billDate = src != null ? src.getInvoiceDate() : quotation.getQuotationDate();
+            BigDecimal secTotal = groupItems.stream()
+                    .map(i -> i.getTotalPrice() != null ? i.getTotalPrice() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            var converted = groupItems.stream()
+                    .map(i -> com.nbh.erp.sales.dto.InvoiceDto.InvoiceItemDto.builder()
+                            .id(i.getId())
+                            .productId(i.getProduct() != null ? i.getProduct().getId() : null)
+                            .productSku(i.getProductSku())
+                            .productName(i.getProductName())
+                            .warehouseId(whId)
+                            .warehouseName(whName)
+                            .quantity(i.getQuantity() != null ? i.getQuantity() : BigDecimal.ZERO)
+                            .unitPrice(i.getUnitPrice() != null ? i.getUnitPrice() : BigDecimal.ZERO)
+                            .discountRate(i.getDiscountRate() != null ? i.getDiscountRate() : BigDecimal.ZERO)
+                            .discountAmount(i.getDiscountAmount() != null ? i.getDiscountAmount() : BigDecimal.ZERO)
+                            .totalPrice(i.getTotalPrice() != null ? i.getTotalPrice() : BigDecimal.ZERO)
+                            .build())
+                    .toList();
+            sections.add(new com.nbh.erp.sales.dto.InvoiceWarehouseSection(whId, whCode, whName, billId, billNumber,
+                    converted, secTotal, BigDecimal.ZERO, BigDecimal.ZERO, secTotal, null, null, billDate));
+        }
+        sections.sort(java.util.Comparator.comparing(com.nbh.erp.sales.dto.InvoiceWarehouseSection::warehouseName,
+                        java.util.Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                .thenComparing(com.nbh.erp.sales.dto.InvoiceWarehouseSection::billNumber,
+                        java.util.Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+        return sections;
     }
 
     private void addTableCell(PdfPTable table, String text, Font font, int alignment) {

@@ -65,6 +65,7 @@ public class InvoiceService {
     private final AuditLogService auditLogService;
     private final ProductStaffQuotaService productStaffQuotaService;
     private final PosAllocationService posAllocations;
+    private final PosCartReservationService posCartReservations;
     private final com.nbh.erp.customer.service.CustomerBalanceService customerBalances;
     private final com.nbh.erp.payment.repository.PaymentRepository payments;
     private final com.nbh.erp.customerrange.service.CustomerRangeService customerRangeService;
@@ -457,8 +458,31 @@ public class InvoiceService {
         invoice.setBalanceAmount(balance);
 
         invoice.setPaymentMethod(normalizeMethod(request.getPaymentMethod() != null ? request.getPaymentMethod() : request.getPaymentType()));
-        if(request.isHold())posAllocations.validate(invoice);
+        String cartSessionId = request.getCartSessionId();
+        Long currentUserId = null;
+        if (cartSessionId != null && !cartSessionId.isBlank()) {
+            currentUserId = SecurityUtils.getCurrentUserId()
+                    .orElseGet(() -> SecurityUtils.getCurrentUsername()
+                            .flatMap(userRepository::findByUsername)
+                            .map(User::getId)
+                            .orElse(null));
+            if (currentUserId != null) {
+                Long salesmanId = invoice.getSalesman() != null ? invoice.getSalesman().getId() : null;
+                if (salesmanId != null && !salesmanId.equals(currentUserId)) {
+                    userRepository.findByIdForUpdate(Math.min(salesmanId, currentUserId)).orElseThrow();
+                    userRepository.findByIdForUpdate(Math.max(salesmanId, currentUserId)).orElseThrow();
+                } else {
+                    userRepository.findByIdForUpdate(currentUserId).orElseThrow();
+                }
+            }
+        }
+        if (request.isHold()) posAllocations.validate(invoice, cartSessionId);
         Invoice saved = invoiceRepository.save(invoice);
+
+        var invoiceStockKeys = stockQuantities(saved).keySet().stream()
+                .map(k -> new PosCartReservationService.StockKey(k.warehouse(), k.product()))
+                .toList();
+        posCartReservations.prepareForInvoice(cartSessionId, currentUserId, invoiceStockKeys);
 
         if (!request.isHold()) finalizeInvoice(saved);
         else if(Boolean.TRUE.equals(request.getReserveStock())) reserveInvoiceStock(saved);

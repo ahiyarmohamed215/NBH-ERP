@@ -42,7 +42,7 @@ public class UserController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('USER')")
     @Operation(summary = "Create a new user")
     public ResponseEntity<ApiResponse<UserDto>> createUser(@Valid @RequestBody CreateUserRequest request) {
         UserDto created = userService.createUser(request);
@@ -50,19 +50,19 @@ public class UserController {
     }
 
     @PostMapping("/drafts")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('USER')")
     public ResponseEntity<ApiResponse<UserDto>> createDraft(@RequestBody CreateUserRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(userService.saveDraft(null, request, false)));
     }
 
     @PutMapping("/{id}/draft")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('USER') or T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     public ResponseEntity<ApiResponse<UserDto>> saveDraft(@PathVariable Long id, @RequestBody CreateUserRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(userService.saveDraft(id, request, false)));
     }
 
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('USER') or T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     public ResponseEntity<ApiResponse<UserDto>> completeDraft(@PathVariable Long id, @Valid @RequestBody CreateUserRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(userService.saveDraft(id, request, true)));
     }
@@ -76,7 +76,7 @@ public class UserController {
     public record ResetPasswordRequest(@jakarta.validation.constraints.NotBlank String password) {}
 
     @PostMapping("/{id}/reset-password")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     public ResponseEntity<ApiResponse<Void>> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request) {
         userService.resetPassword(id, request.password());
         return ResponseEntity.ok(ApiResponse.ok("Temporary password updated. Share it manually; the employee must change it at next sign-in.", null));
@@ -86,7 +86,7 @@ public class UserController {
     public record RevealedTemporaryPassword(String password) {}
 
     @PostMapping("/{id}/password-reset-password/reveal")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     public ResponseEntity<ApiResponse<RevealedTemporaryPassword>> revealTemporaryPassword(@PathVariable Long id, @RequestBody(required=false) RevealTemporaryPasswordRequest request) {
         String password=userService.revealTemporaryPassword(id,request==null ? null : request.historyId());
         return ResponseEntity.ok().header("Cache-Control","no-store, private").header("Pragma","no-cache")
@@ -96,14 +96,14 @@ public class UserController {
     public record CancelPasswordResetRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 180) String reason) {}
 
     @PostMapping("/{id}/cancel-password-reset")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER') or T(com.nbh.erp.security.SecurityUtils).canDelete('USER')")
     public ResponseEntity<ApiResponse<Void>> cancelPasswordReset(@PathVariable Long id, @Valid @RequestBody CancelPasswordResetRequest request) {
         userService.cancelPasswordReset(id, request.reason());
         return ResponseEntity.ok(ApiResponse.ok("Password reset request cancelled.", null));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     @Operation(summary = "Update an existing user")
     public ResponseEntity<ApiResponse<UserDto>> updateUser(
             @PathVariable Long id,
@@ -114,7 +114,7 @@ public class UserController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER') or T(com.nbh.erp.security.SecurityUtils).canDelete('USER')")
     @Operation(summary = "Change user active status with reason")
     public ResponseEntity<ApiResponse<UserDto>> changeStatus(
             @PathVariable Long id,
@@ -125,7 +125,7 @@ public class UserController {
     }
 
     @PatchMapping("/{id}/toggle-active")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER') or T(com.nbh.erp.security.SecurityUtils).canDelete('USER')")
     @Operation(summary = "Toggle user active status")
     public ResponseEntity<ApiResponse<Void>> toggleUserActive(@PathVariable Long id) {
         userService.toggleUserActive(id);
@@ -149,7 +149,7 @@ public class UserController {
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     @Operation(summary = "Approve pending user registration and assign roles")
     public ResponseEntity<ApiResponse<UserDto>> approveUser(
             @PathVariable Long id,
@@ -163,7 +163,7 @@ public class UserController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('USER') or T(com.nbh.erp.security.SecurityUtils).canEdit('USER')")
     @Operation(summary = "Reject pending user registration")
     public ResponseEntity<ApiResponse<UserDto>> rejectUser(@PathVariable Long id, @Valid @RequestBody com.nbh.erp.common.dto.StatusChangeRequest request) {
         UserDto rejected = userService.rejectUser(id, request.reason());
@@ -198,7 +198,7 @@ public class UserController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('USER')")
     @Operation(summary = "Delete an existing user")
     public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
         userService.deleteUser(id);

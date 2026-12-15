@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo } from 'react';
-import { X, Printer, Edit2, RotateCcw } from 'lucide-react';
+import { X, Printer, Download, Edit2, RotateCcw, Check } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import SalesTableEmptyState from './SalesTableEmptyState';
+import { quotationApi } from '../api/apiClient';
 import { documentDateTime, documentDate } from '../utils/documentDateTime';
 import { printQuotationDocument } from '../utils/quotationPrint';
+import { quotationWarehouseSections } from '../utils/quotationSections';
 import '../views/InvoicePresentation.css';
 import './PurchasingAppearance.css';
 import './InvoiceWarehouseBreakdown.css';
@@ -12,8 +14,12 @@ export default function QuotationDetailsModal({
   quotation,
   onClose,
   onPrint,
+  onDownloadPdf,
+  downloadingPdf = false,
   onCancel,
   onEdit,
+  onFinalize,
+  onViewHeldDetail,
   onConvert,
   canManage = false,
   processing = false,
@@ -59,12 +65,45 @@ export default function QuotationDetailsModal({
   }, [quotation.validUntil, quotation.status]);
 
   const convertedRef = quotation.convertedInvoiceNumber || (quotation.convertedInvoiceId ? `INV #${quotation.convertedInvoiceId}` : null);
+  const warehouseSections = useMemo(() => quotationWarehouseSections(quotation), [quotation]);
+  const warehouses = useMemo(
+    () => [
+      ...new Map(
+        warehouseSections.map((s) => [
+          String(s.warehouseId ?? s.warehouseName),
+          { id: s.warehouseId, name: s.warehouseName, code: s.warehouseCode },
+        ])
+      ).values(),
+    ],
+    [warehouseSections]
+  );
+  const warehouseNamesText = warehouses.map((w) => w.name).filter(Boolean).join(', ');
+  const sourceHeldNumbers = [
+    ...new Set([
+      ...(Array.isArray(quotation.sourceHeldNumbers) ? quotation.sourceHeldNumbers : []),
+      ...warehouseSections.map((s) => s.billNumber),
+    ].filter(Boolean)),
+  ];
+  const isFromHeldBills = sourceHeldNumbers.length > 0;
+  const sourceTotal = warehouseSections.reduce((sum, s) => sum + Number(s.total || 0), 0);
+  const sourceDiscount = warehouseSections.reduce((sum, s) => sum + Number(s.billDiscount || 0), 0);
+  const overallDiscount = Math.max(0, discount - sourceDiscount);
+  const money = (value) =>
+    `LKR ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const handlePrint = () => {
     if (onPrint) {
       onPrint(quotation);
     } else {
       printQuotationDocument(quotation);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (onDownloadPdf) {
+      onDownloadPdf(quotation);
+    } else if (quotation.id != null) {
+      quotationApi.downloadPdf(quotation.id, quotation.quotationNumber || quotation.quotationNo);
     }
   };
 
@@ -158,6 +197,11 @@ export default function QuotationDetailsModal({
                   <a href={`mailto:${email}`}>{email}</a>
                 </p>
               )}
+              {quotation.customerDeliveryRouteName && (
+                <p className="invoice-header-line">
+                  <span className="invoice-route-tag">Route: {quotation.customerDeliveryRouteName}</span>
+                </p>
+              )}
             </section>
 
             {/* ── Section 2: Quotation Details ── */}
@@ -171,13 +215,29 @@ export default function QuotationDetailsModal({
                 <span className="invoice-meta-sublabel">Quotation date</span>{' '}
                 <strong>{documentDate(quotation.quotationDate || quotation.date || quotation.createdAt)}</strong>
               </p>
-              <p className="invoice-header-line">
-                <span className="invoice-meta-sublabel">Valid until</span>{' '}
-                <strong style={{ color: isExpired ? '#dc2626' : '#0f172a' }}>
-                  {documentDateTime(quotation.validUntil) || quotation.validUntil || '—'}
-                  {isExpired && <span style={{ marginLeft: '4px', fontSize: '10px', color: '#dc2626', fontWeight: 700 }}>(Expired)</span>}
-                </strong>
-              </p>
+              {warehouseNamesText && (
+                <p className="invoice-header-line">
+                  <span className="invoice-meta-sublabel">Warehouse</span>{' '}
+                  <strong>{warehouseNamesText}</strong>
+                </p>
+              )}
+              {quotation.validUntil && (
+                <p className="invoice-header-line">
+                  <span className="invoice-meta-sublabel">Valid until</span>{' '}
+                  <strong style={{ color: isExpired ? '#dc2626' : '#0f172a' }}>
+                    {documentDateTime(quotation.validUntil) || quotation.validUntil}
+                    {isExpired && <span style={{ marginLeft: '4px', fontSize: '10px', color: '#dc2626', fontWeight: 700 }}>(Expired)</span>}
+                  </strong>
+                </p>
+              )}
+              {sourceHeldNumbers.length > 0 && (
+                <div className="invoice-header-bills" aria-label="Onhold Bills">
+                  <span className="invoice-meta-sublabel">Source Bills:</span>
+                  {sourceHeldNumbers.map((num) => (
+                    <span key={num} className="invoice-bill-pill">{num}</span>
+                  ))}
+                </div>
+              )}
               {convertedRef && (
                 <p className="invoice-header-line">
                   <span className="invoice-meta-sublabel">Commercial Invoice:</span>{' '}
@@ -201,24 +261,45 @@ export default function QuotationDetailsModal({
                 <div className="invoice-balance-heading">
                   <span className="invoice-balance-caption">Total Estimated Amount</span>
                 </div>
-                <strong className="invoice-balance-amount">LKR {total.toFixed(2)}</strong>
+                <strong className="invoice-balance-amount">{money(total)}</strong>
               </div>
               <div className="invoice-payment-breakdown">
-                <div className="invoice-payment-line">
-                  <span className="invoice-meta-sublabel">Subtotal</span>
-                  <strong>LKR {subtotal.toFixed(2)}</strong>
-                </div>
-                {discount > 0 && (
-                  <div className="invoice-payment-line">
-                    <span className="invoice-meta-sublabel">Discount</span>
-                    <strong style={{ color: '#e11d48' }}>- LKR {discount.toFixed(2)}</strong>
-                  </div>
-                )}
-                {tax > 0 && (
-                  <div className="invoice-payment-line">
-                    <span className="invoice-meta-sublabel">Tax</span>
-                    <strong>+ LKR {tax.toFixed(2)}</strong>
-                  </div>
+                {warehouseSections.length > 0 ? (
+                  <>
+                    <div className="invoice-payment-line">
+                      <span className="invoice-meta-sublabel">Onhold Bills ({sourceHeldNumbers.length})</span>
+                      <strong>{money(sourceTotal)}</strong>
+                    </div>
+                    {overallDiscount > 0 && (
+                      <div className="invoice-payment-line">
+                        <span className="invoice-meta-sublabel">
+                          Overall Discount{Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}
+                        </span>
+                        <strong style={{ color: '#e11d48' }}>- {money(overallDiscount)}</strong>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="invoice-payment-line">
+                      <span className="invoice-meta-sublabel">Subtotal</span>
+                      <strong>{money(subtotal)}</strong>
+                    </div>
+                    {discount > 0 && (
+                      <div className="invoice-payment-line">
+                        <span className="invoice-meta-sublabel">
+                          Discount{Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}
+                        </span>
+                        <strong style={{ color: '#e11d48' }}>- {money(discount)}</strong>
+                      </div>
+                    )}
+                    {tax > 0 && (
+                      <div className="invoice-payment-line">
+                        <span className="invoice-meta-sublabel">Tax</span>
+                        <strong>+ {money(tax)}</strong>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </section>
@@ -263,20 +344,50 @@ export default function QuotationDetailsModal({
                   </button>
                 )}
 
-                {onEdit && (
+                {onEdit && (!isFromHeldBills || quotation.status === 'DRAFT') && (
                   <button
                     type="button"
                     className="btn btn-glass"
                     onClick={() => onEdit(quotation)}
                     disabled={processing}
-                    title="Edit quotation details"
+                    title={quotation.status === 'DRAFT' ? 'Edit draft quotation' : 'Edit quotation details'}
                     style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                   >
-                    <Edit2 size={15} /> Edit Quotation
+                    <Edit2 size={15} /> {quotation.status === 'DRAFT' ? 'Edit Draft' : 'Edit Quotation'}
+                  </button>
+                )}
+
+                {onFinalize && quotation.status === 'DRAFT' && (
+                  <button
+                    type="button"
+                    className="btn btn-glass"
+                    onClick={() => onFinalize(quotation)}
+                    disabled={processing}
+                    title="Finalize draft quotation"
+                    style={{
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      borderColor: '#7dd3fc',
+                      backgroundColor: '#f0f9ff',
+                      color: '#0369a1',
+                    }}
+                  >
+                    <Check size={15} /> {processing ? 'Finalizing…' : 'Create Quotation'}
                   </button>
                 )}
               </>
             )}
+
+            <button
+              type="button"
+              className="erp-button erp-button-primary"
+              onClick={handleDownloadPdf}
+              disabled={downloadingPdf || quotation.id == null}
+              title="Download quotation PDF to send to customer"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0, height: '36px', padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Download size={15} /> {downloadingPdf ? 'Downloading…' : 'Download PDF'}
+            </button>
 
             <button
               type="button"
@@ -290,7 +401,7 @@ export default function QuotationDetailsModal({
           </div>
         </div>
 
-        {/* Quoted Line Items Table Toolbar & Content */}
+        {/* Quoted Line Items — grouped by Warehouse & Onhold Bill identically to InvoiceWarehouseBreakdown */}
         <div style={{ marginBottom: '22px' }}>
           <div
             className="purchase-inspection-table-toolbar"
@@ -306,7 +417,127 @@ export default function QuotationDetailsModal({
             </h4>
           </div>
 
-          <div className="purchase-inspection-table" style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+          {warehouseSections.length > 0 ? (
+            <section className="invoice-warehouse-breakdown" aria-label="Quotation by warehouse and onhold bill">
+              {warehouses.map((warehouse) => (
+                <section
+                  className="invoice-source-warehouse"
+                  key={String(warehouse.id ?? warehouse.name)}
+                  aria-label={`Warehouse ${warehouse.name}`}
+                >
+                  <header>
+                    <h4>{warehouse.name}</h4>
+                    {warehouse.code && <span>{warehouse.code}</span>}
+                  </header>
+                  {warehouseSections
+                    .filter((s) => String(s.warehouseId ?? s.warehouseName) === String(warehouse.id ?? warehouse.name))
+                    .map((section, sIdx) => {
+                      const secGross = section.items.reduce(
+                        (sum, it) => sum + Number(it.quantity || 0) * Number(it.unitPrice || 0),
+                        0
+                      );
+                      const secNet = section.items.reduce(
+                        (sum, it) => sum + Number(it.totalPrice ?? Number(it.quantity || 0) * Number(it.unitPrice || 0)),
+                        0
+                      );
+                      const billDateLabel = section.createdAt
+                        ? documentDateTime(section.createdAt)
+                        : documentDate(section.billDate || quotation.quotationDate || quotation.date || quotation.createdAt);
+                      return (
+                        <article className="invoice-source-bill" key={`${section.billId ?? section.billNumber}-${sIdx}`}>
+                          <div className="invoice-source-heading">
+                            <div className="invoice-source-identity">
+                              <h5>
+                                {onViewHeldDetail && section.billId != null && Number(section.billId) > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onViewHeldDetail({ id: section.billId, heldNumber: section.billNumber })}
+                                  >
+                                    {section.billNumber}
+                                  </button>
+                                ) : (
+                                  section.billNumber
+                                )}
+                              </h5>
+                              <span>
+                                Billed Date: <time>{billDateLabel}</time>
+                              </span>
+                            </div>
+                            <span>
+                              {section.items.length} {section.items.length === 1 ? 'Product' : 'Products'}
+                            </span>
+                          </div>
+                          <div className="erp-table-frame erp-table-scroll">
+                            <table className="erp-table">
+                              <thead>
+                                <tr>
+                                  {['Product', 'Quantity', 'Unit Price', 'Line Subtotal', 'Line Discount %', 'Line Discount', 'Line Total'].map(
+                                    (label) => (
+                                      <th key={label}>{label}</th>
+                                    )
+                                  )}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {section.items.map((item, idx) => {
+                                  const qty = Number(item.quantity || 0);
+                                  const unitPrice = Number(item.unitPrice || 0);
+                                  const gross = qty * unitPrice;
+                                  const net = Number(item.totalPrice ?? gross);
+                                  return (
+                                    <tr key={item.id || idx}>
+                                      <td>
+                                        <strong>{item.productName || 'Product'}</strong>
+                                        <small>{item.productSku || ''}</small>
+                                      </td>
+                                      <td>{qty}</td>
+                                      <td>{money(unitPrice)}</td>
+                                      <td>{money(gross)}</td>
+                                      <td>{Number(item.discountRate || 0)}%</td>
+                                      <td>{money(Math.max(0, gross - net))}</td>
+                                      <td>{money(net)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div className="invoice-bill-summary-row">
+                            <dl className="invoice-source-totals">
+                              <div>
+                                <dt>Subtotal</dt>
+                                <dd>{money(secGross)}</dd>
+                              </div>
+                              <div>
+                                <dt>Line Discount</dt>
+                                <dd>{money(Math.max(0, secGross - secNet))}</dd>
+                              </div>
+                              {Number(section.billDiscount) > 0 && (
+                                <div>
+                                  <dt>Additional Onhold Bill Discount</dt>
+                                  <dd>{money(section.billDiscount)}</dd>
+                                </div>
+                              )}
+                              {Number(section.taxAmount) > 0 && (
+                                <div>
+                                  <dt>Tax</dt>
+                                  <dd>{money(section.taxAmount)}</dd>
+                                </div>
+                              )}
+                              <div>
+                                <dt>Net Onhold Bill Total</dt>
+                                <dd>{money(section.total ?? secNet)}</dd>
+                              </div>
+                            </dl>
+                          </div>
+                        </article>
+                      );
+                    })}
+                </section>
+              ))}
+            </section>
+          ) : (
+            <div className="purchase-inspection-table" style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
             <div className="erp-table-frame erp-table-scroll">
               <table
                 className={`erp-table ${!items.length ? 'sales-table-is-empty' : ''}`}
@@ -352,7 +583,7 @@ export default function QuotationDetailsModal({
                               marginTop: '2px',
                             }}
                           >
-                            {item.productSku || item.productCode || item.sku || '-'}
+                            {[item.productSku || item.productCode || item.sku || '-', item.sourceHeldNumber, item.warehouseName].filter(Boolean).join(' · ')}
                           </div>
                         </td>
                         <td className="erp-table-cell" style={{ textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
@@ -397,30 +628,50 @@ export default function QuotationDetailsModal({
               </table>
             </div>
           </div>
+          )}
         </div>
 
         {/* Bottom Totals Summary (Matching InvoiceTotals style) */}
         <div className="invoice-merged-totals">
           <dl className="invoice-source-totals invoice-summary-card" aria-label="Quotation totals">
-            <div>
-              <dt>Subtotal</dt>
-              <dd>LKR {subtotal.toFixed(2)}</dd>
-            </div>
-            {discount > 0 && (
-              <div className="invoice-discount-overall">
-                <dt>Discount</dt>
-                <dd>- LKR {discount.toFixed(2)}</dd>
-              </div>
-            )}
-            {tax > 0 && (
-              <div>
-                <dt>Tax</dt>
-                <dd>+ LKR {tax.toFixed(2)}</dd>
-              </div>
+            {warehouseSections.length > 0 ? (
+              <>
+                <div>
+                  <dt>Onhold Bills Total</dt>
+                  <dd>{money(sourceTotal)}</dd>
+                </div>
+                {overallDiscount > 0 && (
+                  <div className="invoice-discount-overall">
+                    <dt>
+                      Overall Discount{Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}
+                    </dt>
+                    <dd>- {money(overallDiscount)}</dd>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div>
+                  <dt>Subtotal</dt>
+                  <dd>{money(subtotal)}</dd>
+                </div>
+                {discount > 0 && (
+                  <div className="invoice-discount-overall">
+                    <dt>Discount{Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}</dt>
+                    <dd>- {money(discount)}</dd>
+                  </div>
+                )}
+                {tax > 0 && (
+                  <div>
+                    <dt>Tax</dt>
+                    <dd>+ {money(tax)}</dd>
+                  </div>
+                )}
+              </>
             )}
             <div className="invoice-payable-total">
-              <dt>Total Amount</dt>
-              <dd>LKR {total.toFixed(2)}</dd>
+              <dt>Total Quotation Amount</dt>
+              <dd>{money(total)}</dd>
             </div>
           </dl>
         </div>

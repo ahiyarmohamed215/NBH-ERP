@@ -7,7 +7,8 @@ import {ClipboardCheck,Plus,X} from 'lucide-react';
 import {salesReturnApi,salesApi,customerApi} from '../api/apiClient';
 import {useToast} from '../context/ToastContext';
 import {useAuth} from '../context/AuthContext';
-import {hasPermission} from '../utils/moduleAccess';
+import {hasPermission, canPerformAction} from '../utils/moduleAccess';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import {useDataSync} from '../hooks/useDataSync';
 import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
 import DeliveryDirectory from '../components/DeliveryDirectory';
@@ -80,9 +81,12 @@ function DeliveryReturnReviewModal({draft,onSaved,onClose}) {
 }
 
 export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceChange},ref) {
- const {addToast}=useToast(),{user}=useAuth();
+ const {addToast}=useToast(),{user}=useAuth(),{guardAction}=usePermissionGuard();
  const {requestStatusChange,statusChangeDialog}=usePurchasingStatusChange();
- const canCreate=hasPermission(user,'SALES_RETURN'),canApply=hasPermission(user,'PAYMENT_CREATE');
+ const canCreate=canPerformAction(user,'sales-returns','create');
+ const canEditReturn=canPerformAction(user,'sales-returns','edit');
+ const canDeleteReturn=canPerformAction(user,'sales-returns','delete');
+ const canApply=hasPermission(user,'PAYMENT_CREATE');
  const [returns,setReturns]=useState([]),[reviewDrafts,setReviewDrafts]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState('ALL'),[conditionFilter,setConditionFilter]=useState('ALL'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[editor,setEditor]=useState(false),[showReviewQueue,setShowReviewQueue]=useState(false),[reviewQuery,setReviewQuery]=useState(''),[reviewFrom,setReviewFrom]=useState(''),[reviewTo,setReviewTo]=useState(''),[reviewLoading,setReviewLoading]=useState(false),[reviewingDraft,setReviewingDraft]=useState(null),[viewing,setViewing]=useState(null),[viewingProduct,setViewingProduct]=useState(null),[credit,setCredit]=useState(null),[customersMap,setCustomersMap]=useState({});
  const loadReviewDrafts=useCallback(async()=>{try{const response=await salesReturnApi.deliveryDrafts();const data=unwrap(response);setReviewDrafts(Array.isArray(data)?data:[]);}catch{}},[]);
  const load=useCallback(async()=>{setLoading(true);setError('');try{const [retRes,draftsRes]=await Promise.all([salesReturnApi.search({size:100,sort:'id,desc'}),salesReturnApi.deliveryDrafts().catch(()=>({data:[]}))]);const data=unwrap(retRes);const list=Array.isArray(data)?data:data?.content || [];setReturns(list.slice().sort(sortNewestFirst));const draftList=unwrap(draftsRes);setReviewDrafts(Array.isArray(draftList)?draftList:[]);}catch(error){setError(error.response?.data?.message || 'Could not load sales returns. Refresh to retry.');}finally{setLoading(false);}},[]);
@@ -94,6 +98,7 @@ export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceC
  const fetchDetails=async row=>{const detail=unwrap(await salesReturnApi.getById(row.id));return detail.documents?.length?detail:combineReturnDocuments(detail.batchReference?unwrap(await salesReturnApi.getBatch(detail.batchReference)):[detail]);};
  const handleCancelReturn = (record) => {
   if (!record) return;
+  if (!guardAction(canDeleteReturn, { action: 'cancel or delete sales returns', moduleName: 'Sales Returns', permission: 'SALES_RETURN_DELETE' })) return;
   const isDraft = record.status === 'DRAFT' || getReturnLifecycleStatus(record) === 'DRAFT';
   requestStatusChange({
    type: 'Return',
@@ -118,7 +123,8 @@ export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceC
   });
  };
  const handleEditReturn = async (row,productId) => {
-  if (!canCreate || !canEditSalesReturn(row)) {
+  if (!guardAction(canEditReturn, { action: 'edit sales returns', moduleName: 'Sales Returns', permission: 'SALES_RETURN_EDIT' })) return;
+  if (!canEditSalesReturn(row)) {
    addToast('This sales return cannot be edited.', 'error');
    return;
   }
@@ -230,11 +236,11 @@ export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceC
  return <div className="sales-returns-page" data-embedded={embedded}>
   {!embedded && <header className="erp-page-header"><div><h1 className="erp-page-title">Sales Returns</h1><p className="erp-page-description">Return invoiced products and manage customer credit.</p></div></header>}
   {error && <p role="alert" className="sales-return-error">{error}</p>}
-  <DeliveryDirectory className="sales-return-directory" title="Sales Returns" rows={rows} query={query} onQuery={setQuery} loading={loading} onRefresh={load} canEdit={row =>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;return canCreate && canEditSalesReturn(orig);}} onEdit={row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;handleEditReturn(orig,row._item?.productId);}} onView={inspectProduct} onPrint={async row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;try{print(await fetchDetails(orig));}catch{addToast('Could not load sales return for printing.','error');}}}
+  <DeliveryDirectory className="sales-return-directory" title="Sales Returns" rows={rows} query={query} onQuery={setQuery} loading={loading} onRefresh={load} canEdit={row =>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;return canEditSalesReturn(orig);}} onEdit={row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;handleEditReturn(orig,row._item?.productId);}} onView={inspectProduct} onPrint={async row=>{const orig=row._item?filtered.find(r=>String(r.id)===String(row.id).split('-')[0])||row:row;try{print(await fetchDetails(orig));}catch{addToast('Could not load sales return for printing.','error');}}}
    emptyState={<SalesTableEmptyState colSpan={8} title={returns.length?'No Sales Returns Match Your Filters':'No Sales Returns Found'} description={returns.length?'Try a different search or clear the filters to see more sales returns.':'Click + New Sales Return to return products from a customer invoice.'}/>}
    toolbarActions={<>
-    <button type="button" className="erp-button erp-button-primary sales-return-create" disabled={!canCreate} onClick={()=>setEditor(true)}><Plus size={15}/>New Sales Return</button>
-    {canCreate && <button type="button" className="erp-button onhold-warehouse-review-button sales-return-review-button" title="Review Sales Returns Sent From Deliveries" onClick={()=>setShowReviewQueue(true)}><ClipboardCheck size={15}/>Sales Return Review{reviewDrafts.length>0?` (${reviewDrafts.length})`:''}</button>}
+    <button type="button" className={`erp-button erp-button-primary sales-return-create${!canCreate ? ' erp-action-restricted' : ''}`} aria-disabled={!canCreate || undefined} onClick={()=>guardAction(canCreate,{action:'create a new sales return',moduleName:'Sales Returns',permission:'SALES_RETURN_CREATE'},()=>setEditor(true))}><Plus size={15}/>New Sales Return</button>
+    <button type="button" className={`erp-button onhold-warehouse-review-button sales-return-review-button${!(canCreate || canEditReturn) ? ' erp-action-restricted' : ''}`} aria-disabled={!(canCreate || canEditReturn) || undefined} title="Review Sales Returns Sent From Deliveries" onClick={()=>guardAction(canCreate || canEditReturn,{action:'review delivery sales returns',moduleName:'Sales Returns',permission:'SALES_RETURN_EDIT'},()=>setShowReviewQueue(true))}><ClipboardCheck size={15}/>Sales Return Review{reviewDrafts.length>0?` (${reviewDrafts.length})`:''}</button>
    </>}
    filters={<><DateRangePicker documentType="Sales Return" placeholder="Date Range" from={from} to={to} onChange={(from,to)=>{setFrom(from);setTo(to);}}/><FilterSelect searchable={false} aria-label="Sales return status" title="Filter by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="ALL">All Statuses</option><option value="CREDIT_AVAILABLE">Credit Available</option><option value="DEDUCTED_IN_INVOICE">Deducted in Invoice</option><option value="NOT_ADDED_TO_DELIVERY">Not Added to Delivery</option><option value="ADDED_TO_DELIVERY">Added to Delivery</option><option value="RETURNED_TO_CUSTOMER">Returned to Customer</option><option value="DRAFT">Draft</option><option value="CANCELLED">Cancelled</option></FilterSelect><FilterSelect searchable={false} aria-label="Sales return condition" title="Filter by condition" value={conditionFilter} onChange={event=>setConditionFilter(event.target.value)}><option value="ALL">All Conditions</option><option value="GOOD_RETURN">Good Return</option><option value="DAMAGED">Damaged</option><option value="REJECTED">Rejected</option></FilterSelect></>}
    columns={[
@@ -253,8 +259,8 @@ export default forwardRef(function SalesReturnsPage({embedded=false,onWorkspaceC
     {label:'Status',render:row=><StatusBadge status={getSettlementStatus(row)} label={returnStatusLabel(row)}/>}
 
    ]}/>
-  {viewingProduct && <SalesReturnProductModal record={viewingProduct.record} item={viewingProduct.item} canManage={canCreate} onClose={()=>setViewingProduct(null)} onPrint={()=>print(viewingProduct.record)} onEdit={item=>{const rec=viewingProduct.record;setViewingProduct(null);handleEditReturn(rec,item.productId);}} onCancel={()=>handleCancelReturn(viewingProduct.record)}/>}
-  {viewing && <SalesReturnDetailsModal record={viewing} canManage={canCreate} canApply={canApply} onClose={()=>setViewing(null)} onPrint={()=>print(viewing)} onEdit={()=>handleEditReturn(viewing)} onEditProduct={item=>handleEditReturn(viewing,item.productId)} onCancel={()=>handleCancelReturn(viewing)} onApplyCredit={setCredit}/>}
+  {viewingProduct && <SalesReturnProductModal record={viewingProduct.record} item={viewingProduct.item} canManage={true} onClose={()=>setViewingProduct(null)} onPrint={()=>print(viewingProduct.record)} onEdit={item=>{const rec=viewingProduct.record;setViewingProduct(null);handleEditReturn(rec,item.productId);}} onCancel={()=>handleCancelReturn(viewingProduct.record)}/>}
+  {viewing && <SalesReturnDetailsModal record={viewing} canManage={true} canApply={canApply} onClose={()=>setViewing(null)} onPrint={()=>print(viewing)} onEdit={()=>handleEditReturn(viewing)} onEditProduct={item=>handleEditReturn(viewing,item.productId)} onCancel={()=>handleCancelReturn(viewing)} onApplyCredit={setCredit}/>}
   {credit && <ApplyReturnCredit record={credit} onClose={()=>setCredit(null)} onApplied={()=>{setCredit(null);setViewing(null);setViewingProduct(null);load();addToast('Return credit applied to invoice.','success');}}/>}
   {statusChangeDialog}
  </div>;

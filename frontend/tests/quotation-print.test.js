@@ -175,3 +175,72 @@ test('quotationPrintHtml applies green status-badge-success to CREATED status an
   const cancelledHtml = quotationPrintHtml({ quotationNumber: 'QTN-C4', status: 'CANCELLED' });
   assert.ok(cancelledHtml.includes('status-badge-cancelled'), 'CANCELLED quotation must have status-badge-cancelled class');
 });
+
+test('quotationPrintHtml groups held-bill quotation by warehouse and onhold bill, paginates cleanly across sheets, and avoids double-counting bill discount', () => {
+  const sections = [];
+  for (let b = 1; b <= 8; b += 1) {
+    const isMain = b <= 6;
+    const items = [1, 2, 3].map((idx) => ({
+      id: b * 10 + idx,
+      productSku: `WH${isMain ? 1 : 2}-P${b}${idx}`,
+      productName: `Hardware Item B${b}-${idx}`,
+      quantity: 2,
+      unitPrice: 500,
+      discountRate: 0,
+      discountAmount: 0,
+      totalPrice: 1000,
+      sourceHeldNumber: `HLD-2026-00010${b}`,
+    }));
+    const billDiscount = b === 1 ? 200 : 0;
+    sections.push({
+      warehouseId: isMain ? 1 : 2,
+      warehouseCode: isMain ? 'WH-MAIN' : 'WH-WEST',
+      warehouseName: isMain ? 'Main Warehouse' : 'West Warehouse',
+      billId: 100 + b,
+      billNumber: `HLD-2026-00010${b}`,
+      billDate: '2026-12-11',
+      items,
+      subtotal: 3000,
+      billDiscount,
+      taxAmount: 0,
+      total: 3000 - billDiscount,
+    });
+  }
+
+  const quotation = {
+    quotationNumber: 'QT-2026-000010',
+    status: 'CREATED',
+    customerName: 'Alpha Hardware',
+    customerCode: 'CUST-A1',
+    customerDeliveryRouteName: 'Colombo North',
+    createdBy: 'Admin',
+    quotationDate: '2026-12-11',
+    validUntil: null,
+    subtotal: 24000,
+    discountAmount: 200, // equals bill #1 billDiscount -> should NOT show a second Overall Discount of 200
+    taxAmount: 0,
+    totalAmount: 23800,
+    sourceHeldBillIds: sections.map((s) => s.billId),
+    sourceHeldNumbers: sections.map((s) => s.billNumber),
+    sourceBillCount: sections.length,
+    items: sections.flatMap((s) => s.items),
+    warehouseSections: sections,
+  };
+
+  const html = quotationPrintHtml(quotation);
+  const sheetMatches = html.match(/<section>/g);
+  assert.ok(sheetMatches && sheetMatches.length >= 2, `Expected multi-page print output, got ${sheetMatches?.length}`);
+  assert.ok(html.includes('class="warehouse-group"'), 'Must render Invoice-style warehouse groups');
+  assert.ok(html.includes('class="bill-block"'), 'Must render Invoice-style onhold bill blocks');
+  assert.ok(html.includes('class="bill-summary"'), 'Must render per-bill summary rows');
+  assert.ok(html.includes('Main Warehouse'), 'Main Warehouse heading must appear');
+  assert.ok(html.includes('West Warehouse'), 'West Warehouse heading must appear');
+  assert.ok(html.includes('HLD-2026-000101'), 'First onhold bill must appear');
+  assert.ok(html.includes('HLD-2026-000108'), 'Last onhold bill must appear');
+  assert.ok(html.includes('(Continued)'), 'Multi-page warehouse/bill breakdown must include continuation label');
+  assert.ok(html.includes('Net Onhold Bill Total'), 'Per-bill net total label must appear');
+  assert.ok(html.includes('Onhold Bills Total (8)'), 'Bottom totals must summarize all 8 onhold bills');
+  assert.ok(html.includes('23,800.00'), 'Net quotation total must reflect bill discount once (23,800.00)');
+  assert.ok(!html.includes('Overall Discount'), 'Must not double-count source bill discount as Overall Discount');
+  assert.ok(!html.includes('Valid Until:'), 'Must omit Valid Until when null');
+});

@@ -20,6 +20,8 @@ public class PdfController {
     private final com.nbh.erp.sales.service.InvoiceService invoiceService;
     private final com.nbh.erp.customer.service.CustomerService customerService;
     private final com.nbh.erp.user.repository.UserRepository userRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nbh.erp.quotation.service.QuotationService quotationService;
 
     @GetMapping("/invoices/{id}")
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
@@ -42,6 +44,26 @@ public class PdfController {
                 ? "Onhold Bill WH Review Copy-" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Colombo")) + "-" + bill.getHeldNumber() + ".pdf"
                 : "invoice-" + id + ".pdf";
         headers.set(HttpHeaders.CONTENT_DISPOSITION, disposition + "; filename=\"" + filename + "\"");
+
+        return ResponseEntity.ok().headers(headers).body(pdf);
+    }
+
+    @GetMapping("/quotations/{id}")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('QUOTATION')")
+    @Operation(summary = "Generate and stream or download PDF for customer quotation")
+    public ResponseEntity<byte[]> getQuotationPdf(
+            @PathVariable Long id,
+            @RequestParam(value = "download", defaultValue = "true") boolean download
+    ) {
+        var quotation = quotationService.getQuotationById(id);
+        byte[] pdf = pdfService.generateQuotationPdf(id);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        String disposition = download ? "attachment" : "inline";
+        String safeNumber = java.util.Objects.toString(quotation.getQuotationNumber(), "QT-" + id)
+                .replaceAll("[^A-Za-z0-9._-]", "_");
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, disposition + "; filename=\"Quotation-" + safeNumber + ".pdf\"");
 
         return ResponseEntity.ok().headers(headers).body(pdf);
     }

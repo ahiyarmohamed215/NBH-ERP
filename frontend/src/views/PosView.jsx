@@ -12,6 +12,7 @@ import {
   customerTargetApi,
   customerMonthlyRangeApi,
   deliveryRouteApi,
+  getAccessToken,
   printPdfDocument,
 } from '../api/apiClient';
 import {saveSplitHeld} from '../api/heldBillApi.js';
@@ -93,9 +94,17 @@ export default function PosView({ onExitPos, onNavigate }) {
   const { user } = useAuth();
   const isSupervisor = user?.roles?.includes('ROLE_SUPER_ADMIN') || user?.roles?.includes('ROLE_ADMIN') || user?.permissions?.includes('SALES_VIEW_ALL');
 
+  const createCartSessionId=()=>globalThis.crypto?.randomUUID?.() || `pos_${Date.now()}_${Math.random().toString(36).slice(2,12)}`;
   const draftKey=`nbh_pos_working_bill_${user?.username || 'cashier'}`;
+  const cartSessionStorageKey=`nbh_pos_cart_session_${user?.username || 'cashier'}`;
+  const readStoredCartSession=()=>{try{return window?.sessionStorage?.getItem(cartSessionStorageKey) || null;}catch{return null;}};
+  const writeStoredCartSession=id=>{try{if(id)window?.sessionStorage?.setItem(cartSessionStorageKey,id);else window?.sessionStorage?.removeItem(cartSessionStorageKey);}catch{}};
+  const cartSessionRef=useRef(null);
+  if(!cartSessionRef.current)cartSessionRef.current=createCartSessionId();
   const [activeBillId,setActiveBillId]=useState(null);
   const activeBillRef=useRef(null),savingBillRef=useRef(false),reservedLinesRef=useRef([]);
+  const [stagingStockError,setStagingStockError]=useState('');
+  const [editStockError,setEditStockError]=useState('');
   const [savingBill,setSavingBill]=useState(false);
   const [checkingBill,setCheckingBill]=useState(true);
   const [billCheckFailed,setBillCheckFailed]=useState(false);
@@ -130,7 +139,7 @@ export default function PosView({ onExitPos, onNavigate }) {
   const stockLimitsSequence=useRef(0);
   const refreshStockLimits=async()=>{
     const sequence=++stockLimitsSequence.current;
-    try{const response=await salesApi.getPosStockLimits({excludeId:activeBillRef.current || undefined});if(sequence!==stockLimitsSequence.current)return;const data=response.data?.data || response.data;setStockLimits(Array.isArray(data)?data:[]);setStockLimitError('');}
+    try{const response=await salesApi.getPosStockLimits({excludeId:activeBillRef.current || undefined,excludeSessionId:cartSessionRef.current || undefined});if(sequence!==stockLimitsSequence.current)return;const data=response.data?.data || response.data;setStockLimits(Array.isArray(data)?data:[]);setStockLimitError('');}
     catch{if(sequence===stockLimitsSequence.current)setStockLimitError('Unable to check your stock allocation. Refresh stock to try again.');}
     finally{if(sequence===stockLimitsSequence.current)setLoadingStockLimits(false);}
   };
@@ -330,12 +339,57 @@ export default function PosView({ onExitPos, onNavigate }) {
   useDataSync(() => loadInitialData(true), ['erp:customers_updated'], [], ['customers','inventory']);
   useDataSync(() => refreshCustomerCredit(), ['erp:payments_updated','erp:sales_updated','erp:customers_updated','erp:customer_groups_updated'], [], ['payments','sales','customers','customer-groups']);
   useDataSync(() => setProgressVersion(value=>value+1), ['erp:targets_updated','erp:sales_updated'], [], ['targets','sales','customers']);
-  // POS has no recoverable drafts: clear only this staff member's old,
-  // unpublished bills through the service so their reservations are released.
+  const toReservationItems=lines=>{
+    const grouped=new Map();
+    for(const line of lines){
+      const key=`${line.warehouseId}:${line.productId}`;
+      const existing=grouped.get(key);
+      const qty=Number(line.quantity || 0)+(existing ? existing.quantity : 0);
+      grouped.set(key,{warehouseId:line.warehouseId,productId:line.productId,quantity:Number(qty.toFixed(2))});
+    }
+    return [...grouped.values()];
+  };
+  const applyBalanceSnapshots=snapshots=>{
+    refreshSequence.current++;
+    setStockBalances(previous=>{
+      const next=Array.isArray(previous)?[...previous]:[];
+      for(const snap of snapshots){
+        const idx=next.findIndex(b=>String(b.productId ?? b.product?.id)===String(snap.productId) && String(b.warehouseId ?? b.warehouse?.id)===String(snap.warehouseId));
+        if(idx>=0){
+          next[idx]={...next[idx],quantity:snap.quantity,reservedQuantity:snap.reservedQuantity,availableQuantity:snap.availableQuantity};
+        } else {
+          next.push(snap);
+        }
+      }
+      return next;
+    });
+  };
+  const releaseSessionKeepalive=()=>{
+    if(!reservedLinesRef.current.length)return;
+    const sessionId=cartSessionRef.current;
+    const token=typeof getAccessToken==='function'?getAccessToken():null;
+    if(!sessionId || !token || typeof fetch!=='function')return;
+    const origin=(import.meta.env?.VITE_API_URL || '').replace(/\/$/,'');
+    try{
+      fetch(`${origin}/api/v1/invoices/pos/cart-reservations/${encodeURIComponent(sessionId)}`,{
+        method:'DELETE',
+        keepalive:true,
+        credentials:'include',
+        headers:{Authorization:`Bearer ${token}`,'X-Requested-With':'XMLHttpRequest'},
+      }).catch(()=>{});
+    }catch{}
+  };
+  // POS has no recoverable drafts: release any orphaned same-tab cart hold and
+  // clear this staff member's old, unpublished bills so their reservations are freed.
   useEffect(()=>{
     let alive=true;
     const prepare=async()=>{
       localStorage.removeItem(draftKey);
+      const previousSession=readStoredCartSession();
+      if(previousSession && previousSession!==cartSessionRef.current && typeof salesApi.releaseCartReservations==='function'){
+        await salesApi.releaseCartReservations(previousSession,{skipGlobalErrorToast:true}).catch(()=>{});
+      }
+      writeStoredCartSession(null);
       try {
         const response=await salesApi.getHeld();const data=response.data?.data || response.data;
         const previous=Array.isArray(data)?data:data?.content || [];
@@ -348,7 +402,38 @@ export default function PosView({ onExitPos, onNavigate }) {
     preparePosRef.current.then(()=>{if(alive)setCheckingBill(false);}).catch(error=>{if(alive){setBillCheckFailed(true);setCheckingBill(false);addToast(error.response?.data?.message || 'Unable to prepare a fresh POS bill. Reload to try again.','error');}});
     return()=>{alive=false;};
   },[]);
-  const billPayload=(lines,hold=true)=>({warehouseId:lines[0]?.warehouseId,customerId:selectedCustomerId,deliveryRouteId:selectedRouteId || undefined,hold,reserveStock:true,expectedVersion:billVersionRef.current,taxRate:0,
+  useEffect(()=>{
+    const handleUnload=()=>releaseSessionKeepalive();
+    window.addEventListener('pagehide',handleUnload);
+    window.addEventListener('beforeunload',handleUnload);
+    return()=>{
+      window.removeEventListener('pagehide',handleUnload);
+      window.removeEventListener('beforeunload',handleUnload);
+      releaseSessionKeepalive();
+    };
+  },[]);
+  useEffect(()=>{
+    if(!cart.length || typeof salesApi.heartbeatCartReservations!=='function')return;
+    let alive=true;
+    const ping=async()=>{
+      if(!alive || !reservedLinesRef.current.length || savingBillRef.current || holdingCartRef.current)return;
+      try{
+        const response=await salesApi.heartbeatCartReservations(cartSessionRef.current,{skipGlobalErrorToast:true});
+        const payload=response?.data?.data ?? response?.data;
+        if(alive && payload && payload.active===false && reservedLinesRef.current.length){
+          reservedLinesRef.current=[];
+          writeStoredCartSession(null);
+          await refreshStock().catch(()=>{});
+          addToast('Your temporary stock reservation expired while inactive. Stock has been refreshed.','warning');
+        }
+      }catch{}
+    };
+    const timer=setInterval(ping,60000);
+    const onVisible=()=>{if(document.visibilityState==='visible')ping();};
+    document.addEventListener('visibilitychange',onVisible);
+    return()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
+  },[cart.length]);
+  const billPayload=(lines,hold=true)=>({warehouseId:lines[0]?.warehouseId,customerId:selectedCustomerId,deliveryRouteId:selectedRouteId || undefined,hold,reserveStock:true,cartSessionId:cartSessionRef.current,expectedVersion:billVersionRef.current,taxRate:0,
     discountAmount:Math.min(lines.reduce((sum,line)=>sum+Number(line.total),0),Math.max(0,Number(discountAmount)||0)),
     items:lines.map(line=>({
       productId:line.productId,
@@ -358,21 +443,43 @@ export default function PosView({ onExitPos, onNavigate }) {
       discountRate:Number(line.discountRate || 0),
       discountAmount:Number(Number(line.discountAmount || 0).toFixed(2))
     }))});
-  // Product additions and edits stay in memory until Save Onhold Bill.
-  const commitCart=async lines=>{
+  // Reserve/update/release temporary stock on the server whenever the POS table changes.
+  const commitCart=async(lines,{onError}={})=>{
     if(savingBillRef.current || checkingBill || billCheckFailed)return false;
-    if(lines.length){
-      setCart(lines);return true;
-    }
     savingBillRef.current=true;setSavingBill(true);
     try {
+      if(lines.length){
+        const response=await salesApi.syncCartReservations(cartSessionRef.current,toReservationItems(lines),{skipGlobalErrorToast:true});
+        const payload=response?.data?.data ?? response?.data;
+        if(Array.isArray(payload?.balances)){
+          reservedLinesRef.current=Array.isArray(payload.items)?payload.items:toReservationItems(lines);
+          writeStoredCartSession(cartSessionRef.current);
+          applyBalanceSnapshots(payload.balances);
+        }
+        setCart(lines);
+        return true;
+      }
+      if(reservedLinesRef.current.length && typeof salesApi.releaseCartReservations==='function'){
+        const response=await salesApi.releaseCartReservations(cartSessionRef.current,{skipGlobalErrorToast:true});
+        const payload=response?.data?.data ?? response?.data;
+        if(Array.isArray(payload?.balances))applyBalanceSnapshots(payload.balances);
+      }
       if(activeBillRef.current)await salesApi.cancelHeld(activeBillRef.current,{expectedVersion:billVersionRef.current,reason:'Unfinished POS bill discarded.'});
       activeBillRef.current=null;reservedLinesRef.current=[];billVersionRef.current=null;
-      setActiveBillId(null);setCart([]);setDiscountAmount(0);await refreshStock();return true;
-    }catch(error){addToast(error.response?.data?.message || error.message || 'Unable to clear the bill. Try again.','error');return false;}
-    finally{savingBillRef.current=false;setSavingBill(false);}
+      writeStoredCartSession(null);
+      cartSessionRef.current=createCartSessionId();
+      setActiveBillId(null);setCart([]);setDiscountAmount(0);setStagingStockError('');setEditStockError('');
+      await refreshStock().catch(()=>{});
+      return true;
+    }catch(error){
+      const message=error?.response?.data?.message || error?.friendlyMessage || error?.message || (lines.length?'Unable to reserve stock for this product. Please try again.':'Unable to clear the bill. Try again.');
+      if(lines.length)await refreshStock().catch(()=>{});
+      if(onError)onError(message,error);
+      else addToast(message,'error');
+      return false;
+    }finally{savingBillRef.current=false;setSavingBill(false);}
   };
-  const resetWorkingBill=()=>{activeBillRef.current=null;reservedLinesRef.current=[];billVersionRef.current=null;setActiveBillId(null);setCart([]);setDiscountAmount(0);setStagedItem(null);localStorage.removeItem(draftKey);};
+  const resetWorkingBill=()=>{activeBillRef.current=null;reservedLinesRef.current=[];billVersionRef.current=null;writeStoredCartSession(null);cartSessionRef.current=createCartSessionId();setActiveBillId(null);setCart([]);setDiscountAmount(0);setStagedItem(null);setStagingStockError('');setEditStockError('');localStorage.removeItem(draftKey);};
 
   const getProductBrandName = (prod) => {
     if (!prod) return '';
@@ -413,7 +520,10 @@ export default function PosView({ onExitPos, onNavigate }) {
     setStagedItem(previous=>{
       if(!previous)return previous;
       const available=getProductStockInWarehouse(previous.product.id,previous.warehouseId);
-      return available===previous.realQuantity?previous:{...previous,realQuantity:available};
+      const ownQty=Number(cart.find(line=>String(line.productId)===String(previous.product.id) && String(line.warehouseId)===String(previous.warehouseId))?.quantity || 0);
+      const nextQuota=previous.quotaInfo?.quotaRestricted?{...previous.quotaInfo,remainingQuantity:available+ownQty}:previous.quotaInfo;
+      if(available===previous.realQuantity && nextQuota?.remainingQuantity===previous.quotaInfo?.remainingQuantity)return previous;
+      return {...previous,realQuantity:available,quotaInfo:nextQuota};
     });
     setEditingCartItem(previous=>{
       if(!previous)return previous;
@@ -421,7 +531,7 @@ export default function PosView({ onExitPos, onNavigate }) {
       const available=getProductStockInWarehouse(previous.productId,previous.warehouseId)+Number(own?.quantity || 0);
       return available===previous.availableQty?previous:{...previous,availableQty:available};
     });
-  },[stockBalances,stockLimits,loadingStockLimits,stockLimitError]);
+  },[stockBalances,stockLimits,loadingStockLimits,stockLimitError,cart]);
 
   // Helper for total product stock across all warehouses
   const getProductTotalStock = (productId) => {
@@ -736,6 +846,7 @@ export default function PosView({ onExitPos, onNavigate }) {
     const restricted=allocationBudget(product.id,stockLimits,cart);
     const quotaInfo=restricted?{quotaRestricted:true,remainingQuantity:realQty+Number(cart.find(line=>String(line.productId)===String(product.id) && String(line.warehouseId)===String(autoWarehouse?.id))?.quantity || 0)}:null;
 
+    setStagingStockError('');
     setStagedItem({
       product,
       availableWarehouses: availableWhs,
@@ -844,6 +955,7 @@ export default function PosView({ onExitPos, onNavigate }) {
 
   const handleStagedQtyChange = (qtyVal) => {
     if (!stagedItem) return;
+    if (stagingStockError) setStagingStockError('');
     if (qtyVal === '' || qtyVal === null || qtyVal === undefined) {
       setStagedItem((prev) => ({
         ...prev,
@@ -888,7 +1000,14 @@ export default function PosView({ onExitPos, onNavigate }) {
     }
     const error=numberError(numQty,'Quantity',{positive:true,decimals:2});if(error){addToast(error,'error');return;}
     const available=getProductStockInWarehouse(stagedItem.product.id,stagedItem.warehouseId);
-    if(numQty>available){addToast(`Only ${available} units are available. Refresh and lower the quantity.`,'error');return;}
+    if(numQty>available){
+      const msg=`Only ${available} ${available===1?'unit':'units'} available. Lower the quantity to continue.`;
+      setStagingStockError(msg);
+      addToast(msg,'error');
+      qtyInputRef.current?.focus();
+      qtyInputRef.current?.select();
+      return;
+    }
     const existing=cart.find(line=>String(line.productId)===String(stagedItem.product.id) && String(line.warehouseId)===String(stagedItem.warehouseId));
     const quantity=numQty+Number(existing?.quantity || 0);
     const discAmt = Number(stagedItem.discountAmount) || 0;
@@ -918,7 +1037,17 @@ export default function PosView({ onExitPos, onNavigate }) {
     const item=existing?{...existing,quantity,discountRate:totalRate,discountAmount:totalCash,total:lineTotal}:
       {id:`${stagedItem.product.id}_${stagedItem.warehouseId}`,productId:stagedItem.product.id,sku:stagedItem.product.sku,name:stagedItem.product.name,brandName:stagedBrand,categoryName:stagedCat,unitOfMeasure:stagedItem.product.unitOfMeasure,warehouseId:stagedItem.warehouseId,warehouseCode:stagedItem.warehouseCode,warehouseName:stagedItem.warehouseName,unitPrice:stagedItem.salesPrice,quantity,discountRate:discRate,discountAmount:discAmt,total:lineTotal,availableQty:stagedItem.realQuantity,quotaInfo:stagedItem.quotaInfo};
     const next=existing?cart.map(line=>line.id===existing.id?item:line):[...cart,item];
-    if(await commitCart(next)){setStagedItem(null);setCatalogSearch('');catalogSearchInputRef.current?.focus();}
+    const ok=await commitCart(next,{
+      onError:(message)=>{
+        setStagingStockError(message);
+        addToast(message,'error');
+        setTimeout(()=>{
+          qtyInputRef.current?.focus();
+          qtyInputRef.current?.select();
+        },0);
+      },
+    });
+    if(ok){setStagingStockError('');setStagedItem(null);setCatalogSearch('');catalogSearchInputRef.current?.focus();}
   };
 
   const removeFromCart = (lineId) => {
@@ -946,6 +1075,7 @@ export default function PosView({ onExitPos, onNavigate }) {
     const gross = Number((Number(item.quantity) * Number(item.unitPrice)).toFixed(2));
     const rate = item.discountRate != null ? item.discountRate : '';
     const amt = item.discountAmount != null ? item.discountAmount : '';
+    setEditStockError('');
     setEditingCartItem({
       ...item,
       availableQty: Number(item.quantity) + getProductStockInWarehouse(item.productId, item.warehouseId),
@@ -955,10 +1085,11 @@ export default function PosView({ onExitPos, onNavigate }) {
       editTotal: item.total != null ? item.total : gross,
     });
   };
-  const closeCartItemEditor=()=>{if(savingBillRef.current)return;setEditingCartItem(null);catalogSearchInputRef.current?.focus();catalogSearchInputRef.current?.select();};
+  const closeCartItemEditor=()=>{if(savingBillRef.current)return;setEditStockError('');setEditingCartItem(null);catalogSearchInputRef.current?.focus();catalogSearchInputRef.current?.select();};
 
   const handleEditCartItemQtyChange = (val) => {
     if (!editingCartItem) return;
+    if (editStockError) setEditStockError('');
     if (val === '') {
       setEditingCartItem((prev) => ({
         ...prev,
@@ -1092,7 +1223,13 @@ export default function PosView({ onExitPos, onNavigate }) {
 
     const lineTotal = Math.max(0, Number((gross - totalDisc).toFixed(2)));
     const next=cart.map(item=>item.id===editingCartItem.id?{...item,quantity:numQty,discountRate:discRate,discountAmount:discAmt,total:lineTotal}:item);
-    if(await commitCart(next))closeCartItemEditor();
+    const ok=await commitCart(next,{
+      onError:(message)=>{
+        setEditStockError(message);
+        addToast(message,'error');
+      },
+    });
+    if(ok)closeCartItemEditor();
   };
   const clearCart=()=>{if(cart.length && !savingBillRef.current)setShowClearConfirmation(true);};
   const exitFreshPos=()=>{resetWorkingBill();onExitPos?.();};
@@ -1203,6 +1340,7 @@ export default function PosView({ onExitPos, onNavigate }) {
           return;
         }
         if (stagedItem) {
+          setStagingStockError('');
           setStagedItem(null);
           catalogSearchInputRef.current?.focus();
           return;
@@ -2058,6 +2196,7 @@ export default function PosView({ onExitPos, onNavigate }) {
                 <button
                   type="button"
                   onClick={() => {
+                    setStagingStockError('');
                     setStagedItem(null);
                     catalogSearchInputRef.current?.focus();
                   }}
@@ -2161,7 +2300,7 @@ export default function PosView({ onExitPos, onNavigate }) {
                     padding: '0 10px',
                     fontWeight: 700,
                     fontSize: '0.86rem',
-                    border: `1px solid ${stagedItem ? '#cbd5e1' : '#e2e8f0'}`,
+                    border: `1px solid ${stagingStockError ? '#dc2626' : (stagedItem ? '#cbd5e1' : '#e2e8f0')}`,
                     background: stagedItem ? '#ffffff' : '#f8fafc',
                     MozAppearance: 'textfield',
                   }}
@@ -2327,6 +2466,28 @@ export default function PosView({ onExitPos, onNavigate }) {
                 </button>
               </div>
             </div>
+            {stagedItem && stagingStockError && (
+              <div
+                role="alert"
+                className="pos-staging-stock-error"
+                style={{
+                  marginTop: '6px',
+                  padding: '4px 8px',
+                  borderRadius: '4px',
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <AlertCircle size={13} style={{ flexShrink: 0 }} />
+                <span>{stagingStockError}</span>
+              </div>
+            )}
           </div>
 
           {/* 2. Added Products Table (Cart) (Scrollable internally with Delete icon in action col) */}
@@ -2660,7 +2821,7 @@ export default function PosView({ onExitPos, onNavigate }) {
       {showBillRemarks && <PosBillRemarksDialog customerName={selectedCustomer?.name} total={netTotal} busy={isHoldingCart || savingBill} onClose={()=>{if(!holdingCartRef.current)setShowBillRemarks(false);}} onConfirm={submitHeldCart}/>}
       {viewedCartItem && <PosCartItemDetails item={viewedCartItem} busy={savingBill || checkingBill || billCheckFailed} onClose={()=>setViewingCartItemId(null)} onEdit={()=>{setViewingCartItemId(null);handleOpenEditCartItem(viewedCartItem);}} onDelete={()=>{setViewingCartItemId(null);requestCartRemoval(cart.findIndex(item=>item.id===viewedCartItem.id));}}/>}
 
-      {editingCartItem && <PosLineEditor item={editingCartItem} busy={savingBill} onQty={handleEditCartItemQtyChange} onRate={handleEditCartItemDiscRateChange} onAmount={handleEditCartItemDiscAmtChange} onSave={handleSaveEditCartItem} onClose={closeCartItemEditor}/>}
+      {editingCartItem && <PosLineEditor item={editingCartItem} busy={savingBill} error={editStockError} onQty={handleEditCartItemQtyChange} onRate={handleEditCartItemDiscRateChange} onAmount={handleEditCartItemDiscAmtChange} onSave={handleSaveEditCartItem} onClose={closeCartItemEditor}/>}
     </div>
   );
 }

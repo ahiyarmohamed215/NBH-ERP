@@ -63,7 +63,7 @@ public class RoleController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ROLE')")
     @Operation(summary = "Create a custom user role with permissions and assigned employees")
     public ResponseEntity<ApiResponse<RoleDto>> createRole(@Valid @RequestBody CreateRoleRequest request) {
         RoleDto created = roleService.createRole(request);
@@ -71,7 +71,7 @@ public class RoleController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('ROLE')")
     @Operation(summary = "Update custom role permissions, description, and assigned employees")
     public ResponseEntity<ApiResponse<RoleDto>> updateRole(
             @PathVariable Long id,
@@ -82,7 +82,7 @@ public class RoleController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('ROLE') or T(com.nbh.erp.security.SecurityUtils).canDelete('ROLE')")
     @Operation(summary = "Change role status with reason")
     public ResponseEntity<ApiResponse<RoleDto>> changeStatus(
             @PathVariable Long id,
@@ -93,7 +93,7 @@ public class RoleController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','ROLE_MANAGE','USER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('ROLE')")
     @Operation(summary = "Delete a custom role")
     public ResponseEntity<Void> deleteRole(@PathVariable Long id) {
         roleService.deleteRole(id);

@@ -197,11 +197,12 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
  const onTrip = Boolean(initialDeliveryId && initialCustomerId && (initialTripInvoiceId || reviewMode));
  const isEditing = Boolean(initialReturn?.id);
  const isDraft = initialReturn?.status==='DRAFT';
+ const [viewOnly,setViewOnly]=useState(()=>Boolean(onTrip && !reviewMode && initialDraft?.lines?.length>0));
  const [customers,setCustomers]=useState([]),[customerId,setCustomerId]=useState(initialCustomerId?String(initialCustomerId):'');
  const createKey=useRef(null);
  const initialProductOpened=useRef(false);
  const [removeItem,setRemoveItem]=useState(null),[viewItem,setViewItem]=useState(null),[viewInvoice,setViewInvoice]=useState(null);
- const [query,setQuery]=useState(''),[sources,setSources]=useState([]),[selected,setSelected]=useState(null),[quantity,setQuantity]=useState(''),[condition,setCondition]=useState('RESTOCKABLE'),[items,setItems]=useState([]);
+ const [query,setQuery]=useState(''),[sources,setSources]=useState([]),[catalogProducts,setCatalogProducts]=useState([]),[selected,setSelected]=useState(null),[quantity,setQuantity]=useState(''),[condition,setCondition]=useState('RESTOCKABLE'),[items,setItems]=useState([]);
  const [reason,setReason]=useState(''),[reasons,setReasons]=useState([]),[reasonsLoading,setReasonsLoading]=useState(true),[reasonLoadError,setReasonLoadError]=useState(''),[reasonRetry,setReasonRetry]=useState(0);
  const [showReason,setShowReason]=useState(false),[reasonSaving,setReasonSaving]=useState(false),[reasonSaveError,setReasonSaveError]=useState('');
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[required,setRequired]=useState(false),[entryHint,setEntryHint]=useState(''),[retry,setRetry]=useState(0);
@@ -377,6 +378,21 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
 
  const productSearchQuery = (selected && !query ? '' : query).trim().toLowerCase();
 
+ useEffect(()=>{
+  if(!customerId){setCatalogProducts([]);return;}
+  let active=true;
+  const timer=setTimeout(()=>{
+   Promise.resolve(salesReturnApi.searchProducts?.(productSearchQuery)).then(response=>{
+    if(!active)return;
+    const rows=unwrap(response);
+    setCatalogProducts(Array.isArray(rows)?rows:rows?.content || []);
+   }).catch(()=>{
+    if(active)setCatalogProducts([]);
+   });
+  },productSearchQuery ? 150 : 0);
+  return()=>{active=false;clearTimeout(timer);};
+ },[customerId,productSearchQuery]);
+
  const invoicedProducts=Object.values(sources.reduce((map,line)=>{
   const entry=map[line.productId] ||= {id:line.productId,name:line.productName,sku:line.productSku,status:line.productStatus,available:0,lines:[]};
   entry.available=Number((entry.available+Number(line.availableQuantity)).toFixed(3));
@@ -384,7 +400,14 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
   return map;
  },{}));
 
- const products=invoicedProducts
+ const allAvailableProducts = [...invoicedProducts];
+ for(const p of catalogProducts){
+  if(!allAvailableProducts.some(existing=>String(existing.id)===String(p.id))){
+   allAvailableProducts.push({id:p.id,name:p.name,sku:p.sku || '',status:p.status,available:0,lines:[]});
+  }
+ }
+
+ const products=allAvailableProducts
   .filter(product=>(!product.status || String(product.status).toUpperCase()!=='DRAFT') && (!items.some(item=>String(item.productId)===String(product.id)) || String(product.id)===String(editingProductId)) && (product.name+' '+product.sku).toLowerCase().includes(productSearchQuery));
 
  const quantityError=numberError(quantity,'Return quantity',{positive:true,decimals:3});
@@ -412,11 +435,17 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
 
  const selectProduct=product=>{
   setSelected(product);
-  if(condition==='REJECTED' && !editingProductId){
-    setCondition('RESTOCKABLE');
-  }
-  if(reason.trim().toLowerCase()==='no invoice'){
-    setReason('');
+  const hasInvoice = Boolean(product?.lines?.length);
+  if(!hasInvoice){
+    setCondition('REJECTED');
+    if(!reason.trim()) setReason('No invoice');
+  } else {
+    if(condition==='REJECTED' && !editingProductId){
+      setCondition('RESTOCKABLE');
+    }
+    if(reason.trim().toLowerCase()==='no invoice'){
+      setReason('');
+    }
   }
   setQuery('');
   setEntryHint('');
@@ -464,16 +493,19 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
 
  const add=()=>{
   setEntryHint('');
-  if(!selected){setEntryHint('Choose a product from this customer\'s On Delivery, Delivered, or Pickup invoices.');return;}
+  if(!selected){setEntryHint('Choose a product from the list.');return;}
   if(isEditing && !isDraft){
    const originalProducts=new Set((initialReturn.items || []).map(item=>String(item.productId)));
    if(originalProducts.size===1 && !originalProducts.has(String(selected.id))){setEntryHint('This SR belongs to one product. Create a new sales return for another product.');return;}
   }
-  if(!selected.lines || !selected.lines.length){setEntryHint('Only products from On Delivery, Delivered, or Pickup invoices for this customer can be added to a sales return.');return;}
+  const hasInvoice = Boolean(selected.lines && selected.lines.length);
+  if(!hasInvoice && condition!=='REJECTED'){setEntryHint('Products without an invoice can only be added as Rejected.');return;}
   if(!reason.trim()){setEntryHint('Choose a return reason before adding this product.');return;}
   if(quantityError){setEntryHint(quantityError);return;}
-  if(preview && preview.uncovered>0){setEntryHint('Only '+selected.available+' units remain returnable on eligible invoices.');return;}
-  const itemPlan = preview;
+  if(hasInvoice && preview && preview.uncovered>0){setEntryHint('Only '+selected.available+' units remain returnable on eligible invoices.');return;}
+  const itemPlan = hasInvoice
+    ? preview
+    : { total: 0, lines: [{ productId: selected.id, returnQuantity: Number(quantity), returnAmount: 0 }], uncovered: 0 };
   const newItem = { productId: selected.id, productName: selected.name, productSku: selected.sku, quantity: Number(quantity), conditionType: condition, reason: reason.trim(), plan: itemPlan };
   if(editingProductId) {
    setItems(previous=>previous.map(it=>it.productId===editingProductId ? newItem : it));
@@ -621,22 +653,22 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
   return Number(Math.max(0,gross-Number(line.returnAmount || 0)).toFixed(2));
  };
 
- return <form className="grn-page grn-form sales-return-workspace" aria-label="New sales return" noValidate onSubmit={save}>
+ return <form className={`grn-page grn-form sales-return-workspace${viewOnly ? ' sales-return-view-only' : ''}`} aria-label={viewOnly ? 'View sales return' : 'New sales return'} noValidate onSubmit={save}>
   <header className="sales-return-editor-header">
     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
      <div className="sales-return-header-icon-box">
       <RotateCcw size={20}/>
      </div>
      <div>
-      <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: 0, fontWeight: 700 }}>{reviewMode ? `Review Sales Return${initialDraft?.deliveryNumber ? `: ${initialDraft.deliveryNumber}` : ''}` : isDraft ? `Sales Return Draft: ${initialReturn.returnNumber}` : isEditing ? `Edit Sales Return: ${initialReturn.returnNumber}` : onTrip ? 'Send to Sales Return Review' : 'New Sales Return'}</h2>
-      {onTrip && <p className="erp-page-description">{[reviewMode ? initialDraft?.invoiceNumber : null, deliveryCustomerName].filter(Boolean).join(' · ')}</p>}
+      <h2 className="erp-dialog-title" style={{ color: '#0f172a', margin: 0, fontWeight: 700 }}>{viewOnly ? 'View Sales Return' : reviewMode ? `Review Sales Return${initialDraft?.deliveryNumber ? `: ${initialDraft.deliveryNumber}` : ''}` : isDraft ? `Sales Return Draft: ${initialReturn.returnNumber}` : isEditing ? `Edit Sales Return: ${initialReturn.returnNumber}` : onTrip ? 'Send to Sales Return Review' : 'New Sales Return'}</h2>
+      {onTrip && <p className="erp-page-description">{[reviewMode || viewOnly ? initialDraft?.invoiceNumber : null, deliveryCustomerName].filter(Boolean).join(' · ')}</p>}
       {!onTrip && <p style={{ fontSize: 'var(--erp-text-small)', color: '#64748b', margin: '1px 0 0 0' }}>{isEditing ? 'Update returned quantities, conditions, or reasons.' : 'Search a customer and product, then choose the reason and condition.'}</p>}
      </div>
     </div>
     <button type="button" className="purchase-inspection-close" aria-label="Close sales return editor" disabled={busy || reasonSaving} onClick={onClose}><X size={18}/></button>
    </header>
   <div className="grn-form-body"><div className="grn-form-content"><div className="grn-workspace">
-    <fieldset className="grn-entry sales-return-entry" disabled={busy}>
+    {!viewOnly && <fieldset className="grn-entry sales-return-entry" disabled={busy}>
      <div className="sales-return-entry-scroll" role="region" aria-label="Sales return entry fields">
       <div className="sales-return-customer-date">
        <div className="sales-return-customer-field">
@@ -680,7 +712,7 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
             </button>
           )}
         </div>
-        {productOpen && <div id="return-product-results" className="purchase-product-results" role="listbox" aria-label="Products">{products.slice(0,40).map(product=><button key={product.id} role="option" aria-selected={selected?.id === product.id} type="button" className="sales-return-product-option" disabled={loading || Boolean(sourceLoadError)} onMouseDown={event=>event.preventDefault()} onClick={()=>selectProduct(product)}><span className="sales-return-product-name">{product.name}</span><span className="sales-return-product-code">{product.sku}</span></button>)}{!products.length && <p>{!customerId?'Choose a customer.':loading?'Loading customer invoices…':sourceLoadError?sourceLoadError:!sources.length?'No On Delivery, Delivered, or Pickup invoices with returnable products found for this customer.':'No products from eligible invoices match this search.'}</p>}</div>}
+        {productOpen && <div id="return-product-results" className="purchase-product-results" role="listbox" aria-label="Products">{products.slice(0,40).map(product=><button key={product.id} role="option" aria-selected={selected?.id === product.id} type="button" className="sales-return-product-option" disabled={loading || Boolean(sourceLoadError)} onMouseDown={event=>event.preventDefault()} onClick={()=>selectProduct(product)}><span className="sales-return-product-name">{product.name}</span><span className="sales-return-product-code">{product.sku}</span></button>)}{!products.length && <p>{!customerId?'Choose a customer.':loading?'Loading products…':sourceLoadError?sourceLoadError:'No matching products found.'}</p>}</div>}
        </div>
        <div className="sales-return-quantity-field">
         <label htmlFor="sales-return-quantity-input">Quantity *</label>
@@ -696,7 +728,7 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
       <section className="sales-return-source-preview sales-return-invoice-card" aria-label="Selected product invoice details">
         {selected ? (
           <>
-            {!selected.lines.length && <p className="sales-return-inline-warning" role="status">This product is not on any On Delivery, Delivered, or Pickup invoice for this customer.</p>}
+            {!selected.lines.length && <ReturnNotice label="No Invoice">No invoice found — this product is not on any On Delivery, Delivered, or Pickup invoice for this customer and can only be marked as Rejected.</ReturnNotice>}
             {selected.lines.length > 0 && previewLines.length > 0 && (
               <div className="sales-return-invoice-list-heading">
                 <strong>Source Invoices ({new Set(previewLines.map(line=>line.invoiceId || line.invoiceNumber)).size})</strong>
@@ -749,6 +781,7 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
         </div>
         <FilterSelect id="sales-return-product-reason" variant="field" searchable aria-label="Sales return reason" value={reason} disabled={reasonsLoading || busy} onChange={event=>{if(event.target.value==='__NEW_REASON__'){setReasonSaveError('');setShowReason(true);return;}setReason(event.target.value);setError('');}}>
           <option value="">{reasonsLoading?'Loading reasons…':'Select return reason'}</option>
+          {selected && !selected.lines?.length && <option value="No invoice">No invoice</option>}
           {reasons.filter(row => row.name.toLowerCase() !== 'no invoice').map(row=><option key={row.id} value={row.name}>{row.name}</option>)}
           <option value="__NEW_REASON__">+ Add New Reason...</option>
         </FilterSelect>
@@ -760,8 +793,8 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
          <label htmlFor="sales-return-product-condition">Condition *</label>
         </div>
         <FilterSelect id="sales-return-product-condition" variant="field" required searchable={false} aria-label="Returned product condition" value={condition} disabled={busy} onChange={event=>{setCondition(event.target.value);}}>
-         <option value="RESTOCKABLE">Good Return</option>
-         <option value="DAMAGED">Damaged</option>
+         <option value="RESTOCKABLE" disabled={Boolean(selected && !selected.lines?.length)}>Good Return</option>
+         <option value="DAMAGED" disabled={Boolean(selected && !selected.lines?.length)}>Damaged</option>
          <option value="REJECTED">Rejected</option>
         </FilterSelect>
        </div>
@@ -788,23 +821,32 @@ export default function SalesReturnWorkspace({onClose,onSaved,onDraftSaved,initi
         {entryHint && <ReturnNotice>{entryHint}</ReturnNotice>}
         {error && <ReturnNotice disabled={busy} retryLabel="Refresh eligible invoices" onRetry={customerId && error.includes('invoice')?()=>{setItems([]);resetEntry();setRetry(value=>value+1);}:undefined}>{error}</ReturnNotice>}
       </div>
-    </fieldset>
+    </fieldset>}
     <section className="grn-items sales-return-items" aria-label="Return invoice allocations">
+     {viewOnly && (
+       <dl className="sales-return-view-summary" aria-label="Sales return summary">
+         <div><dt>Customer</dt><dd>{deliveryCustomerName || '—'}</dd></div>
+         <div><dt>Invoice #</dt><dd>{initialDraft?.invoiceNumber || '—'}</dd></div>
+         <div><dt>Products</dt><dd>{items.length} ({Number(items.reduce((sum,item)=>sum+Number(item.quantity || 0),0).toFixed(3))} units)</dd></div>
+         <div><dt>Return Total</dt><dd><strong>{returnMoney(total)}</strong></dd></div>
+       </dl>
+     )}
      <div className="sales-return-table-heading"><h3>Return Products ({items.length})</h3><span className="sales-return-units">Total units: <strong>{Number(items.reduce((sum,item)=>sum+Number(item.quantity || 0),0).toFixed(3))}</strong></span></div>
-     <div className="grn-table-scroll erp-table-frame"><table className="erp-table sales-return-product-table"><thead><tr>{['Product Name / Code','Qty','Discount','Total','Condition','Action'].map(label=><th className={`erp-table-heading${['Qty','Discount','Total'].includes(label)?' erp-table-number':label==='Action'?' erp-table-actions':''}`} key={label} style={['Qty','Discount','Total','Action'].includes(label)?{textAlign:'right'}:undefined}>{label}</th>)}</tr></thead><tbody>{items.flatMap(item=>(item.plan.lines.length?item.plan.lines:[{returnQuantity:item.quantity,returnAmount:0,invoiceNumber:'No invoice'}]).map(line=>{
+     <div className="grn-table-scroll erp-table-frame"><table className="erp-table sales-return-product-table"><thead><tr>{(viewOnly?['Product Name / Code','Qty','Reason','Discount','Total','Condition']:['Product Name / Code','Qty','Discount','Total','Condition','Action']).map(label=><th className={`erp-table-heading${['Qty','Discount','Total'].includes(label)?' erp-table-number':label==='Action'?' erp-table-actions':''}`} key={label} style={['Qty','Discount','Total','Action'].includes(label)?{textAlign:'right'}:label==='Condition'?{textAlign:'center'}:undefined}>{label}</th>)}</tr></thead><tbody>{items.flatMap(item=>(item.plan.lines.length?item.plan.lines:[{returnQuantity:item.quantity,returnAmount:0,invoiceNumber:'No invoice'}]).map(line=>{
       const hasInvoice = Boolean(line.invoiceItemId || (line.invoiceNumber && line.invoiceNumber !== 'No invoice' && line.invoiceNumber !== 'Invoice quantity unavailable'));
       return (
         <tr key={item.productId+'-'+line.invoiceItemId} tabIndex={0} aria-label={`View return details ${item.productName}`} onClick={()=>setViewItem({item,line})} onKeyDown={event=>{if(event.target===event.currentTarget && ['Enter',' '].includes(event.key)){event.preventDefault();setViewItem({item,line});}}}>
           <td><strong className="sales-return-table-product-name">{item.productName}</strong><small className="sales-return-table-product-code">{item.productSku || item.productId}</small></td>
           <td style={{textAlign:'right'}}><span className="sales-return-row-qty"><strong>{line.returnQuantity}</strong></span>{(line.soldQuantity != null || line.availableQuantity != null) && <small className="sales-return-row-inv-qty" title="Quantity in source invoice">Inv: {line.soldQuantity ?? line.availableQuantity}</small>}</td>
+          {viewOnly && <td>{item.reason || '—'}</td>}
           <td style={{textAlign:'right'}}>{hasInvoice ? returnMoney(lineDiscount(line)) : '—'}</td>
           <td style={{textAlign:'right'}}><strong>{hasInvoice ? returnMoney(line.returnAmount) : '—'}</strong></td>
-          <td className="sales-return-table-condition"><StatusBadge status={item.conditionType==='RESTOCKABLE'?'GOOD_RETURN':item.conditionType} label={conditionLabel(item.conditionType)}/></td>
-          <td className="erp-table-actions" style={{textAlign:'right'}}><div className="sales-return-row-actions"><button type="button" className="erp-table-icon-action" disabled={busy} aria-label={'Edit '+item.productName} title="Edit product in return" onClick={event=>{event.stopPropagation();startEditItem(item);}}><Edit2 size={14}/></button><button type="button" className="erp-table-icon-action" data-tone="danger" disabled={busy} aria-label={'Delete '+item.productName} title="Delete product from return" onClick={event=>{event.stopPropagation();setRemoveItem(item);}}><Trash2 size={14}/></button></div></td>
+          <td className="sales-return-table-condition" style={{textAlign:'center'}}><StatusBadge status={item.conditionType==='RESTOCKABLE'?'GOOD_RETURN':item.conditionType} label={conditionLabel(item.conditionType)}/></td>
+          {!viewOnly && <td className="erp-table-actions" style={{textAlign:'right'}}><div className="sales-return-row-actions"><button type="button" className="erp-table-icon-action" disabled={busy} aria-label={'Edit '+item.productName} title="Edit product in return" onClick={event=>{event.stopPropagation();startEditItem(item);}}><Edit2 size={14}/></button><button type="button" className="erp-table-icon-action" data-tone="danger" disabled={busy} aria-label={'Delete '+item.productName} title="Delete product from return" onClick={event=>{event.stopPropagation();setRemoveItem(item);}}><Trash2 size={14}/></button></div></td>}
         </tr>
       );
      }))}{!items.length && <tr><td colSpan={6} className="sales-return-products-empty"><div className="sales-return-empty-content"><span className="sales-return-empty-icon" aria-hidden="true"><FileText size={24}/></span><strong>No Return Products Added</strong><p>Select a customer and product, then choose the reason, condition and quantity. Click Add Product to include it here.</p></div></td></tr>}</tbody></table></div>
-    <footer className="grn-form-actions sales-return-actions"><span className="sales-return-footer-total" aria-live="polite">Return Total <strong>{returnMoney(total)}</strong></span><div><button type="button" className="erp-button allocation-secondary sales-return-cancel" disabled={busy} onClick={onClose}>Cancel</button>{!onTrip && (!isEditing || isDraft) && <button type="button" className="erp-button allocation-secondary sales-return-save-draft" disabled={busy || reasonSaving || !customerId || !items.length} onClick={saveDraft}>Save Draft</button>}<button type="submit" className="erp-button erp-button-primary allocation-primary" disabled={busy || loading || reasonSaving || Boolean(sourceLoadError)}>{busy?'Saving…':isEditing && !isDraft?'Update Return':(onTrip && !reviewMode)?'Send to Sales Return Review':'Create Sales Return'}</button></div></footer>
+    <footer className="grn-form-actions sales-return-actions"><span className="sales-return-footer-total" aria-live="polite">Return Total <strong>{returnMoney(total)}</strong></span><div><button type="button" className="erp-button allocation-secondary sales-return-cancel" disabled={busy} onClick={onClose}>{viewOnly ? 'Close' : 'Cancel'}</button>{viewOnly ? <button type="button" className="erp-button erp-button-primary allocation-primary" onClick={()=>setViewOnly(false)}><Edit2 size={15}/>Edit Sales Return</button> : <>{!onTrip && (!isEditing || isDraft) && <button type="button" className="erp-button allocation-secondary sales-return-save-draft" disabled={busy || reasonSaving || !customerId || !items.length} onClick={saveDraft}>Save Draft</button>}<button type="submit" className="erp-button erp-button-primary allocation-primary" disabled={busy || loading || reasonSaving || Boolean(sourceLoadError)}>{busy?'Saving…':isEditing && !isDraft?'Update Return':(onTrip && !reviewMode)?'Send to Sales Return Review':'Create Sales Return'}</button></>}</div></footer>
     </section>
 
 

@@ -123,7 +123,7 @@ test('trip payments and customer returns are recorded before the trip is complet
    assert.doesNotMatch(invoiceAmounts,/Invoice total|Total amount to pay|Remaining balance/);
    const minAlert=modal.querySelector('.trip-min-payment-alert');
    assert.ok(minAlert,'Minimum collection banner always shows above the table');
-   assert.match(minAlert.textContent,/Collect at least LKR 0\.00 \(LKR 0\.00 more needed\) to clear previous outstanding before marking Delivered\./);
+   assert.match(minAlert.textContent,/No previous outstanding due\. Ready to mark Delivered\./);
    const settlementTable=modal.querySelector('[aria-label="Outstanding invoices breakdown"]');
    assert.equal(minAlert.nextElementSibling,modal.querySelector('.trip-outstanding-breakdown'));
    assert.ok(settlementTable,'Settlement table always renders in the Delivered popup even without prior outstanding or advance');
@@ -180,6 +180,7 @@ test('trip payments and customer returns are recorded before the trip is complet
    await click(button('Delivered',host.querySelector('.trip-choice-dialog[open]')));
    await click(button('View Payment',host.querySelector('.trip-invoice-dialog[open]')));
    const paymentModal=host.querySelector('.trip-payment-dialog[open]');
+   await click(button('Edit Payment',paymentModal));
    await fill(paymentModal.querySelector('select'),method);
    assert.equal(paymentModal.querySelector('input[inputmode=decimal]').value,balance);
    await click(button('Record Payment Terms',paymentModal));
@@ -209,14 +210,16 @@ test('trip payments and customer returns are recorded before the trip is complet
   await click(button('Add Product',returnModal));
   await click(button('Send to Sales Return Review',returnModal));
   assert.doesNotMatch(totals(),/Sales returns/);
-  assert.match(host.querySelector('[aria-label="Pending sales return review"]').textContent,/Customer 2.*INV-2 · 1 item.*Pending Review/);
   assert.equal(submitted,undefined,'Entry saves do not complete the delivery');
   const reopenedAfterReturn=host.querySelector('.trip-invoice-dialog[open]');
   assert.ok(reopenedAfterReturn,'Saving a return brings back the invoice popup');
   assert.ok(button('View Sales Return',reopenedAfterReturn));
   assert.match(reopenedAfterReturn.querySelector('[aria-label="Invoice amounts"]').textContent,/PaidLKR 40\.00Sales return products1/);
   await click(button('Mark Delivered',reopenedAfterReturn));
-  assert.equal(host.querySelector('.trip-invoice-dialog[open]'),null,'Marking Delivered closes the popup and returns to the delivery invoice table');
+  const confirmDeliveredModal=host.querySelector('.trip-confirm-delivered-dialog[open]');
+  assert.ok(confirmDeliveredModal,'Clicking Mark Delivered opens confirmation popup');
+  await click(button('Confirm Delivered',confirmDeliveredModal));
+  assert.equal(host.querySelector('.trip-invoice-dialog[open]'),null,'Confirming Delivered closes the popup and returns to the delivery invoice table');
   assert.equal(rows[1].querySelector('.erp-status-badge').dataset.status,'DELIVERED');
   await click(rows[1]);
   const lockedModal=host.querySelector('.trip-invoice-dialog[open]');
@@ -231,6 +234,7 @@ test('trip payments and customer returns are recorded before the trip is complet
   await click(rows[0]);
   await click(button('Delivered',host.querySelector('.trip-choice-dialog[open]')));
   await click(button('Mark Delivered'));
+  await click(button('Confirm Delivered',host.querySelector('.trip-confirm-delivered-dialog[open]')));
   assert.equal(host.querySelector('.trip-invoice-dialog[open]'),null);
   await click(rows[2].querySelector('.trip-invoice-name'));
   const choiceForMissed=host.querySelector('.trip-choice-dialog[open]');
@@ -516,16 +520,18 @@ test('Invoice delivery dialog displays previous outstanding and FIFO settlement 
   const refreshedFirst=host.querySelector('.trip-invoice-dialog[open]');
   assert.equal(recordedPayloads[0].settlePreviousOutstanding,true);
   assert.match(refreshedFirst.querySelector('[aria-label="Outstanding invoices breakdown"]').textContent,/INV-OLD-1.*LKR 200\.00.*LKR 200\.00.*LKR 0\.00.*Paid/);
-  assert.match(refreshedFirst.querySelector('[aria-label="Recorded invoice payments and terms"]').textContent,/Applied to: INV-OLD-1 \(LKR 200\.00\) · INV-CUR-2 \(LKR 100\.00\)/);
   assert.match(refreshedFirst.querySelector('[aria-label="Invoice amounts"]').textContent,/Invoice numberINV-CUR-2Total bill amountLKR 570\.50/);
 
   await act(async()=>[...refreshedFirst.querySelectorAll('button')].find(b=>b.textContent.trim()==='View Payment').click());
   const secondPaymentModal=host.querySelector('.trip-payment-dialog[open]');
   assert.deepEqual(paymentSummary(secondPaymentModal),{
    'Remaining to collect':'LKR 270.50',
+   'Total bill':'LKR 570.50',
+   'Paid':'LKR 300.00',
   });
   assert.ok(secondPaymentModal.querySelector('.trip-min-payment-alert.is-clear'));
-  assert.match(secondPaymentModal.querySelector('.trip-min-payment-alert.is-clear').textContent,/LKR 0\.00 more needed/);
+  assert.match(secondPaymentModal.querySelector('.trip-min-payment-alert.is-clear').textContent,/Previous outstanding of LKR 200\.00 has already been collected\. Ready to mark Delivered\./);
+  await act(async()=>[...secondPaymentModal.querySelectorAll('button')].find(b=>b.textContent.trim()==='Edit Payment').click());
   await fill(secondPaymentModal.querySelector('select'),'CASH');
   await fill(secondPaymentModal.querySelector('input[inputmode=decimal]'),'350');
   await act(async()=>secondPaymentModal.querySelector('button[type="submit"]').click());

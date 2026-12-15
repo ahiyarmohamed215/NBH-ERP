@@ -3,6 +3,7 @@ package com.nbh.erp.quotation.controller;
 import com.nbh.erp.common.dto.ApiResponse;
 import com.nbh.erp.common.dto.PagedResponse;
 import com.nbh.erp.quotation.dto.CancelQuotationRequest;
+import com.nbh.erp.quotation.dto.CreateQuotationFromHeldRequest;
 import com.nbh.erp.quotation.dto.CreateQuotationRequest;
 import com.nbh.erp.quotation.dto.QuotationDto;
 import com.nbh.erp.quotation.service.QuotationService;
@@ -29,6 +30,47 @@ public class QuotationController {
 
     private final QuotationService quotationService;
 
+    @GetMapping("/reviewed-bills")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('QUOTATION')")
+    @Operation(summary = "List uninvoiced warehouse-reviewed onhold bills eligible for quotation")
+    public ResponseEntity<ApiResponse<QuotationService.ReviewedBillsResponse>> getReviewedHeldBills(
+            @RequestParam(required = false) Long customerId,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                quotationService.getReviewedHeldBills(customerId, query, startDate, endDate)));
+    }
+
+    @PostMapping("/from-held-bills")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('QUOTATION')")
+    @Operation(summary = "Create or save a draft customer quotation by combining warehouse-reviewed onhold bills")
+    public ResponseEntity<ApiResponse<QuotationDto>> createFromHeldBills(
+            @Valid @RequestBody CreateQuotationFromHeldRequest request
+    ) {
+        QuotationDto quotation = quotationService.createFromHeldBills(request);
+        String msg = "DRAFT".equals(quotation.getStatus())
+                ? "Quotation draft saved successfully"
+                : "Quotation created successfully";
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(msg, quotation));
+    }
+
+    @PutMapping("/{id}/from-held-bills")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('QUOTATION') or T(com.nbh.erp.security.SecurityUtils).canCreate('QUOTATION')")
+    @Operation(summary = "Update or finalize a draft held-bill customer quotation")
+    public ResponseEntity<ApiResponse<QuotationDto>> updateFromHeldBills(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateQuotationFromHeldRequest request
+    ) {
+        QuotationDto quotation = quotationService.updateFromHeldBills(id, request);
+        String msg = "DRAFT".equals(quotation.getStatus())
+                ? "Quotation draft updated successfully"
+                : "Quotation created successfully";
+        return ResponseEntity.ok(ApiResponse.ok(msg, quotation));
+    }
+
     @GetMapping
     @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('QUOTATION')")
     @Operation(summary = "Search quotations")
@@ -53,7 +95,7 @@ public class QuotationController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','QUOTATION_MANAGE','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('QUOTATION')")
     @Operation(summary = "Create quotation with backend number generation and calculations")
     public ResponseEntity<ApiResponse<QuotationDto>> createQuotation(@Valid @RequestBody CreateQuotationRequest request) {
         QuotationDto quotation = quotationService.createQuotation(request);
@@ -62,7 +104,7 @@ public class QuotationController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','QUOTATION_MANAGE','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('QUOTATION')")
     @Operation(summary = "Update existing quotation")
     public ResponseEntity<ApiResponse<QuotationDto>> updateQuotation(
             @PathVariable Long id,
@@ -73,7 +115,7 @@ public class QuotationController {
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','QUOTATION_MANAGE','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('QUOTATION')")
     @Operation(summary = "Cancel quotation with mandatory audit reason")
     public ResponseEntity<ApiResponse<QuotationDto>> cancelQuotation(
             @PathVariable Long id,
@@ -84,7 +126,7 @@ public class QuotationController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','QUOTATION_MANAGE','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('QUOTATION')")
     @Operation(summary = "Delete quotation")
     public ResponseEntity<ApiResponse<Void>> deleteQuotation(@PathVariable Long id) {
         quotationService.deleteQuotation(id);
@@ -92,7 +134,7 @@ public class QuotationController {
     }
 
     @PostMapping("/{id}/convert-to-invoice")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','QUOTATION_MANAGE','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES') or T(com.nbh.erp.security.SecurityUtils).canEdit('QUOTATION')")
     @Operation(summary = "Convert accepted quotation to commercial invoice")
     public ResponseEntity<ApiResponse<InvoiceDto>> convertToInvoice(
             @PathVariable Long id,

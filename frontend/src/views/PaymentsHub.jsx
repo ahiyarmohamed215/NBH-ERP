@@ -1,14 +1,23 @@
 import {useDataSync} from '../hooks/useDataSync';
-import {canWriteTab,hasPermission,canAccessTab} from '../utils/moduleAccess';
+import {canWriteTab,hasPermission,canAccessTab,canPerformAction} from '../utils/moduleAccess';
+import NoPermissionState from '../components/NoPermissionState';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import EmployeeDirectoryToolbar from '../components/EmployeeDirectoryToolbar';
 import FilterSelect from '../components/FilterSelect';
+import PaymentEditorWorkspace from '../components/PaymentEditorWorkspace';
+import PaymentDetailsDialog from '../components/PaymentDetailsDialog';
+import RefundEditorWorkspace from '../components/RefundEditorWorkspace';
+import RecordDetailsModal from '../components/RecordDetailsModal';
 import StatusBadge from '../components/StatusBadge';
 import SalesTableEmptyState from '../components/SalesTableEmptyState';
-import React, { useState, useEffect, useMemo } from 'react';
+import '../components/SupplierDetailsModal.css';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { formatBusinessDate, invoiceTotal } from '../utils/invoiceMapping';
+import { outstandingPaymentStatus } from '../utils/customerOutstanding';
 import { advanceOriginLabel, outstandingOriginLabel } from '../utils/invoiceBalanceOrigin';
+import { printCurrentDirectory, printDirectoryRow } from '../utils/printDirectory';
 import { salesApi, paymentApi, customerApi } from '../api/apiClient';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -22,6 +31,7 @@ import {
   Plus,
   X,
   Eye,
+  Edit2,
   CheckCircle,
   FileText,
   Calendar,
@@ -31,16 +41,19 @@ import {
 export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange }) {
   const { addToast } = useToast();
   const { user } = useAuth();
+  const { guardAction } = usePermissionGuard();
   const canEditPayment = canEditModule(user, 'PAYMENT');
 
   const PAYMENT_TABS = [
     { id: 'payments', label: 'Payments', icon: DollarSign },
-    { id: 'advance-payments', label: 'Advance Payment', icon: Tag },
+    { id: 'outstanding-payments', label: 'Outstanding Balance', icon: AlertCircle },
+    { id: 'advance-payments', label: 'Advance Balance', icon: Tag },
     { id: 'refunds', label: 'Refunds', icon: RotateCcw },
-    { id: 'outstanding-payments', label: 'Outstanding Payments', icon: AlertCircle },
   ];
 
   const [currentTab, setCurrentTab] = useModuleTab('payments',activeSubTab,'payments',user);
+  const canViewCurrentTab = canAccessTab(user, 'payments', currentTab);
+  const currentTabLabel = PAYMENT_TABS.find((t) => t.id === currentTab)?.label || 'Payments';
 
   useEffect(() => {
     if (activeSubTab && PAYMENT_TABS.some((t) => t.id === activeSubTab)) {
@@ -63,22 +76,27 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   const [isSavingPayment, setIsSavingPayment] = useState(false);
   const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('ALL');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('ALL');
+  const directoryRef = useRef(null);
+  const [selectedPayment, setSelectedPayment] = useState(null);
+  const [editingPayment, setEditingPayment] = useState(null);
+  const [isEditingPaymentDialog, setIsEditingPaymentDialog] = useState(false);
+  const [selectedAdvance, setSelectedAdvance] = useState(null);
+  const [selectedRefund, setSelectedRefund] = useState(null);
 
   // -------------------------------------------------------------
-  // STATE: ADVANCE PAYMENTS DATA & FILTERS
+  // STATE: ADVANCE BALANCE DATA & FILTERS
   // -------------------------------------------------------------
   const [advances, setAdvances] = useState([]);
   const [loadingAdvances, setLoadingAdvances] = useState(false);
   const [advanceSearchQuery, setAdvanceSearchQuery] = useState('');
-  const [advanceStatusFilter, setAdvanceStatusFilter] = useState('ALL');
 
   // -------------------------------------------------------------
-  // STATE: OUTSTANDING INVOICES DATA & FILTERS
+  // STATE: OUTSTANDING BALANCE DATA & FILTERS
   // -------------------------------------------------------------
   const [invoices, setInvoices] = useState([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [outstandingSearchQuery, setOutstandingSearchQuery] = useState('');
-  const [outstandingStatusFilter, setOutstandingStatusFilter] = useState('ALL');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
 
   // -------------------------------------------------------------
@@ -86,11 +104,13 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   // -------------------------------------------------------------
   const [showRecordPaymentModal, setShowRecordPaymentModal] = useState(false);
   const [paymentForm, setPaymentForm] = useState({
+    customerId: '',
     customerName: '',
     invoiceNo: '',
     amount: '',
     paymentMethod: 'Cash',
     paymentDate: formatBusinessDate(),
+    status: 'PAID',
     notes: '',
   });
 
@@ -127,10 +147,13 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   // -------------------------------------------------------------
   // DATA LOADERS
   // -------------------------------------------------------------
-  const loadBackendPayments = async () => {
+  const loadBackendPayments = async ({ manual = false } = {}) => {
     try {
       setLoadingPayments(true);
-      const res = await paymentApi.search({ size: 100 });
+      const [res] = await Promise.all([
+        paymentApi.search({ size: 100 }, manual ? { skipCache: true, skipDedupe: true } : {}),
+        manual ? new Promise((resolve) => setTimeout(resolve, 300)) : Promise.resolve(),
+      ]);
       const liveList = res.data?.content || res.data || [];
       const formatted = liveList.map((p) => ({
         id: p.id,
@@ -138,24 +161,32 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         paymentNumber: p.paymentNumber,
         invoiceNo: p.invoiceNo || p.invoiceNumber || 'DIRECT',
         invoiceNumber: p.invoiceNumber,
+        deliveryNumber: p.deliveryNumber || '',
+        customerId: p.customerId,
         customerName: p.customerName || 'Walk-in',
+        customerAddress: p.customerAddress || p.address || '',
         paymentDate: p.paymentDate || (p.createdAt ? p.createdAt.split('T')[0] : ''),
         paymentMethod: p.paymentMethod || 'Cash',
         amount: Number(p.amount || 0),
-        status: p.status || 'COMPLETED',
+        notes: p.notes || '',
+        status: p.status === 'COMPLETED' ? 'PAID' : p.status === 'VOIDED' ? 'CANCELLED' : (p.status || 'PAID'),
       }));
       setPayments(formatted);
     } catch (err) {
       console.error('Failed to load backend payments:', err);
+      if (manual) addToast('Failed to refresh payment records.', 'error');
     } finally {
       setLoadingPayments(false);
     }
   };
 
-  const loadBackendAdvances = async () => {
+  const loadBackendAdvances = async ({ manual = false } = {}) => {
     try {
       setLoadingAdvances(true);
-      const res = await paymentApi.search({ paymentType: 'ADVANCE', size: 100 });
+      const [res] = await Promise.all([
+        paymentApi.search({ paymentType: 'ADVANCE', size: 100 }, manual ? { skipCache: true, skipDedupe: true } : {}),
+        manual ? new Promise((resolve) => setTimeout(resolve, 300)) : Promise.resolve(),
+      ]);
       const liveList = res.data?.content || res.data || [];
       const formatted = liveList.map((p) => ({
         id: p.id,
@@ -176,16 +207,20 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       setAdvances(formatted);
     } catch (err) {
       console.error('Failed to load advances:', err);
+      if (manual) addToast('Failed to refresh advance payment records.', 'error');
     } finally {
       setLoadingAdvances(false);
     }
   };
 
-  const loadBackendInvoices = async () => {
+  const loadBackendInvoices = async ({ manual = false } = {}) => {
     if(!canAccessTab(user,'payments','outstanding-payments')){setInvoices([]);return;}
     try {
       setLoadingInvoices(true);
-      const res = await salesApi.search({ size: 100 });
+      const [res] = await Promise.all([
+        salesApi.search({ size: 100 }, manual ? { skipCache: true, skipDedupe: true } : {}),
+        manual ? new Promise((resolve) => setTimeout(resolve, 300)) : Promise.resolve(),
+      ]);
       const liveList = res.data?.content || res.data || [];
       const formatted = liveList.map((inv) => ({
         id: String(inv.id),
@@ -202,6 +237,8 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         netTotal: inv.netTotal,
         paidAmount: Number(inv.paidAmount || 0),
         balanceAmount: Number(inv.balanceAmount || 0),
+        overpaidAmount: Number(inv.overpaidAmount || 0),
+        paymentStatus: inv.paymentStatus || '',
         previousOutstandingBalance: Number(inv.previousOutstandingBalance || 0),
         previousAdvanceBalance: Number(inv.previousAdvanceBalance || 0),
         totalAmountToPay: Number(inv.totalAmountToPay ?? inv.balanceAmount ?? 0),
@@ -216,15 +253,19 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       setInvoices(formatted);
     } catch (err) {
       console.error('Failed to load backend invoices:', err);
+      if (manual) addToast('Failed to refresh outstanding invoices.', 'error');
     } finally {
       setLoadingInvoices(false);
     }
   };
 
-  const loadBackendRefunds = async () => {
+  const loadBackendRefunds = async ({ manual = false } = {}) => {
     try {
       setLoadingRefunds(true);
-      const res = await paymentApi.search({ paymentType: 'REFUND', size: 100 });
+      const [res] = await Promise.all([
+        paymentApi.search({ paymentType: 'REFUND', size: 100 }, manual ? { skipCache: true, skipDedupe: true } : {}),
+        manual ? new Promise((resolve) => setTimeout(resolve, 300)) : Promise.resolve(),
+      ]);
       const liveList = res.data?.content || res.data || [];
       const formatted = liveList.map((p) => ({
         id: p.id,
@@ -236,12 +277,13 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         paymentMethod: p.paymentMethod || 'Cash',
         referenceNumber: p.referenceNumber || '—',
         amount: Number(p.amount || 0),
-        status: p.status || 'COMPLETED',
+        status: p.status === 'COMPLETED' ? 'PAID' : p.status === 'VOIDED' ? 'CANCELLED' : (p.status || 'PAID'),
         notes: p.notes || '',
       }));
       setRefunds(formatted);
     } catch (err) {
       console.error('Failed to load backend refunds:', err);
+      if (manual) addToast('Failed to refresh refund records.', 'error');
     } finally {
       setLoadingRefunds(false);
     }
@@ -257,12 +299,13 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   };
 
   useEffect(() => {
+    if (!user) return;
     loadBackendPayments();
     loadBackendAdvances();
     loadBackendRefunds();
     loadBackendInvoices();
     loadCustomers();
-  }, []);
+  }, [user]);
 
   useDataSync(() => Promise.allSettled([loadBackendPayments(),loadBackendAdvances(),loadBackendRefunds(),loadBackendInvoices(),loadCustomers()]), ['erp:sales_updated','erp:customers_updated'], [], ['payments','returns','sales','customers']);
   const resolveCustomerId = async (name) => {
@@ -279,10 +322,12 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
   // -------------------------------------------------------------
   // ACTIONS: PAYMENTS
   // -------------------------------------------------------------
-  const handleSavePayment = async (e) => {
+  const handleSavePayment = async (e, statusOverride) => {
     e.preventDefault();
     if (isSavingPayment) return;
-    if (!paymentForm.customerName || !paymentForm.amount) {
+    const nextStatus = statusOverride || paymentForm.status || 'PAID';
+    const isDraft = nextStatus === 'DRAFT';
+    if (!paymentForm.customerName || (!isDraft && !paymentForm.amount)) {
       addToast('Please provide customer name and payment amount', 'error');
       return;
     }
@@ -290,23 +335,41 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     setIsSavingPayment(true);
     try {
       const payload = {
-        customerId: paymentForm.invoiceNo ? undefined : await resolveCustomerId(paymentForm.customerName),
+        customerId: paymentForm.customerId ? Number(paymentForm.customerId) : (paymentForm.invoiceNo ? undefined : await resolveCustomerId(paymentForm.customerName)),
         customerName: paymentForm.customerName,
         invoiceNumber: paymentForm.invoiceNo || null,
         amount: amt,
         paymentMethod: paymentForm.paymentMethod || 'Cash',
         paymentDate: paymentForm.paymentDate || formatBusinessDate(),
+        status: nextStatus,
         notes: paymentForm.notes || '',
       };
       const res = await paymentApi.create(payload);
-      addToast(`Payment receipt ${res.data?.receiptNo || res.data?.paymentNumber || 'recorded'} successfully!`, 'success');
+      if (editingPayment?.id) {
+        try {
+          await paymentApi.void(editingPayment.id, 'Replaced by edited payment');
+        } catch {
+          // ignore if original record cannot be voided (e.g. draft)
+        }
+      }
+      addToast(
+        editingPayment
+          ? `Payment receipt ${res.data?.receiptNo || res.data?.paymentNumber || 'updated'} successfully!`
+          : `Payment receipt ${res.data?.receiptNo || res.data?.paymentNumber || 'recorded'} successfully!`,
+        'success'
+      );
       setShowRecordPaymentModal(false);
+      setEditingPayment(null);
+      setIsEditingPaymentDialog(false);
+      setSelectedPayment(null);
       setPaymentForm({
+        customerId: '',
         customerName: '',
         invoiceNo: '',
         amount: '',
         paymentMethod: 'Cash',
         paymentDate: formatBusinessDate(),
+        status: 'PAID',
         notes: '',
       });
       await Promise.all([loadBackendPayments(), loadBackendAdvances(), loadBackendInvoices()]);
@@ -324,14 +387,22 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
 
   const handleVoidPayment = async (payment) => {
     if(!canEditPayment){addToast('You do not have permission to void payments.','error');return;}
-    if (!window.confirm(`Are you sure you want to void payment receipt ${payment.receiptNo || payment.paymentNumber}?`)) {
+    const entries = Array.isArray(payment.entries) && payment.entries.length > 0
+      ? payment.entries.filter((e) => !['VOIDED', 'CANCELLED', 'CANCELED'].includes(String(e.status || '').toUpperCase()))
+      : [payment];
+    const targetLabel = payment.invoiceNo && payment.invoiceNo !== 'DIRECT'
+      ? `payment(s) for invoice ${payment.invoiceNo}`
+      : `payment receipt ${payment.receiptNo || payment.paymentNumber}`;
+    if (!window.confirm(`Are you sure you want to void ${targetLabel}?`)) {
       return;
     }
     try {
-      if (payment.id) {
-        await paymentApi.void(payment.id, 'User voided via UI');
+      for (const entry of entries) {
+        if (entry.id) {
+          await paymentApi.void(entry.id, 'User voided via UI');
+        }
       }
-      addToast(`Payment ${payment.receiptNo || payment.paymentNumber} voided successfully!`, 'success');
+      addToast(`${targetLabel} voided successfully!`, 'success');
       await Promise.all([loadBackendPayments(), loadBackendAdvances(), loadBackendInvoices()]);
     } catch (err) {
       console.error('Failed to void payment:', err);
@@ -339,20 +410,121 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     }
   };
 
+  const matchesPaymentStatus = (rawStatus, filter) => {
+    if (filter === 'ALL') return true;
+    const status = String(rawStatus || '').toUpperCase();
+    if (filter === 'CANCELLED') return status === 'CANCELLED' || status === 'CANCELED' || status === 'VOIDED';
+    if (filter === 'PAID') return status === 'PAID' || status === 'COMPLETED';
+    if (filter === 'UNPAID') return status === 'UNPAID' || status === 'PENDING';
+    if (filter === 'PAID_MORE') return status === 'PAID_MORE' || status === 'OVERPAID';
+    if (filter === 'PARTIAL') return status === 'PARTIAL' || status === 'PARTIAL_PAID';
+    return status === filter;
+  };
+
+  const groupedPayments = useMemo(() => {
+    const invoiceByNum = new Map(
+      (invoices || []).map((inv) => [String(inv.invoiceNumber || '').trim().toUpperCase(), inv])
+    );
+    const groups = new Map();
+    const result = [];
+
+    for (const p of payments) {
+      const invKey = p.invoiceNo && p.invoiceNo !== 'DIRECT' ? String(p.invoiceNo).trim().toUpperCase() : '';
+      if (!invKey) {
+        result.push({ ...p, entries: [p] });
+        continue;
+      }
+      if (!groups.has(invKey)) {
+        groups.set(invKey, []);
+        result.push({ _groupKey: invKey });
+      }
+      groups.get(invKey).push(p);
+    }
+
+    return result.map((item) => {
+      if (!item._groupKey) return item;
+      const entries = groups.get(item._groupKey) || [];
+      const active = entries.filter((e) => !['VOIDED', 'CANCELLED', 'CANCELED'].includes(String(e.status || '').toUpperCase()));
+      const source = active.length > 0 ? active : entries;
+      const primary = source[0] || entries[0];
+      const totalAmount = source.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      const latestDate = source.reduce((latest, e) => (!latest || (e.paymentDate && e.paymentDate > latest) ? e.paymentDate : latest), primary.paymentDate);
+      const methods = [...new Set(source.map((e) => e.paymentMethod).filter(Boolean))];
+      const matchedInv = invoiceByNum.get(item._groupKey);
+
+      let status = 'PAID';
+      if (active.length === 0) {
+        status = 'CANCELLED';
+      } else if (active.every((e) => String(e.status || '').toUpperCase() === 'DRAFT')) {
+        status = 'DRAFT';
+      } else if (matchedInv) {
+        const invPayStatus = String(matchedInv.paymentStatus || '').toUpperCase();
+        const prevOut = Number(matchedInv.previousOutstandingBalance || 0) || (matchedInv.carriedOutstandings || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+        const carriedAdv = (matchedInv.carriedAdvances || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+        const prevAdv = Number(matchedInv.previousAdvanceBalance || 0) || carriedAdv;
+        const payable = Math.max(0, Number(matchedInv.netTotal ?? matchedInv.totalAmount ?? 0) + prevOut - prevAdv);
+        if (Number(matchedInv.overpaidAmount || 0) > 0 || invPayStatus === 'PAID_MORE' || invPayStatus === 'OVERPAID' || totalAmount > payable + 0.005) {
+          status = 'PAID_MORE';
+        } else if (Number(matchedInv.balanceAmount || 0) > 0 || invPayStatus === 'PARTIAL' || invPayStatus === 'PARTIAL_PAID') {
+          status = 'PARTIAL';
+        } else {
+          status = 'PAID';
+        }
+      } else if (active.some((e) => ['PAID_MORE', 'OVERPAID'].includes(String(e.status || '').toUpperCase()))) {
+        status = 'PAID_MORE';
+      } else if (active.some((e) => ['PARTIAL', 'PARTIAL_PAID'].includes(String(e.status || '').toUpperCase()))) {
+        status = 'PARTIAL';
+      }
+
+      return {
+        ...primary,
+        deliveryNumber: primary.deliveryNumber || matchedInv?.deliveryNumber || '',
+        amount: totalAmount,
+        paymentDate: latestDate,
+        paymentMethod: methods.join(', ') || primary.paymentMethod,
+        status,
+        entries,
+      };
+    });
+  }, [payments, invoices]);
+
   const filteredPayments = useMemo(() => {
-    return payments.filter((p) => {
-      if (paymentMethodFilter !== 'ALL' && p.paymentMethod !== paymentMethodFilter) return false;
+    return groupedPayments.filter((p) => {
+      if (paymentMethodFilter !== 'ALL') {
+        const entryMatch = (p.entries || []).some((e) => e.paymentMethod === paymentMethodFilter);
+        if (p.paymentMethod !== paymentMethodFilter && !entryMatch) return false;
+      }
+      if (!matchesPaymentStatus(p.status, paymentStatusFilter)) return false;
       if (paymentSearchQuery.trim()) {
         const query = paymentSearchQuery.toLowerCase();
-        return (
+        if (showRecordPaymentModal) {
+    return (
+      <PaymentEditorWorkspace
+        form={paymentForm}
+        setForm={setPaymentForm}
+        customers={customersList}
+        invoices={invoices}
+        saving={isSavingPayment}
+        onClose={() => setShowRecordPaymentModal(false)}
+        onSubmit={handleSavePayment}
+      />
+    );
+  }
+
+  return (
           (p.receiptNo || '').toLowerCase().includes(query) ||
           (p.invoiceNo || '').toLowerCase().includes(query) ||
-          (p.customerName || '').toLowerCase().includes(query)
+          (p.deliveryNumber || '').toLowerCase().includes(query) ||
+          (p.customerName || '').toLowerCase().includes(query) ||
+          (p.entries || []).some((e) =>
+            (e.receiptNo || '').toLowerCase().includes(query) ||
+            (e.notes || '').toLowerCase().includes(query)
+          )
         );
       }
       return true;
     });
-  }, [payments, paymentSearchQuery, paymentMethodFilter]);
+  }, [groupedPayments, paymentSearchQuery, paymentMethodFilter, paymentStatusFilter]);
 
   // -------------------------------------------------------------
   // ACTIONS: ADVANCE PAYMENTS
@@ -399,23 +571,29 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     }
   };
 
-  const filteredAdvances = useMemo(() => {
+  const activeAdvances = useMemo(() => {
     return advances.filter((a) => {
-      const isAddedToInvoice = a.status !== 'VOIDED' && Boolean(a.carriedToInvoiceId || a.carriedToInvoiceNumber);
-      if (advanceStatusFilter === 'ADDED_TO_INVOICE' && !isAddedToInvoice) return false;
-      if (advanceStatusFilter === 'ACTIVE' && (a.status === 'VOIDED' || isAddedToInvoice)) return false;
-      if (advanceStatusFilter === 'VOIDED' && a.status !== 'VOIDED') return false;
-      if (advanceSearchQuery.trim()) {
-        const query = advanceSearchQuery.toLowerCase();
-        return (
-          (a.voucherNo || '').toLowerCase().includes(query) ||
-          (a.customerName || '').toLowerCase().includes(query) ||
-          (a.paymentMethod || '').toLowerCase().includes(query)
-        );
-      }
-      return true;
+      if (a.status === 'VOIDED') return false;
+      if (a.carriedToInvoiceId || a.carriedToInvoiceNumber) return false;
+      return Number(a.balance ?? a.amount ?? 0) > 0;
     });
-  }, [advances, advanceSearchQuery, advanceStatusFilter]);
+  }, [advances]);
+
+  const filteredAdvances = useMemo(() => {
+    const query = advanceSearchQuery.trim().toLowerCase();
+    if (!query) return activeAdvances;
+    return activeAdvances.filter((a) => (
+      (a.voucherNo || '').toLowerCase().includes(query) ||
+      (a.sourceInvoiceNumber || '').toLowerCase().includes(query) ||
+      (a.customerName || '').toLowerCase().includes(query) ||
+      (a.paymentMethod || '').toLowerCase().includes(query)
+    ));
+  }, [activeAdvances, advanceSearchQuery]);
+
+  const totalAdvanceBalance = useMemo(
+    () => filteredAdvances.reduce((sum, a) => sum + Number(a.balance ?? a.amount ?? 0), 0),
+    [filteredAdvances]
+  );
 
   // -------------------------------------------------------------
   // ACTIONS: REFUNDS
@@ -492,7 +670,21 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       if (refundMethodFilter !== 'ALL' && r.paymentMethod !== refundMethodFilter) return false;
       if (refundSearchQuery.trim()) {
         const query = refundSearchQuery.toLowerCase();
-        return (
+        if (showRecordPaymentModal) {
+    return (
+      <PaymentEditorWorkspace
+        form={paymentForm}
+        setForm={setPaymentForm}
+        customers={customersList}
+        invoices={invoices}
+        saving={isSavingPayment}
+        onClose={() => setShowRecordPaymentModal(false)}
+        onSubmit={handleSavePayment}
+      />
+    );
+  }
+
+  return (
           (r.refundNo || '').toLowerCase().includes(query) ||
           (r.customerName || '').toLowerCase().includes(query) ||
           (r.referenceNumber || '').toLowerCase().includes(query) ||
@@ -503,32 +695,33 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     });
   }, [refunds, refundSearchQuery, refundMethodFilter]);
 
-  const totalRefundsAmount = useMemo(() => {
-    return filteredRefunds
-      .filter((r) => r.status !== 'VOIDED')
-      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-  }, [filteredRefunds]);
-
   // -------------------------------------------------------------
-  // ACTIONS: OUTSTANDING PAYMENTS
+  // ACTIONS: OUTSTANDING BALANCE
   // -------------------------------------------------------------
-  const outstandingInvoices = useMemo(() => {
+  const activeOutstandingInvoices = useMemo(() => {
     return invoices.filter((inv) => {
       const bal = Number(inv.balanceAmount || 0);
-      if (inv.deliveryStatus!=='DELIVERED' || bal<=0 || !['COMPLETED','PARTIAL','PAID'].includes(inv.status)) return false;
-      if (outstandingStatusFilter === 'ADDED_TO_INVOICE') {
-        if (!inv.carriedToInvoiceId && !inv.carriedToInvoiceNumber) return false;
-      } else if (outstandingStatusFilter !== 'ALL' && inv.status !== outstandingStatusFilter) return false;
-      if (outstandingSearchQuery.trim()) {
-        const q = outstandingSearchQuery.toLowerCase();
-        const num = (inv.invoiceNumber || '').toLowerCase();
-        const cust = (inv.customerName || '').toLowerCase();
-        const method = (inv.paymentMethod || '').toLowerCase();
-        if (!num.includes(q) && !cust.includes(q) && !method.includes(q)) return false;
-      }
+      if (inv.deliveryStatus !== 'DELIVERED' || bal <= 0 || !['COMPLETED', 'PARTIAL', 'PAID'].includes(inv.status)) return false;
+      if (inv.carriedToInvoiceId || inv.carriedToInvoiceNumber) return false;
       return true;
     });
-  }, [invoices, outstandingStatusFilter, outstandingSearchQuery]);
+  }, [invoices]);
+
+  const outstandingInvoices = useMemo(() => {
+    const q = outstandingSearchQuery.trim().toLowerCase();
+    if (!q) return activeOutstandingInvoices;
+    return activeOutstandingInvoices.filter((inv) => {
+      const num = (inv.invoiceNumber || '').toLowerCase();
+      const cust = (inv.customerName || '').toLowerCase();
+      const method = (inv.paymentMethod || '').toLowerCase();
+      return num.includes(q) || cust.includes(q) || method.includes(q);
+    });
+  }, [activeOutstandingInvoices, outstandingSearchQuery]);
+
+  const totalOutstandingBalance = useMemo(
+    () => outstandingInvoices.reduce((sum, inv) => sum + Number(inv.balanceAmount || 0), 0),
+    [outstandingInvoices]
+  );
 
   const selectedInvoiceItems = useMemo(() => {
     if (!selectedInvoice) return [];
@@ -544,8 +737,36 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
     return invoices.find((inv) => (inv.invoiceNumber || '').toLowerCase() === num) || null;
   }, [invoices, paymentForm.invoiceNo]);
 
+  if (showRecordPaymentModal) {
+    return (
+      <PaymentEditorWorkspace
+        form={paymentForm}
+        setForm={setPaymentForm}
+        customers={customersList}
+        invoices={invoices}
+        editing={Boolean(editingPayment)}
+        saving={isSavingPayment}
+        onClose={() => { setShowRecordPaymentModal(false); setEditingPayment(null); }}
+        onSubmit={handleSavePayment}
+      />
+    );
+  }
+
+  if (showRecordRefundModal) {
+    return (
+      <RefundEditorWorkspace
+        form={refundForm}
+        setForm={setRefundForm}
+        customers={customersList}
+        saving={isSavingRefund}
+        onClose={() => setShowRecordRefundModal(false)}
+        onSubmit={handleSaveRefund}
+      />
+    );
+  }
+
   return (
-    <div className="erp-page"
+    <div ref={directoryRef} className="erp-page"
       style={{
         display: 'flex',
         flex: 1,
@@ -563,6 +784,9 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         style={{
           display: 'flex',
           justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '16px',
+          flexWrap: 'wrap',
           flexShrink: 0,
         }}
       >
@@ -573,9 +797,52 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             Payment Management
           </h1>
           <p className="erp-page-description">
-            Track customer payments, advance deposits, outstanding balances, and receipt settlements.
+            Track customer payments, advance balances, outstanding balances, and receipt settlements.
           </p>
         </div>
+
+        {(currentTab === 'outstanding-payments' || currentTab === 'advance-payments') && (() => {
+          const isOutstanding = currentTab === 'outstanding-payments';
+          const totalValue = isOutstanding ? totalOutstandingBalance : totalAdvanceBalance;
+          const recordCount = isOutstanding ? outstandingInvoices.length : filteredAdvances.length;
+          const hasSearch = Boolean((isOutstanding ? outstandingSearchQuery : advanceSearchQuery).trim());
+          const accent = isOutstanding ? '#dc2626' : '#059669';
+          const borderColor = isOutstanding ? '#fecaca' : '#bbf7d0';
+          const unitLabel = isOutstanding
+            ? (recordCount === 1 ? 'Invoice' : 'Invoices')
+            : (recordCount === 1 ? 'Advance' : 'Advances');
+          return (
+            <div
+              className="payment-balance-summary-card"
+              role="region"
+              aria-label={isOutstanding ? 'Total outstanding balance' : 'Total advance balance'}
+              style={{
+                backgroundColor: '#ffffff',
+                border: `1px solid ${borderColor}`,
+                borderLeft: `3px solid ${accent}`,
+                borderRadius: '8px',
+                padding: '10px 16px',
+                minWidth: '230px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#64748b' }}>
+                  {isOutstanding ? 'Total Outstanding Balance' : 'Total Advance Balance'}
+                </span>
+                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', whiteSpace: 'nowrap' }}>
+                  {hasSearch ? `Filtered · ${recordCount} ${unitLabel}` : `${recordCount} ${unitLabel}`}
+                </span>
+              </div>
+              <strong style={{ fontSize: '1.18rem', fontWeight: 800, color: accent, fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 }}>
+                LKR {Number(totalValue || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </strong>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Sub-Tabs Navigation Bar */}
@@ -590,7 +857,21 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         {PAYMENT_TABS.map((tab) => {
           const isActive = currentTab === tab.id;
           const IconComponent = tab.icon;
-          return (
+          if (showRecordPaymentModal) {
+    return (
+      <PaymentEditorWorkspace
+        form={paymentForm}
+        setForm={setPaymentForm}
+        customers={customersList}
+        invoices={invoices}
+        saving={isSavingPayment}
+        onClose={() => setShowRecordPaymentModal(false)}
+        onSubmit={handleSavePayment}
+      />
+    );
+  }
+
+  return (
             <ErpTab tabId={tab.id} data-active={isActive} aria-pressed={isActive}
               key={tab.id}
               type="button"
@@ -606,10 +887,14 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         })}
       </ErpTabs>
 
+      {!canViewCurrentTab && (
+        <NoPermissionState pageName={currentTabLabel} />
+      )}
+
       {/* ------------------------------------------------------------- */}
       {/* TAB 1: PAYMENTS (Customer Payments & Receipts) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'payments' && (
+      {canViewCurrentTab && currentTab === 'payments' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
           <EmployeeDirectoryToolbar
             value={paymentSearchQuery}
@@ -620,9 +905,9 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             searchSibling={
               <button
                 type="button"
-                disabled={!canWriteTab(user, 'payments', 'payments')}
-                className="btn btn-primary erp-button erp-button-primary"
-                onClick={() => {
+                aria-disabled={!canPerformAction(user, 'payments', 'create') || undefined}
+                className={`btn btn-primary erp-button erp-button-primary${!canPerformAction(user, 'payments', 'create') ? ' erp-action-restricted' : ''}`}
+                onClick={() => guardAction(canPerformAction(user, 'payments', 'create'), { action: 'record a new payment', moduleName: 'Payments', permission: 'PAYMENT_CREATE' }, () => {
                   setPaymentForm({
                     customerName: '',
                     invoiceNo: '',
@@ -632,27 +917,49 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     notes: '',
                   });
                   setShowRecordPaymentModal(true);
-                }}
+                })}
                 style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
               >
-                <Plus size={17} /> Record Payment
+                <Plus size={17} /> New Payment
               </button>
             }
             controls={<>
               <FilterSelect value={paymentMethodFilter} onChange={(e) => setPaymentMethodFilter(e.target.value)} aria-label="Payment method filter" style={{ width: 150 }}>
                 <option value="ALL">All Methods</option>
                 <option value="Cash">Cash</option>
-                <option value="Bank Transfer">Bank Transfer</option>
                 <option value="Cheque">Cheque</option>
-                <option value="Card">Card</option>
+                <option value="Bank Transfer">Bank Transfer</option>
               </FilterSelect>
-              {(paymentSearchQuery || paymentMethodFilter !== 'ALL') && (
+              <FilterSelect value={paymentStatusFilter} onChange={(e) => setPaymentStatusFilter(e.target.value)} aria-label="Payment status filter" style={{ width: 150 }}>
+                <option value="ALL">All Statuses</option>
+                <option value="DRAFT">Draft</option>
+                <option value="CANCELLED">Cancelled</option>
+                <option value="PAID">Paid</option>
+                <option value="PAID_MORE">Overpaid</option>
+                <option value="PARTIAL">Partial Paid</option>
+              </FilterSelect>
+              {(paymentSearchQuery || paymentMethodFilter !== 'ALL' || paymentStatusFilter !== 'ALL') && (
                 <button
                   type="button"
                   className="erp-button"
+                  style={{
+                    height: '38px',
+                    padding: '0 12px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#f1f5f9',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    boxSizing: 'border-box',
+                  }}
                   onClick={() => {
                     setPaymentSearchQuery('');
                     setPaymentMethodFilter('ALL');
+                    setPaymentStatusFilter('ALL');
                   }}
                   title="Reset filters"
                 >
@@ -660,10 +967,10 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 </button>
               )}
             </>}
-            onPrint={() => window.print()}
-            onRefresh={loadBackendPayments}
+            onPrint={() => printCurrentDirectory(directoryRef.current, 'Payments Directory')}
+            onRefresh={() => loadBackendPayments({ manual: true })}
             loading={loadingPayments}
-            printTitle="Print Payments"
+            printTitle="Print Payments (A4)"
             refreshTitle="Refresh payment records"
           />
 
@@ -688,20 +995,29 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>RECEIPT #</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE REFERENCE</th>
+                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE #</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CUSTOMER</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>DATE</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>METHOD</th>
                     <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>AMOUNT PAID</th>
+                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>DATE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
+                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredPayments.map((p) => (
+                  {filteredPayments.map((p) => {
+                    const matchedCustomer = customersList.find(
+                      (c) => (p.customerId && String(c.id) === String(p.customerId)) || (p.customerName && c.name?.toLowerCase() === p.customerName.toLowerCase())
+                    );
+                    const customerAddress = p.customerAddress || matchedCustomer?.address || matchedCustomer?.billingAddress || matchedCustomer?.city || '';
+                    return (
                     <tr
                       key={p.id}
-                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}
+                      onClick={() => {
+                        setEditingPayment(null);
+                        setIsEditingPaymentDialog(false);
+                        setSelectedPayment(p);
+                      }}
+                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease', cursor: 'pointer' }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                     >
@@ -711,44 +1027,62 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                       <td className="erp-table-cell erp-table-code" style={{ fontWeight: 600, color: '#475569', fontFamily: 'monospace' }}>
                         {p.invoiceNo}
                       </td>
-                      <td className="erp-table-cell" style={{ fontWeight: 600, color: '#0f172a' }}>{p.customerName}</td>
-                      <td className="erp-table-cell" style={{ color: '#64748b' }}>
-                        {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString() : '—'}
+                      <td className="erp-table-cell" style={{ color: '#0f172a' }}>
+                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{p.customerName}</div>
+                        {customerAddress ? (
+                          <div style={{ fontSize: 'var(--erp-text-small)', color: '#64748b', marginTop: '2px' }}>
+                            {customerAddress}
+                          </div>
+                        ) : null}
                       </td>
-                      <td className="erp-table-cell" style={{ color: '#334155' }}>{p.paymentMethod}</td>
                       <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 700, color: '#16a34a', fontFamily: 'monospace' }}>
                         LKR {Number(p.amount || 0).toFixed(2)}
+                      </td>
+                      <td className="erp-table-cell" style={{ color: '#64748b' }}>
+                        {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString() : '—'}
                       </td>
                       <td className="erp-table-cell" style={{ textAlign: 'center' }}>
                         <StatusBadge status={p.status} />
                       </td>
-                      <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                      <td className="erp-table-cell erp-table-actions" onClick={(e) => e.stopPropagation()}>
+                        <div className="erp-row-actions">
+                          {canEditPayment && !['VOIDED', 'CANCELLED', 'CANCELED'].includes(String(p.status || '').toUpperCase()) && (
+                            <button aria-label="Edit Payment"
+                              type="button"
+                              className="erp-table-icon-action"
+                              onClick={() => {
+                                const targetEntry = (p.entries && p.entries[0]) || p;
+                                setEditingPayment(targetEntry);
+                                setPaymentForm({
+                                  customerId: matchedCustomer ? String(matchedCustomer.id) : (targetEntry.customerId ? String(targetEntry.customerId) : ''),
+                                  customerName: targetEntry.customerName || '',
+                                  invoiceNo: targetEntry.invoiceNo === 'DIRECT' ? '' : (targetEntry.invoiceNo || ''),
+                                  amount: String(targetEntry.amount || ''),
+                                  paymentMethod: targetEntry.paymentMethod === 'BANK_TRANSFER' ? 'Bank Transfer' : targetEntry.paymentMethod === 'CHEQUE' ? 'Cheque' : targetEntry.paymentMethod === 'CASH' ? 'Cash' : (targetEntry.paymentMethod || 'Cash'),
+                                  paymentDate: targetEntry.paymentDate || formatBusinessDate(),
+                                  status: targetEntry.status || 'PAID',
+                                  notes: targetEntry.notes || '',
+                                });
+                                setSelectedPayment(p);
+                                setIsEditingPaymentDialog(true);
+                              }}
+                              title="Edit Payment"
+                            ><Edit2 size={13} /></button>
+                          )}
                           <button aria-label="Print Receipt"
                             type="button"
-                            className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                            onClick={() => {
-                              addToast(`Payment receipt ${p.receiptNo} preview printed`, 'info');
-                              window.print();
-                            }}
-                            style={{ padding: '4px 8px' }}
-                            title="Print Receipt"
+                            className="erp-table-icon-action"
+                            onClick={(event) => printDirectoryRow(event, `Payment Receipt - ${p.receiptNo}`)}
+                            title="Print Receipt (A4)"
                           ><Printer size={13} /></button>
-                          <button data-tone="danger" aria-label="Void Payment"
-                            type="button"
-                            className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                            onClick={() => handleVoidPayment(p)}
-                            style={{ padding: '4px 8px', color: '#dc2626' }}
-                            title="Void Payment"
-                            disabled={!canEditPayment || p.status === 'VOIDED'}
-                          ><X size={13} /></button>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {filteredPayments.length === 0 && (
                     <SalesTableEmptyState
-                      colSpan={8}
+                      colSpan={7}
                       title={payments.length ? 'No Payments Match Your Filters' : 'No Payment Receipts Found'}
                       description={
                         payments.length
@@ -765,53 +1099,45 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* TAB 2: ADVANCE PAYMENTS (Customer Advances & Credit Ledger) */}
+      {/* TAB 2: ADVANCE BALANCE (Unattached Customer Advances) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'advance-payments' && (
+      {canViewCurrentTab && currentTab === 'advance-payments' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
           <EmployeeDirectoryToolbar
             value={advanceSearchQuery}
             onChange={(e) => setAdvanceSearchQuery(e.target.value)}
             onClear={() => setAdvanceSearchQuery('')}
-            placeholder="Search advances by voucher #, customer, or payment method..."
-            ariaLabel="Search advance payments"
-            searchSibling={
+            placeholder="Search advance balance by invoice #, voucher #, customer, or payment method..."
+            ariaLabel="Search advance balance"
+            controls={advanceSearchQuery ? (
               <button
                 type="button"
-                disabled={!canWriteTab(user, 'payments', 'advance-payments')}
-                className="btn btn-primary erp-button erp-button-primary"
-                onClick={() => setShowRecordAdvanceModal(true)}
-                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+                className="erp-button"
+                style={{
+                  height: '38px',
+                  padding: '0 12px',
+                  border: '1px solid #e2e8f0',
+                  backgroundColor: '#f1f5f9',
+                  color: '#64748b',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  boxSizing: 'border-box',
+                }}
+                onClick={() => setAdvanceSearchQuery('')}
+                title="Reset filters"
               >
-                <Plus size={17} /> Record Advance
+                <X size={13} /> Reset
               </button>
-            }
-            controls={<>
-              <FilterSelect value={advanceStatusFilter} onChange={(e) => setAdvanceStatusFilter(e.target.value)} aria-label="Advance status filter" style={{ width: 160 }}>
-                <option value="ALL">All Statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="ADDED_TO_INVOICE">Added to Invoice</option>
-                <option value="VOIDED">Voided</option>
-              </FilterSelect>
-              {(advanceSearchQuery || advanceStatusFilter !== 'ALL') && (
-                <button
-                  type="button"
-                  className="erp-button"
-                  onClick={() => {
-                    setAdvanceSearchQuery('');
-                    setAdvanceStatusFilter('ALL');
-                  }}
-                  title="Reset filters"
-                >
-                  <X size={13} /> Reset
-                </button>
-              )}
-            </>}
-            onPrint={() => window.print()}
-            onRefresh={loadBackendAdvances}
+            ) : null}
+            onPrint={() => printCurrentDirectory(directoryRef.current, 'Advance Balance Directory')}
+            onRefresh={() => loadBackendAdvances({ manual: true })}
             loading={loadingAdvances}
-            printTitle="Print Advance Payments"
-            refreshTitle="Refresh advance payment records"
+            printTitle="Print Advance Balance (A4)"
+            refreshTitle="Refresh advance balance records"
           />
 
           {/* Table Container */}
@@ -834,29 +1160,30 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
               <table className={`erp-table${!filteredAdvances.length ? ' sales-table-is-empty' : ''}`} style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--erp-text-field)' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: '#fafbfc' }}>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>VOUCHER #</th>
+                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE #</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CUSTOMER</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>DATE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>TOTAL ADVANCE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>AVAILABLE CREDIT</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>METHOD</th>
                     <th className="erp-table-heading" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
+                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredAdvances.map((a) => (
                     <tr
                       key={a.id}
-                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}
+                      onClick={() => setSelectedAdvance(a)}
+                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease', cursor: 'pointer' }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                     >
-                      <td className="erp-table-cell erp-table-code" style={{ fontWeight: 700, color: '#0284c7', fontFamily: 'monospace' }}>
-                        {a.voucherNo}
-                        {a.sourceInvoiceNumber && (
+                      <td className="erp-table-cell erp-table-code" style={{ fontWeight: 600, color: '#475569', fontFamily: 'monospace' }}>
+                        {a.sourceInvoiceNumber || a.carriedToInvoiceNumber || 'DIRECT'}
+                        {a.sourceInvoiceNumber && a.sourceInvoiceDate && (
                           <div style={{ fontSize: '11px', fontWeight: 500, color: '#64748b', fontFamily: 'inherit', marginTop: '2px' }}>
-                            From {a.sourceInvoiceNumber}{a.sourceInvoiceDate ? ` (${a.sourceInvoiceDate})` : ''}
+                            {a.sourceInvoiceDate}
                           </div>
                         )}
                       </td>
@@ -872,58 +1199,50 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                       </td>
                       <td className="erp-table-cell" style={{ color: '#334155' }}>{a.paymentMethod}</td>
                       <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                        {a.status !== 'VOIDED' && (a.carriedToInvoiceId || a.carriedToInvoiceNumber) ? (
-                          <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                            <StatusBadge status="ADDED_TO_INVOICE" label="Added to Invoice" />
-                            <span style={{ fontSize: '11px', color: '#4338ca', fontWeight: 600, fontFamily: 'monospace' }}>
-                              {a.carriedToInvoiceNumber || `INV-${a.carriedToInvoiceId}`}
-                            </span>
-                          </div>
-                        ) : (
-                          <StatusBadge status={a.status} />
-                        )}
+                        <StatusBadge status="AVAILABLE" label="Available" />
                       </td>
-                      <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                        <button aria-label="Print Advance Voucher"
-                          type="button"
-                          className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                          onClick={() => {
-                            addToast(`Advance deposit voucher ${a.voucherNo} preview printed`, 'info');
-                            window.print();
-                          }}
-                          style={{ padding: '4px 8px' }}
-                          title="Print Advance Voucher"
-                        ><Printer size={13} /></button>
-                        <button aria-label="Refund Advance Deposit"
-                          type="button"
-                          className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                          onClick={() => {
-                            setRefundForm({
-                              customerId: a.customerId || '',
-                              customerName: a.customerName || '',
-                              advanceVoucherId: a.voucherNo || a.paymentNumber || '',
-                              amount: String(a.balance ?? a.amount ?? ''),
-                              paymentMethod: 'Cash',
-                              paymentDate: formatBusinessDate(),
-                              referenceNumber: a.voucherNo || a.paymentNumber || '',
-                              notes: `Refund payout for advance voucher ${a.voucherNo}`,
-                            });
-                            setShowRecordRefundModal(true);
-                          }}
-                          style={{ padding: '4px 8px', color: '#dc2626' }}
-                          title="Issue refund from this customer advance deposit"
-                        ><RotateCcw size={13} /></button>
+                      <td className="erp-table-cell erp-table-actions" onClick={(e) => e.stopPropagation()}>
+                        <div className="erp-row-actions">
+                          <button aria-label="Print Advance Voucher"
+                            type="button"
+                            className="erp-table-icon-action"
+                            onClick={() => {
+                              addToast(`Advance deposit voucher ${a.voucherNo} preview printed`, 'info');
+                              window.print();
+                            }}
+                            title="Print Advance Voucher"
+                          ><Printer size={13} /></button>
+                          <button aria-label="Refund Advance Deposit"
+                            type="button"
+                            data-tone="danger"
+                            className="erp-table-icon-action"
+                            onClick={() => {
+                              setRefundForm({
+                                customerId: a.customerId || '',
+                                customerName: a.customerName || '',
+                                advanceVoucherId: a.voucherNo || a.paymentNumber || '',
+                                amount: String(a.balance ?? a.amount ?? ''),
+                                paymentMethod: 'Cash',
+                                paymentDate: formatBusinessDate(),
+                                referenceNumber: a.voucherNo || a.paymentNumber || '',
+                                notes: `Refund payout for advance voucher ${a.voucherNo}`,
+                              });
+                              setShowRecordRefundModal(true);
+                            }}
+                            title="Issue refund from this customer advance deposit"
+                          ><RotateCcw size={13} /></button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                   {filteredAdvances.length === 0 && (
                     <SalesTableEmptyState
                       colSpan={8}
-                      title={advances.length ? 'No Advances Match Your Filters' : 'No Advance Payments Found'}
+                      title={activeAdvances.length ? 'No Advance Balances Match Your Search' : 'No Advance Balances Found'}
                       description={
-                        advances.length
-                          ? 'Try a different search or clear the filters to see more advances.'
-                          : 'Click + New Advance to record a customer advance payment.'
+                        activeAdvances.length
+                          ? 'Try a different customer or invoice search to see available advance balances.'
+                          : 'No unapplied customer advance balances are currently available.'
                       }
                     />
                   )}
@@ -937,36 +1256,8 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       {/* ------------------------------------------------------------- */}
       {/* TAB 3: REFUNDS (Customer Advance & Invoice Return Refunds) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'refunds' && (
+      {canViewCurrentTab && currentTab === 'refunds' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-          {/* KPI Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', flexShrink: 0 }}>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
-              <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Total Refunds Issued
-              </div>
-              <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#dc2626', marginTop: '4px', fontFamily: 'monospace' }}>
-                Rs. {totalRefundsAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
-              <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Refund Transactions
-              </div>
-              <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
-                {filteredRefunds.length}
-              </div>
-            </div>
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '16px' }}>
-              <div style={{ fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Customer Advance Deposits Pool
-              </div>
-              <div style={{ fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#059669', marginTop: '4px', fontFamily: 'monospace' }}>
-                Rs. {advances.reduce((s, a) => s + Number(a.balance ?? a.amount ?? 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
-          </div>
-
           <EmployeeDirectoryToolbar
             value={refundSearchQuery}
             onChange={(e) => setRefundSearchQuery(e.target.value)}
@@ -976,9 +1267,9 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
             searchSibling={
               <button
                 type="button"
-                disabled={!canWriteTab(user, 'payments', 'refunds')}
-                className="btn btn-primary erp-button erp-button-primary"
-                onClick={() => {
+                aria-disabled={!canPerformAction(user, 'payments', 'create') || undefined}
+                className={`btn btn-primary erp-button erp-button-primary${!canPerformAction(user, 'payments', 'create') ? ' erp-action-restricted' : ''}`}
+                onClick={() => guardAction(canPerformAction(user, 'payments', 'create'), { action: 'process customer refunds', moduleName: 'Payments', permission: 'PAYMENT_CREATE' }, () => {
                   setRefundForm({
                     customerId: '',
                     customerName: '',
@@ -990,8 +1281,8 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     notes: '',
                   });
                   setShowRecordRefundModal(true);
-                }}
-                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+                })}
+                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0, backgroundColor: '#dc2626', borderColor: '#b91c1c' }}
               >
                 <RotateCcw size={17} /> Process Refund
               </button>
@@ -1008,6 +1299,20 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 <button
                   type="button"
                   className="erp-button"
+                  style={{
+                    height: '38px',
+                    padding: '0 12px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#f1f5f9',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    boxSizing: 'border-box',
+                  }}
                   onClick={() => {
                     setRefundSearchQuery('');
                     setRefundMethodFilter('ALL');
@@ -1018,10 +1323,10 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 </button>
               )}
             </>}
-            onPrint={() => window.print()}
-            onRefresh={loadBackendRefunds}
+            onPrint={() => printCurrentDirectory(directoryRef.current, 'Refunds Directory')}
+            onRefresh={() => loadBackendRefunds({ manual: true })}
             loading={loadingRefunds}
-            printTitle="Print Refunds"
+            printTitle="Print Refunds (A4)"
             refreshTitle="Refresh refund records"
           />
 
@@ -1053,14 +1358,15 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>METHOD</th>
                     <th className="erp-table-heading" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>NOTES / REASON</th>
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
+                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredRefunds.map((r) => (
                     <tr
                       key={r.id}
-                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}
+                      onClick={() => setSelectedRefund(r)}
+                      style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease', cursor: 'pointer' }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f8fafc')}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                     >
@@ -1084,26 +1390,27 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                       <td className="erp-table-cell" style={{ color: '#64748b', fontSize: 'var(--erp-text-small)', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.notes}>
                         {r.notes || '—'}
                       </td>
-                      <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                        <button aria-label="Print Refund Voucher"
-                          type="button"
-                          className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                          onClick={() => {
-                            addToast(`Refund voucher ${r.refundNo} preview printed`, 'info');
-                            window.print();
-                          }}
-                          style={{ padding: '4px 8px' }}
-                          title="Print Refund Voucher"
-                        ><Printer size={13} /></button>
-                        {r.status !== 'VOIDED' && canEditPayment && (
-                          <button aria-label="Void Refund"
+                      <td className="erp-table-cell erp-table-actions" onClick={(e) => e.stopPropagation()}>
+                        <div className="erp-row-actions">
+                          <button aria-label="Print Refund Voucher"
                             type="button"
-                            className="btn btn-glass btn-sm erp-button erp-table-icon-action"
-                            onClick={() => handleVoidRefund(r)}
-                            style={{ padding: '4px 8px', color: '#dc2626' }}
-                            title="Void Refund Voucher"
-                          ><X size={13} /></button>
-                        )}
+                            className="erp-table-icon-action"
+                            onClick={() => {
+                              addToast(`Refund voucher ${r.refundNo} preview printed`, 'info');
+                              window.print();
+                            }}
+                            title="Print Refund Voucher"
+                          ><Printer size={13} /></button>
+                          {r.status !== 'VOIDED' && canEditPayment && (
+                            <button aria-label="Void Refund"
+                              type="button"
+                              data-tone="danger"
+                              className="erp-table-icon-action"
+                              onClick={() => handleVoidRefund(r)}
+                              title="Void Refund Voucher"
+                            ><X size={13} /></button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1128,63 +1435,45 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* TAB 3: OUTSTANDING PAYMENTS (Unsettled / Partial Invoices) */}
+      {/* TAB 3: OUTSTANDING BALANCE (Unattached Unsettled / Partial Invoices) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'outstanding-payments' && (
+      {canViewCurrentTab && currentTab === 'outstanding-payments' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
           <EmployeeDirectoryToolbar
             value={outstandingSearchQuery}
             onChange={(e) => setOutstandingSearchQuery(e.target.value)}
             onClear={() => setOutstandingSearchQuery('')}
-            placeholder="Search outstanding invoices by #, customer, or payment method..."
-            ariaLabel="Search outstanding invoices"
-            searchSibling={
+            placeholder="Search outstanding balance by invoice #, customer, or payment method..."
+            ariaLabel="Search outstanding balance"
+            controls={outstandingSearchQuery ? (
               <button
                 type="button"
-                disabled={!canWriteTab(user, 'payments', 'outstanding-payments')}
-                className="btn btn-primary erp-button erp-button-primary"
-                onClick={() => {
-                  setPaymentForm({
-                    customerName: '',
-                    invoiceNo: '',
-                    amount: '',
-                    paymentMethod: 'Cash',
-                    paymentDate: formatBusinessDate(),
-                    notes: '',
-                  });
-                  setShowRecordPaymentModal(true);
+                className="erp-button"
+                style={{
+                  height: '38px',
+                  padding: '0 12px',
+                  border: '1px solid #e2e8f0',
+                  backgroundColor: '#f1f5f9',
+                  color: '#64748b',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  boxSizing: 'border-box',
                 }}
-                style={{ height: '38px', padding: '0 16px', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+                onClick={() => setOutstandingSearchQuery('')}
+                title="Reset filters"
               >
-                <Plus size={17} /> Record Payment
+                <X size={13} /> Reset
               </button>
-            }
-            controls={<>
-              <FilterSelect value={outstandingStatusFilter} onChange={(e) => setOutstandingStatusFilter(e.target.value)} aria-label="Outstanding status filter" style={{ width: 170 }}>
-                <option value="ALL">All Outstanding</option>
-                <option value="PENDING">Pending (Full)</option>
-                <option value="PARTIAL">Partial (Part-Paid)</option>
-                <option value="ADDED_TO_INVOICE">Added to Invoice</option>
-              </FilterSelect>
-              {(outstandingSearchQuery || outstandingStatusFilter !== 'ALL') && (
-                <button
-                  type="button"
-                  className="erp-button"
-                  onClick={() => {
-                    setOutstandingSearchQuery('');
-                    setOutstandingStatusFilter('ALL');
-                  }}
-                  title="Reset filters"
-                >
-                  <X size={13} /> Reset
-                </button>
-              )}
-            </>}
-            onPrint={() => window.print()}
-            onRefresh={loadBackendInvoices}
+            ) : null}
+            onPrint={() => printCurrentDirectory(directoryRef.current, 'Outstanding Balance Directory')}
+            onRefresh={() => loadBackendInvoices({ manual: true })}
             loading={loadingInvoices}
-            printTitle="Print Outstanding Invoices"
-            refreshTitle="Refresh outstanding invoices"
+            printTitle="Print Outstanding Balance (A4)"
+            refreshTitle="Refresh outstanding balance records"
           />
 
           {/* Table Container */}
@@ -1210,23 +1499,22 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE #</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>CUSTOMER</th>
                     <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>DATE</th>
-                    <th className="erp-table-heading" style={{ position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PAYMENT TYPE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE TOTAL</th>
                     <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>PAID TOWARD INVOICE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>INVOICE BALANCE</th>
                     <th className="erp-table-heading" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>STATUS</th>
-                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'center', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
+                    <th className="erp-table-heading erp-table-actions" style={{ textAlign: 'right', position: 'sticky', top: 0, zIndex: 10, borderBottom: '1px solid #e2e8f0' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
                   {outstandingInvoices.length === 0 ? (
                     <SalesTableEmptyState
-                      colSpan={9}
-                      title={invoices.length ? 'No Invoices Match Your Filters' : 'No Outstanding Invoices'}
+                      colSpan={8}
+                      title={activeOutstandingInvoices.length ? 'No Outstanding Balances Match Your Search' : 'No Outstanding Balances'}
                       description={
-                        invoices.length
-                          ? 'Try a different search or clear the filters to see more invoices.'
-                          : 'All customer invoices have been settled in full.'
+                        activeOutstandingInvoices.length
+                          ? 'Try a different customer or invoice search to see outstanding balances.'
+                          : 'All delivered customer invoices have been settled or carried forward.'
                       }
                     />
                   ) : (
@@ -1246,9 +1534,6 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                         <td className="erp-table-cell" style={{ color: '#64748b' }}>
                           {inv.displayDate || inv.invoiceDate}
                         </td>
-                        <td className="erp-table-cell" style={{ color: '#475569' }}>
-                          {inv.paymentType}
-                        </td>
                         <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 600, color: '#0f172a', fontFamily: 'monospace' }}>
                           Rs. {invoiceTotal(inv).toFixed(2)}
                         </td>
@@ -1259,44 +1544,30 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                           Rs. {Number(inv.balanceAmount || 0).toFixed(2)}
                         </td>
                         <td className="erp-table-cell" style={{ textAlign: 'center' }}>
-                          {(inv.carriedToInvoiceId || inv.carriedToInvoiceNumber) ? (
-                            <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                              <StatusBadge status="ADDED_TO_INVOICE" label="Added to Invoice" />
-                              <span style={{ fontSize: '11px', color: '#4338ca', fontWeight: 600, fontFamily: 'monospace' }}>
-                                {inv.carriedToInvoiceNumber || `INV-${inv.carriedToInvoiceId}`}
-                              </span>
-                            </div>
-                          ) : (
-                            <StatusBadge status={inv.status} />
-                          )}
+                          <StatusBadge status={outstandingPaymentStatus(inv)} />
                         </td>
-                        <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <button aria-label="Record payment against this invoice" className="erp-button erp-button-primary erp-table-icon-action"
+                        <td className="erp-table-cell erp-table-actions" onClick={(e) => e.stopPropagation()}>
+                          <div className="erp-row-actions">
+                            <button aria-label="Record payment against this invoice" className="erp-table-icon-action"
                               type="button"
                               onClick={() => {
                                 setPaymentForm({
+                                  customerId: inv.customerId ? String(inv.customerId) : '',
                                   customerName: inv.customerName,
                                   invoiceNo: inv.invoiceNumber,
                                   amount: String(inv.balanceAmount || ''),
                                   paymentMethod: 'Cash',
                                   paymentDate: formatBusinessDate(),
+                                  status: 'PAID',
                                   notes: `Settlement for invoice ${inv.invoiceNumber}`,
                                 });
                                 setShowRecordPaymentModal(true);
                               }}
-                              style={{
-                                padding: '4px 10px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                cursor: 'pointer',
-                              }}
                               title="Record payment against this invoice"
-                            ><Plus size={12} /></button>
+                            ><Plus size={13} /></button>
                             <button aria-label="View invoice details"
                               type="button"
-                              className="btn btn-glass btn-sm erp-button erp-table-icon-action"
+                              className="erp-table-icon-action"
                               onClick={async () => {
                                 try {
                                   const res = await salesApi.getById(inv.id);
@@ -1318,163 +1589,6 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
                 </tbody>
               </table>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ------------------------------------------------------------- */}
-      {/* MODAL: Record Payment Receipt */}
-      {/* ------------------------------------------------------------- */}
-      {showRecordPaymentModal && (
-        <div
-          className="modal-backdrop"
-          style={{ padding: '12px', zIndex: 1100, overflowY: 'auto' }}
-        >
-          <div
-            className="glass-modal"
-            style={{
-              width: '100%',
-              maxWidth: '480px',
-              padding: '24px',
-              borderRadius: '12px',
-              backgroundColor: '#ffffff',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
-              <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', color: '#0f172a', fontWeight: 800 }}>Record Payment Receipt</h3>
-              <button
-                type="button"
-                onClick={() => setShowRecordPaymentModal(false)}
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSavePayment} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Customer Name *</label>
-                <input className="erp-field"
-                  type="text"
-                  required
-                  placeholder="e.g. Negombo Motors"
-                  value={paymentForm.customerName}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, customerName: e.target.value })}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Invoice # (Optional)</label>
-                  <input className="erp-field"
-                    type="text"
-                    placeholder="e.g. INV-2026-000001"
-                    value={paymentForm.invoiceNo}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, invoiceNo: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Payment Date</label>
-                  <input className="erp-field"
-                    type="date"
-                    value={paymentForm.paymentDate}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-
-              {paymentModalInvoice && (paymentModalInvoice.carriedOutstandings?.length > 0 || paymentModalInvoice.carriedAdvances?.length > 0 || paymentModalInvoice.carriedToInvoiceNumber) && (
-                <div style={{ backgroundColor: '#f8fafc', border: '1px solid #dbeafe', borderRadius: '8px', padding: '10px 12px', fontSize: '12px' }}>
-                  {paymentModalInvoice.carriedToInvoiceNumber && (
-                    <div style={{ color: '#4338ca', fontWeight: 600, marginBottom: (paymentModalInvoice.carriedOutstandings?.length || paymentModalInvoice.carriedAdvances?.length) ? '6px' : 0 }}>
-                      Added to Invoice {paymentModalInvoice.carriedToInvoiceNumber}
-                    </div>
-                  )}
-                  {paymentModalInvoice.carriedOutstandings?.length > 0 && (
-                    <div style={{ marginBottom: paymentModalInvoice.carriedAdvances?.length ? '6px' : 0 }}>
-                      <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>Added Outstanding Invoices</div>
-                      {paymentModalInvoice.carriedOutstandings.map((entry, idx) => (
-                        <div key={`pm-out-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', color: '#475569', padding: '1px 0' }}>
-                          <span>{outstandingOriginLabel(entry)}</span>
-                          <strong>LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {paymentModalInvoice.carriedAdvances?.length > 0 && (
-                    <div>
-                      <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>Added Advance Payments</div>
-                      {paymentModalInvoice.carriedAdvances.map((entry, idx) => (
-                        <div key={`pm-adv-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', color: '#047857', padding: '1px 0' }}>
-                          <span>{advanceOriginLabel(entry)}</span>
-                          <strong>− LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Amount (LKR) *</label>
-                  <input className="erp-field"
-                    type="number"
-                    step="0.01"
-                    required
-                    placeholder="0.00"
-                    value={paymentForm.amount}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: 700, boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Payment Method</label>
-                  <select className="erp-field"
-                    value={paymentForm.paymentMethod}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, paymentMethod: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  >
-                    <option value="Cash">Cash</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                    <option value="Credit Card">Credit Card</option>
-                    <option value="Cheque">Cheque</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Notes</label>
-                <textarea className="erp-field"
-                  rows={2}
-                  placeholder="Payment notes or cheque details..."
-                  value={paymentForm.notes}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-glass erp-button"
-                  onClick={() => setShowRecordPaymentModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary erp-button erp-button-primary"
-                  style={{ borderColor: '#0284c7' }}
-                >
-                  Save Payment Receipt
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -1603,473 +1717,198 @@ export default function PaymentsHub({ activeSubTab = 'payments', onSubTabChange 
         </div>
       )}
 
-      {/* ------------------------------------------------------------- */}
-      {/* MODAL: Process Customer Refund */}
-      {/* ------------------------------------------------------------- */}
-      {showRecordRefundModal && (
-        <div
-          className="modal-backdrop"
-          style={{ padding: '12px', zIndex: 1100, overflowY: 'auto' }}
-        >
-          <div
-            className="glass-modal"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              padding: '24px',
-              borderRadius: '12px',
-              backgroundColor: '#ffffff',
+      {selectedPayment && (() => {
+        const matchedCustomer = customersList.find(
+          (c) => (selectedPayment.customerId && String(c.id) === String(selectedPayment.customerId))
+            || (selectedPayment.customerName && c.name?.toLowerCase() === selectedPayment.customerName.toLowerCase())
+        );
+        const customerAddress = selectedPayment.customerAddress
+          || matchedCustomer?.address
+          || matchedCustomer?.billingAddress
+          || matchedCustomer?.city
+          || '';
+        return (
+          <PaymentDetailsDialog
+            payment={selectedPayment}
+            customerAddress={customerAddress}
+            isEditing={isEditingPaymentDialog}
+            form={paymentForm}
+            setForm={setPaymentForm}
+            saving={isSavingPayment}
+            canEdit={canEditPayment}
+            onClose={() => {
+              setSelectedPayment(null);
+              setEditingPayment(null);
+              setIsEditingPaymentDialog(false);
             }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 'var(--erp-text-section)', color: '#0f172a', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <RotateCcw size={18} color="#dc2626" /> Process Customer Refund
-                </h3>
-                <p style={{ margin: '3px 0 0', fontSize: 'var(--erp-text-small)', color: '#64748b' }}>
-                  Refund customer advance payments or returned invoice credit to cash/bank
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRecordRefundModal(false)}
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
+            onStartEdit={(targetEntry) => {
+              const entry = targetEntry || (selectedPayment.entries && selectedPayment.entries[0]) || selectedPayment;
+              setEditingPayment(entry);
+              setPaymentForm({
+                customerId: matchedCustomer ? String(matchedCustomer.id) : (entry.customerId ? String(entry.customerId) : ''),
+                customerName: entry.customerName || '',
+                invoiceNo: entry.invoiceNo === 'DIRECT' ? '' : (entry.invoiceNo || ''),
+                amount: String(entry.amount || ''),
+                paymentMethod: entry.paymentMethod === 'BANK_TRANSFER'
+                  ? 'Bank Transfer'
+                  : entry.paymentMethod === 'CHEQUE'
+                    ? 'Cheque'
+                    : entry.paymentMethod === 'CASH'
+                      ? 'Cash'
+                      : (entry.paymentMethod || 'Cash'),
+                paymentDate: entry.paymentDate || formatBusinessDate(),
+                status: entry.status || 'PAID',
+                notes: entry.notes || '',
+              });
+              setIsEditingPaymentDialog(true);
+            }}
+            onCancelEdit={() => {
+              setEditingPayment(null);
+              setIsEditingPaymentDialog(false);
+            }}
+            onSubmit={handleSavePayment}
+            onCancelPayment={async () => {
+              const target = selectedPayment;
+              setSelectedPayment(null);
+              setEditingPayment(null);
+              setIsEditingPaymentDialog(false);
+              await handleVoidPayment(target);
+            }}
+            onPrint={() => {
+              addToast(`Payment receipt ${selectedPayment.receiptNo} preview printed`, 'info');
+              window.print();
+            }}
+          />
+        );
+      })()}
 
-            <form onSubmit={handleSaveRefund} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Refund Voucher #</label>
-                  <input className="erp-field"
-                    type="text"
-                    readOnly
-                    value="[Auto-generated: RFD-...]"
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', color: '#64748b', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Refund Date</label>
-                  <input className="erp-field"
-                    type="date"
-                    value={refundForm.paymentDate}
-                    onChange={(e) => setRefundForm({ ...refundForm, paymentDate: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
+      {selectedAdvance && (
+        <RecordDetailsModal
+          label="Advance details"
+          title={selectedAdvance.voucherNo || selectedAdvance.paymentNumber || '—'}
+          subtitle={`Advance · ${selectedAdvance.customerName || 'Customer'}`}
+          status={selectedAdvance.status !== 'VOIDED' && (selectedAdvance.carriedToInvoiceId || selectedAdvance.carriedToInvoiceNumber) ? 'ADDED_TO_INVOICE' : selectedAdvance.status}
+          className="supplier-inspection supplier-floating-card"
+          details={[
+            ['Customer', selectedAdvance.customerName],
+            ['Date', selectedAdvance.date ? new Date(selectedAdvance.date).toLocaleDateString() : '—'],
+            ['Payment method', selectedAdvance.paymentMethod],
+            ['Total advance', `LKR ${Number(selectedAdvance.amount || 0).toFixed(2)}`],
+            ['Available credit', `LKR ${Number(selectedAdvance.balance || 0).toFixed(2)}`],
+            ['Source invoice', selectedAdvance.sourceInvoiceNumber],
+            ['Carried to invoice', selectedAdvance.carriedToInvoiceNumber],
+          ]}
+          onClose={() => setSelectedAdvance(null)}
+          onPrint={() => {
+            addToast(`Advance deposit voucher ${selectedAdvance.voucherNo} preview printed`, 'info');
+            window.print();
+          }}
+          printTitle="Print Advance Voucher (A4)"
+        />
+      )}
 
-              {/* Customer selection */}
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Select Customer *</label>
-                {customersList.length > 0 ? (
-                  <select
-                    className="erp-field"
-                    required
-                    value={refundForm.customerName}
-                    onChange={(e) => {
-                      const selCust = customersList.find((c) => c.name === e.target.value);
-                      const custName = e.target.value;
-                      const cId = selCust ? selCust.id : '';
-                      const customerAdvs = advances.filter(
-                        (a) => (cId && a.customerId === cId) || (a.customerName && a.customerName.toLowerCase() === custName.toLowerCase())
-                      );
-                      const advSum = customerAdvs.reduce((sum, a) => sum + Number(a.balance ?? a.amount ?? 0), 0);
-                      setRefundForm({
-                        ...refundForm,
-                        customerName: custName,
-                        customerId: cId,
-                        amount: advSum > 0 ? String(advSum) : refundForm.amount,
-                        referenceNumber: customerAdvs[0]?.voucherNo || refundForm.referenceNumber,
-                        advanceVoucherId: customerAdvs[0]?.voucherNo || '',
-                      });
-                    }}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  >
-                    <option value="">-- Choose Customer --</option>
-                    {customersList.map((c) => (
-                      <option key={c.id} value={c.name}>
-                        {c.name} ({c.code || c.customerCode || `#${c.id}`})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input className="erp-field"
-                    type="text"
-                    required
-                    placeholder="Enter customer name..."
-                    value={refundForm.customerName}
-                    onChange={(e) => setRefundForm({ ...refundForm, customerName: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  />
-                )}
-              </div>
-
-              {/* Customer Available Advances Box */}
-              {refundForm.customerName && (() => {
-                const customerAdvs = advances.filter(
-                  (a) => (refundForm.customerId && a.customerId === refundForm.customerId) || (a.customerName && a.customerName.toLowerCase() === refundForm.customerName.toLowerCase())
-                );
-                const totalAdv = customerAdvs.reduce((sum, a) => sum + Number(a.balance ?? a.amount ?? 0), 0);
-                return (
-                  <div
-                    style={{
-                      padding: '10px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: totalAdv > 0 ? '#f0fdf4' : '#f8fafc',
-                      border: `1px solid ${totalAdv > 0 ? '#bbf7d0' : '#e2e8f0'}`,
-                      fontSize: 'var(--erp-text-small)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontWeight: 600, color: totalAdv > 0 ? '#166534' : '#475569' }}>
-                        Customer Available Advance Deposits:
-                      </span>
-                      <strong style={{ color: totalAdv > 0 ? '#15803d' : '#64748b', fontSize: 'var(--erp-text-field)' }}>
-                        LKR {totalAdv.toFixed(2)}
-                      </strong>
-                    </div>
-                    {customerAdvs.length > 0 && (
-                      <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Active vouchers for this customer:</span>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                          {customerAdvs.map((adv) => (
-                            <button
-                              key={adv.id}
-                              type="button"
-                              className="btn btn-sm btn-glass erp-button"
-                              style={{
-                                fontSize: '0.75rem',
-                                padding: '2px 8px',
-                                border: refundForm.advanceVoucherId === adv.voucherNo ? '1px solid #0284c7' : '1px solid #cbd5e1',
-                                background: refundForm.advanceVoucherId === adv.voucherNo ? '#e0f2fe' : '#ffffff',
-                              }}
-                              onClick={() => {
-                                setRefundForm({
-                                  ...refundForm,
-                                  advanceVoucherId: adv.voucherNo,
-                                  referenceNumber: adv.voucherNo,
-                                  amount: String(adv.balance ?? adv.amount ?? ''),
-                                  notes: `Refund from advance voucher ${adv.voucherNo}`,
-                                });
-                              }}
-                            >
-                              {adv.voucherNo} (LKR {Number(adv.balance ?? adv.amount ?? 0).toFixed(2)})
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Refund Amount (LKR) *</label>
-                  <input className="erp-field"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    placeholder="0.00"
-                    value={refundForm.amount}
-                    onChange={(e) => setRefundForm({ ...refundForm, amount: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', fontWeight: 700, color: '#dc2626', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Refund Payout Method</label>
-                  <select className="erp-field"
-                    value={refundForm.paymentMethod}
-                    onChange={(e) => setRefundForm({ ...refundForm, paymentMethod: e.target.value })}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  >
-                    <option value="Cash">Cash</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                    <option value="Cheque">Cheque</option>
-                    <option value="Online">Online / Gateway</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Original Reference / Return #</label>
-                <input className="erp-field"
-                  type="text"
-                  placeholder="e.g. ADV-2026-0001 or RTN-2026-0001 or Cheque #"
-                  value={refundForm.referenceNumber}
-                  onChange={(e) => setRefundForm({ ...refundForm, referenceNumber: e.target.value })}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--erp-text-small)', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Refund Notes / Reason</label>
-                <textarea className="erp-field"
-                  rows={2}
-                  placeholder="Reason for refund (e.g. Customer returned items from invoice or requested advance payout)..."
-                  value={refundForm.notes}
-                  onChange={(e) => setRefundForm({ ...refundForm, notes: e.target.value })}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-glass erp-button"
-                  onClick={() => setShowRecordRefundModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingRefund}
-                  className="btn btn-primary erp-button erp-button-primary"
-                  style={{ backgroundColor: '#dc2626', borderColor: '#b91c1c' }}
-                >
-                  {isSavingRefund ? 'Processing...' : 'Complete Refund Payout'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {selectedRefund && (
+        <RecordDetailsModal
+          label="Refund details"
+          title={selectedRefund.refundNo || selectedRefund.paymentNumber || '—'}
+          subtitle={`Refund · ${selectedRefund.customerName || 'Customer'}`}
+          status={selectedRefund.status}
+          className="supplier-inspection supplier-floating-card"
+          details={[
+            ['Customer', selectedRefund.customerName],
+            ['Date', selectedRefund.paymentDate ? new Date(selectedRefund.paymentDate).toLocaleDateString() : '—'],
+            ['Payment method', selectedRefund.paymentMethod],
+            ['Source / Reference', selectedRefund.referenceNumber],
+            ['Refund amount', `LKR ${Number(selectedRefund.amount || 0).toFixed(2)}`],
+            ['Notes / Reason', selectedRefund.notes, true],
+          ]}
+          onClose={() => setSelectedRefund(null)}
+          onPrint={() => {
+            addToast(`Refund voucher ${selectedRefund.refundNo} preview printed`, 'info');
+            window.print();
+          }}
+          printTitle="Print Refund Voucher (A4)"
+        />
       )}
 
       {/* ------------------------------------------------------------- */}
       {/* MODAL: View Outstanding Invoice Details */}
       {/* ------------------------------------------------------------- */}
       {selectedInvoice && (
-        <div
-          className="modal-backdrop"
-          style={{ padding: '12px', zIndex: 1200, overflowY: 'auto' }}
+        <RecordDetailsModal
+          label="Invoice details"
+          title={selectedInvoice.invoiceNumber || '—'}
+          subtitle={`Invoice · ${selectedInvoice.customerName || 'Walk-in Customer'}`}
+          status={(selectedInvoice.carriedToInvoiceId || selectedInvoice.carriedToInvoiceNumber) ? 'ADDED_TO_INVOICE' : (selectedInvoice.status || 'PENDING')}
+          className="supplier-inspection supplier-floating-card"
+          details={[
+            ['Customer', selectedInvoice.customerName || 'Walk-in Customer'],
+            ['Invoice date', selectedInvoice.displayDate || selectedInvoice.invoiceDate || '—'],
+            ['Payment type', `${selectedInvoice.paymentType || 'Full Payment'} (${selectedInvoice.paymentMethod || 'Cash'})`],
+            ['Salesman', selectedInvoice.salesman || 'Sales Executive'],
+            ['Invoice total', `LKR ${Number(selectedInvoice.totalAmount || 0).toFixed(2)}`],
+            ['Paid toward invoice', `LKR ${Number(selectedInvoice.paidAmount || 0).toFixed(2)}`],
+            ['Balance outstanding', `LKR ${Number(selectedInvoice.balanceAmount || 0).toFixed(2)}`],
+            ...(selectedInvoice.carriedToInvoiceNumber ? [['Carry status', `Added to ${selectedInvoice.carriedToInvoiceNumber}`]] : []),
+          ]}
+          onClose={() => setSelectedInvoice(null)}
+          onPrint={() => window.print()}
+          printTitle="Print Invoice Details (A4)"
+          footerActions={
+            <button
+              type="button"
+              className="btn btn-primary erp-button erp-button-primary"
+              onClick={() => {
+                const inv = selectedInvoice;
+                setSelectedInvoice(null);
+                setPaymentForm({
+                  customerId: inv.customerId ? String(inv.customerId) : '',
+                  customerName: inv.customerName,
+                  invoiceNo: inv.invoiceNumber,
+                  amount: String(inv.balanceAmount || ''),
+                  paymentMethod: 'Cash',
+                  paymentDate: formatBusinessDate(),
+                  status: 'PAID',
+                  notes: `Settlement for invoice ${inv.invoiceNumber}`,
+                });
+                setShowRecordPaymentModal(true);
+              }}
+            >
+              <Plus size={15} /> New Payment Against Invoice
+            </button>
+          }
         >
-          <div
-            className="glass-modal"
-            style={{
-              width: '100%',
-              maxWidth: '780px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: '28px',
-              borderRadius: '16px',
-              backgroundColor: '#ffffff',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header with Title and Close button */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', borderBottom: '2px solid #0284c7', paddingBottom: '16px' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: '#e0f2fe', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <FileText size={20} />
-                  </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 'var(--erp-text-dialog)', fontWeight: 800, color: '#0f172a' }}>COMMERCIAL INVOICE</h3>
-                    <div style={{ fontSize: 'var(--erp-text-field)', color: '#0284c7', fontWeight: 700, fontFamily: 'monospace', marginTop: '2px' }}>
-                      {selectedInvoice.invoiceNumber}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span
-                  style={{
-                    fontWeight: 800,
-                    fontSize: 'var(--erp-text-small)',
-                    padding: '4px 12px',
-                    borderRadius: '9999px',
-                    textTransform: 'uppercase',
-                    backgroundColor: selectedInvoice.status === 'PAID' ? '#dcfce7' : selectedInvoice.status === 'PARTIAL' ? '#fef3c7' : '#fee2e2',
-                    color: selectedInvoice.status === 'PAID' ? '#15803d' : selectedInvoice.status === 'PARTIAL' ? '#b45309' : '#b91c1c',
-                  }}
-                >
-                  {selectedInvoice.status || 'PENDING'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvoice(null)}
-                  style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#64748b' }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            {/* Invoice Meta Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', backgroundColor: '#f8fafc', padding: '16px 20px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '22px' }}>
-              <div>
-                <span style={{ fontSize: 'var(--erp-text-caption)', textTransform: 'uppercase', color: '#64748b', fontWeight: 700, letterSpacing: '0.5px' }}>Billed Customer</span>
-                <div style={{ fontWeight: 800, fontSize: 'var(--erp-text-nav)', color: '#0f172a', marginTop: '3px' }}>
-                  {selectedInvoice.customerName || 'Walk-in Customer'}
-                </div>
-                <div style={{ fontSize: 'var(--erp-text-body)', color: '#64748b', marginTop: '2px' }}>
-                  Payment: <strong style={{ color: '#334155' }}>{selectedInvoice.paymentType || 'Full Payment'} ({selectedInvoice.paymentMethod || 'Cash'})</strong>
-                </div>
-              </div>
-              <div>
-                <span style={{ fontSize: 'var(--erp-text-caption)', textTransform: 'uppercase', color: '#64748b', fontWeight: 700, letterSpacing: '0.5px' }}>Invoice Date & Time</span>
-                <div style={{ fontWeight: 700, fontSize: 'var(--erp-text-nav)', color: '#0f172a', marginTop: '3px' }}>
-                  {selectedInvoice.displayDate || selectedInvoice.invoiceDate || new Date().toLocaleDateString()}
-                </div>
-                <div style={{ fontSize: 'var(--erp-text-body)', color: '#64748b', marginTop: '2px' }}>
-                  Salesman: <strong style={{ color: '#334155' }}>{selectedInvoice.salesman || 'Sales Executive'}</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Line Items Table */}
-            <div style={{ marginBottom: '22px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <h4 style={{ margin: 0, fontSize: 'var(--erp-text-nav)', color: '#0f172a', fontWeight: 700 }}>
-                  INVOICED LINE ITEMS ({selectedInvoiceItems.length})
-                </h4>
-              </div>
-              <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
-                <div className="erp-table-frame erp-table-scroll"><table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--erp-text-field)' }}>
+          {selectedInvoiceItems.length > 0 && (
+            <div style={{ marginTop: '14px' }}>
+              <div className="erp-table-frame erp-table-scroll">
+                <table className="erp-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--erp-text-field)' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#f1f5f9', color: '#475569', textAlign: 'left', borderBottom: '1px solid #e2e8f0' }}>
-                      <th className="erp-table-heading" style={{ width: '38px', textAlign: 'center' }}>#</th>
-                      <th className="erp-table-heading" style={{ width: '130px' }}>SKU / CODE</th>
-                      <th className="erp-table-heading">PRODUCT / DESCRIPTION</th>
-                      <th className="erp-table-heading" style={{ width: '60px', textAlign: 'center' }}>QTY</th>
-                      <th className="erp-table-heading" style={{ width: '110px', textAlign: 'right' }}>UNIT PRICE</th>
-                      <th className="erp-table-heading" style={{ width: '120px', textAlign: 'right' }}>SUBTOTAL</th>
+                      <th className="erp-table-heading">#</th>
+                      <th className="erp-table-heading">SKU / CODE</th>
+                      <th className="erp-table-heading">PRODUCT</th>
+                      <th className="erp-table-heading" style={{ textAlign: 'center' }}>QTY</th>
+                      <th className="erp-table-heading" style={{ textAlign: 'right' }}>UNIT PRICE</th>
+                      <th className="erp-table-heading" style={{ textAlign: 'right' }}>SUBTOTAL</th>
                     </tr>
                   </thead>
                   <tbody>
                     {selectedInvoiceItems.map((item, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td className="erp-table-cell" style={{ textAlign: 'center', color: '#94a3b8' }}>{idx + 1}</td>
-                        <td className="erp-table-cell erp-table-code" style={{ fontFamily: 'monospace', fontWeight: 600, color: '#0284c7' }}>
-                          {item.code || item.productSku || item.sku || '-'}
-                        </td>
-                        <td className="erp-table-cell" style={{ fontWeight: 600, color: '#1e293b' }}>
-                          {item.name || item.productName || 'Product item'}
-                        </td>
-                        <td className="erp-table-cell" style={{ textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
-                          {item.quantity || 1}
-                        </td>
-                        <td className="erp-table-cell" style={{ textAlign: 'right', fontFamily: 'monospace', color: '#475569' }}>
-                          LKR {(Number(item.unitPrice) || 0).toFixed(2)}
-                        </td>
-                        <td className="erp-table-cell" style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#0f172a' }}>
-                          LKR {(Number(item.totalPrice || (item.quantity * item.unitPrice)) || 0).toFixed(2)}
-                        </td>
+                      <tr key={idx}>
+                        <td className="erp-table-cell">{idx + 1}</td>
+                        <td className="erp-table-cell erp-table-code">{item.code || item.productSku || item.sku || '—'}</td>
+                        <td className="erp-table-cell">{item.name || item.productName || 'Product item'}</td>
+                        <td className="erp-table-cell" style={{ textAlign: 'center' }}>{item.quantity || 1}</td>
+                        <td className="erp-table-cell" style={{ textAlign: 'right' }}>LKR {(Number(item.unitPrice) || 0).toFixed(2)}</td>
+                        <td className="erp-table-cell" style={{ textAlign: 'right', fontWeight: 700 }}>LKR {(Number(item.totalPrice || (item.quantity * item.unitPrice)) || 0).toFixed(2)}</td>
                       </tr>
                     ))}
-                    {selectedInvoiceItems.length === 0 && (
-                      <tr>
-                        <td className="erp-table-cell" colSpan={6} style={{ textAlign: 'center', color: '#94a3b8' }}>
-                          No line items recorded for this invoice.
-                        </td>
-                      </tr>
-                    )}
                   </tbody>
-                </table></div>
+                </table>
               </div>
             </div>
-
-            {/* Financial Summary */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '24px' }}>
-              <div style={{ width: '100%', maxWidth: '340px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px 18px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                  <span style={{ color: '#64748b' }}>Invoice Total</span>
-                  <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#0f172a' }}>
-                    LKR {Number(selectedInvoice.totalAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-                {(selectedInvoice.carriedOutstandings?.length > 0 || Number(selectedInvoice.previousOutstandingBalance || 0) > 0) && (
-                  <div style={{ padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: '#64748b' }}>Previous Outstanding</span>
-                      <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#0f172a' }}>
-                        LKR {Number(selectedInvoice.previousOutstandingBalance || 0).toFixed(2)}
-                      </span>
-                    </div>
-                    {(selectedInvoice.carriedOutstandings || []).map((entry, idx) => (
-                      <div key={`si-out-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', paddingLeft: '8px' }}>
-                        <span>{outstandingOriginLabel(entry)}</span>
-                        <span>+ LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {(selectedInvoice.carriedAdvances?.length > 0 || Number(selectedInvoice.previousAdvanceBalance || 0) > 0) && (
-                  <div style={{ padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: '#047857' }}>Advance Brought Forward</span>
-                      <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#047857' }}>
-                        − LKR {Number(selectedInvoice.previousAdvanceBalance || 0).toFixed(2)}
-                      </span>
-                    </div>
-                    {(selectedInvoice.carriedAdvances || []).map((entry, idx) => (
-                      <div key={`si-adv-${entry.id || idx}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748b', paddingLeft: '8px' }}>
-                        <span>{advanceOriginLabel(entry)}</span>
-                        <span>− LKR {Number(entry.currentRemaining ?? entry.amount ?? 0).toFixed(2)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {selectedInvoice.carriedToInvoiceNumber && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: '12px', color: '#4338ca', fontWeight: 600 }}>
-                    <span>Carry Status</span>
-                    <span>Added to {selectedInvoice.carriedToInvoiceNumber}</span>
-                  </div>
-                )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 'var(--erp-text-button)' }}>
-                  <span style={{ color: '#16a34a', fontWeight: 600 }} title="Payments and advance credit applied to this invoice">Paid Toward This Invoice</span>
-                  <span style={{ fontWeight: 700, fontFamily: 'monospace', color: '#16a34a' }}>
-                    LKR {Number(selectedInvoice.paidAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0 0 0', marginTop: '6px', borderTop: '1px dashed #cbd5e1', fontSize: 'var(--erp-text-nav)' }}>
-                  <span style={{ color: Number(selectedInvoice.balanceAmount || 0) > 0 ? '#dc2626' : '#64748b', fontWeight: 700 }}>
-                    Balance Outstanding
-                  </span>
-                  <span style={{ fontWeight: 800, fontFamily: 'monospace', color: Number(selectedInvoice.balanceAmount || 0) > 0 ? '#dc2626' : '#64748b' }}>
-                    LKR {Number(selectedInvoice.balanceAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '18px' }}>
-              <button
-                type="button"
-                className="btn btn-glass erp-button"
-                onClick={() => setSelectedInvoice(null)}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary erp-button erp-button-primary"
-                onClick={() => {
-                  const inv = selectedInvoice;
-                  setSelectedInvoice(null);
-                  setPaymentForm({
-                    customerName: inv.customerName,
-                    invoiceNo: inv.invoiceNumber,
-                    amount: String(inv.balanceAmount || ''),
-                    paymentMethod: 'Cash',
-                    paymentDate: formatBusinessDate(),
-                    notes: `Settlement for invoice ${inv.invoiceNumber}`,
-                  });
-                  setShowRecordPaymentModal(true);
-                }}
-                style={{ borderColor: '#0284c7' }}
-              >
-                <Plus size={15} /> Record Payment Against Invoice
-              </button>
-            </div>
-          </div>
-        </div>
+          )}
+        </RecordDetailsModal>
       )}
     </div>
   );

@@ -100,6 +100,40 @@ class PosStaffPerformanceServiceTest {
         submitted();reviewed(bill);threshold(100);target(100);
         assertEquals(0,row("anna").billCount());assertEquals(1,row("anna").rangeMilestones());assertEquals(1,row("anna").targetAchievements().size());
     }
+    @Test void tracksOnlyGoodAndDamagedSalesReturnsAndExcludesRejectedItems() {
+        var anna=bill(1,"anna",1,10000,"STOCK_ADJUSTED");
+        submitted(anna);reviewed(anna);
+        var mixed=SalesReturn.builder().id(101L).invoice(anna).customer(anna.getCustomer()).status("GOOD_RETURN")
+                .returnDate(LocalDate.of(2026,11,21)).totalAmount(new BigDecimal("2500")).items(new ArrayList<>()).build();
+        mixed.getItems().add(com.nbh.erp.salesreturn.entity.SalesReturnItem.builder()
+                .salesReturn(mixed).conditionType("RESTOCKABLE").quantity(BigDecimal.ONE).unitPrice(new BigDecimal("1500")).totalAmount(new BigDecimal("1500")).build());
+        mixed.getItems().add(com.nbh.erp.salesreturn.entity.SalesReturnItem.builder()
+                .salesReturn(mixed).conditionType("DAMAGED").quantity(BigDecimal.ONE).unitPrice(new BigDecimal("1000")).totalAmount(new BigDecimal("1000")).build());
+        mixed.getItems().add(com.nbh.erp.salesreturn.entity.SalesReturnItem.builder()
+                .salesReturn(mixed).conditionType("REJECTED").quantity(BigDecimal.ONE).unitPrice(new BigDecimal("900")).totalAmount(new BigDecimal("900")).build());
+        var rejectedOnly=SalesReturn.builder().id(102L).invoice(anna).customer(anna.getCustomer()).status("REJECTED")
+                .returnDate(LocalDate.of(2026,11,22)).totalAmount(new BigDecimal("700")).items(new ArrayList<>()).build();
+        when(credits.findCompletedForPerformance(any(),any())).thenReturn(List.of(mixed,rejectedOnly));
+
+        var result=service.performance("2026-11");
+        var staff=result.staff().stream().filter(s->s.username().equals("anna")).findFirst().orElseThrow();
+        assertEquals(0,new BigDecimal("1500").compareTo(staff.goodReturnAmount()));
+        assertEquals(0,new BigDecimal("1000").compareTo(staff.damagedReturnAmount()));
+        assertEquals(0,new BigDecimal("2500").compareTo(staff.salesReturnAmount()));
+        assertEquals(0,new BigDecimal("2500").compareTo(result.teamSalesReturnAmount()));
+        assertEquals(0,new BigDecimal("1500").compareTo(result.teamGoodReturnAmount()));
+        assertEquals(0,new BigDecimal("1000").compareTo(result.teamDamagedReturnAmount()));
+    }
+    @Test void supportsExplicitFromAndToDateRangeFiltering() {
+        var anna=bill(1,"anna",1,2500,"STOCK_ADJUSTED");
+        submitted(anna);reviewed(anna);
+        var result=service.performance(null,"2026-11-05","2026-11-18");
+        assertEquals(LocalDate.of(2026,11,5),result.periodStart());
+        assertEquals(LocalDate.of(2026,11,18),result.periodEnd());
+        verify(invoices).findMonthlyPosStaffBills(LocalDate.of(2026,11,5).atStartOfDay(),LocalDate.of(2026,11,19).atStartOfDay());
+        verify(credits).findCompletedForPerformance(LocalDate.of(2026,11,5),LocalDate.of(2026,11,18));
+        assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->service.performance(null,"2026-11-20","2026-11-10"));
+    }
     @Test void rejectsInvalidMonth() {
         assertThrows(com.nbh.erp.common.exception.BusinessException.class,()->service.performance("2026-13"));
     }

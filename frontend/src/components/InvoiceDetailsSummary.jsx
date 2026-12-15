@@ -20,6 +20,17 @@ export default function InvoiceDetailsSummary({invoice}) {
   const method = invoicePaymentLabel(invoice);
   const customerName = invoice.customerName || invoice.customer?.name || 'Walk-in Customer';
   const account = invoiceAccountSummary(invoice);
+  const carriedOutstandings = (invoice.carriedOutstandings || []).filter(e => Number(e.amount ?? e.currentRemaining ?? 0) > 0);
+  const carriedOutstandingTotal = carriedOutstandings.reduce((sum, e) => sum + Number(e.amount ?? e.currentRemaining ?? 0), 0);
+  const displayCarryOutstanding = account.carryOutstanding > 0 ? account.carryOutstanding : (account.carryAdvance > 0 ? 0 : carriedOutstandingTotal);
+  const carriedAdvances = (invoice.carriedAdvances || []).filter(e => Number(e.amount ?? e.currentRemaining ?? 0) > 0);
+  const carriedAdvanceTotal = carriedAdvances.reduce((sum, e) => sum + Number(e.amount ?? e.currentRemaining ?? 0), 0);
+  const displayCarryAdvance = account.carryAdvance > 0 ? account.carryAdvance : (displayCarryOutstanding > 0 ? 0 : carriedAdvanceTotal);
+  const showCarryOrigins = displayCarryAdvance > 0 || displayCarryOutstanding > 0;
+  const immutableTotalToPay = Math.max(0, account.netTotal + displayCarryOutstanding - displayCarryAdvance - (!showCarryOrigins ? account.advanceApplied : 0));
+  const immutableAdvanceRemaining = Math.max(0, displayCarryAdvance - displayCarryOutstanding - account.netTotal);
+  const finalBalanceLabel = immutableAdvanceRemaining > 0 ? 'Advance Available' : (showCarryOrigins ? 'Total Amount to Pay' : 'Net Invoice Total');
+  const finalBalanceAmount = immutableAdvanceRemaining > 0 ? immutableAdvanceRemaining : immutableTotalToPay;
 
   return (
     <section className="invoice-details-card invoice-header-summary" aria-label="Customer and invoice details">
@@ -80,26 +91,13 @@ export default function InvoiceDetailsSummary({invoice}) {
       </section>
 
       {/* ── Section 3: Payment Details ── */}
-      <section className="invoice-header-payment" data-payment-blank={!method} aria-label="Payment Details">
+      <section className="invoice-header-payment" data-payment-blank="true" aria-label="Payment Details">
         <div className="invoice-meta-label">Payment Details</div>
-        {account.balanceAmount>0 ? <div className="invoice-balance-card">
+        {(finalBalanceAmount > 0 || account.netTotal > 0) && <div className="invoice-balance-card">
           <div className="invoice-balance-heading">
-            <span className="invoice-balance-caption">{account.advanceRemaining>0?'Advance Available':'Total Amount to Pay'}</span>
+            <span className="invoice-balance-caption">{finalBalanceLabel}</span>
           </div>
-          <strong className="invoice-balance-amount">{money(account.balanceAmount)}</strong>
-        </div> : (account.netTotal>0 || account.paid>0) && <div className="invoice-balance-card">
-          <div className="invoice-balance-heading">
-            <span className="invoice-balance-caption">Net Invoice Total</span>
-          </div>
-          <strong className="invoice-balance-amount">{money(account.netTotal)}</strong>
-          {account.paid>0 && <small className="invoice-meta-sublabel">Settled {money(account.paid)}</small>}
-        </div>}
-        {(invoice.paymentStatus==='PAID_MORE' || Number(invoice.overpaidAmount || 0)>0) && <div className="invoice-balance-card">
-          <div className="invoice-balance-heading">
-            <span className="invoice-balance-caption">Payment Status</span>
-          </div>
-          <StatusBadge status="PAID_MORE" label="Overpaid" />
-          {Number(invoice.overpaidAmount || 0)>0 && <small className="invoice-meta-sublabel">Excess {money(invoice.overpaidAmount)} credited to Advance Balance</small>}
+          <strong className="invoice-balance-amount">{money(finalBalanceAmount)}</strong>
         </div>}
         {account.pendingReturnCredit>0 && <div className="invoice-balance-card">
           <div className="invoice-balance-heading">
@@ -109,10 +107,9 @@ export default function InvoiceDetailsSummary({invoice}) {
           <small className="invoice-meta-sublabel">Remains as Return Credit after delivery</small>
         </div>}
         <div className="invoice-payment-breakdown">
-          {(account.carryOutstanding>0 || account.carryAdvance>0) && <div className="invoice-payment-line"><span className="invoice-meta-sublabel">Invoice Total</span><strong>{money(account.netTotal)}</strong></div>}
-          {(account.carryAdvance>0 || account.carryOutstanding>0) && <div className="invoice-payment-line"><span title="Remaining unpaid balance on added invoices, after offsetting available advance">{account.carryAdvance>0?'Advance brought forward':'Previous Outstanding'}</span><strong>{money(account.carryAdvance>0?account.carryAdvance:account.carryOutstanding)}</strong></div>}
-          {account.advanceApplied>0 && <div className="invoice-payment-line"><span>Advance Applied</span><strong>{money(account.advanceApplied)}</strong></div>}
-          {method && <div className="invoice-payment-caption"><span className="invoice-payment-method">{method}</span></div>}
+          {(displayCarryOutstanding>0 || displayCarryAdvance>0) && <div className="invoice-payment-line"><span className="invoice-meta-sublabel">Invoice Total</span><strong>{money(account.netTotal)}</strong></div>}
+          {(displayCarryAdvance>0 || displayCarryOutstanding>0) && <div className="invoice-payment-line"><span title="Remaining unpaid balance on added invoices, after offsetting available advance">{displayCarryAdvance>0?'Advance brought forward':'Previous Outstanding'}</span><strong>{money(displayCarryAdvance>0?displayCarryAdvance:displayCarryOutstanding)}</strong></div>}
+          {!showCarryOrigins && account.advanceApplied>0 && <div className="invoice-payment-line"><span>Advance Applied</span><strong>{money(account.advanceApplied)}</strong></div>}
         </div>
       </section>
     </section>

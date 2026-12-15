@@ -5,6 +5,7 @@ import './PosLineEditor.css';
 export default function PosLineEditor({
   item,
   busy,
+  error = '',
   onQty,
   onRate,
   onAmount,
@@ -100,6 +101,23 @@ export default function PosLineEditor({
               />
             </label>
           </div>
+          {error && (
+            <div
+              role="alert"
+              style={{
+                marginTop: '8px',
+                padding: '6px 10px',
+                borderRadius: '6px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#b91c1c',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+              }}
+            >
+              {error}
+            </div>
+          )}
           <dl className="pos-line-summary">
             <div><dt>Total before discount</dt><dd>{posMoney(Number(item.editQty || 0) * Number(item.unitPrice || 0))}</dd></div>
             <div><dt>Total discount</dt><dd>{posMoney(Math.max(0, (Number(item.editQty || 0) * Number(item.unitPrice || 0)) - Number(item.editTotal || 0)))}</dd></div>

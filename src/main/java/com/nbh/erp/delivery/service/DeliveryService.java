@@ -494,6 +494,9 @@ public class DeliveryService {
                 if (in.pickup) {
                     customerPayments.settleReturnCreditAdvance(inv, saved.getDeliveryNumber(), in.collectedAt.toLocalDate());
                     customerPayments.applyAvailableAdvances(inv.getId());
+                    if (customerAccounts != null) {
+                        customerAccounts.releaseUnusedCarriedBalancesAfterDelivery(inv.getId());
+                    }
                 }
             }
             if (in.vehicle != null) {
@@ -504,7 +507,10 @@ public class DeliveryService {
 
         saved.setInvoices(new ArrayList<>(in.selectedInvoices));
         if (in.pickup && !in.isDraft) {
-            in.selectedInvoices.stream().map(i -> i.getCustomer().getId()).distinct().forEach(customerBalances::reconcile);
+            in.selectedInvoices.stream().map(i -> i.getCustomer().getId()).distinct().forEach(customerId -> {
+                customerPayments.applyUnassignedAdvancesToUnassignedOutstandings(customerId);
+                customerBalances.reconcile(customerId);
+            });
         }
         return saved;
     }

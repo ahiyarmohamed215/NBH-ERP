@@ -8,6 +8,8 @@ import AllocationDetailsModal from '../components/AllocationDetailsModal';
 import {canAccessTab,canWriteTab,hasPermission} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
+import NoPermissionState from '../components/NoPermissionState';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import PurchasingStatusDialog from '../components/PurchasingStatusDialog';
 import {staffCode} from '../utils/staffCode';
 import AllocationWorkspace from '../components/AllocationWorkspace';
@@ -87,6 +89,7 @@ const INITIAL_ADJUSTMENTS = [];
 
 export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTabChange, onNavigate, routeParams = {}, setDocumentLabel }) {
   const { user } = useAuth();
+  const { guardAction } = usePermissionGuard();
   const canEditInventory = canEditModule(user, 'INVENTORY');
   const canSeeCost = canViewCostPrice(user);
   const { addToast } = useToast();
@@ -109,6 +112,8 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
 
   const [currentTab, setCurrentTab] = useModuleTab('inventory', activeSubTab || defaultTab, defaultTab, user);
   const activeTab = currentTab || defaultTab;
+  const canViewActiveTab = canAccessTab(user, 'inventory', activeTab);
+  const activeTabLabel = INVENTORY_TABS.find((t) => t.id === activeTab)?.label || 'Inventory';
 
   // Sync subTab prop
   useEffect(() => {
@@ -1101,7 +1106,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
           flexShrink: 0,
         }}
       >
-        {allowedTabs.map((tab) => {
+        {INVENTORY_TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
 
@@ -1119,10 +1124,14 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
         })}
       </ErpTabs>
 
+      {!canViewActiveTab && (
+        <NoPermissionState pageName={activeTabLabel} />
+      )}
+
       {/* ------------------------------------------------------------- */}
       {/* 1. INVENTORY LIST TAB (Live Stock Balances with Qty, Cost, Selling, Valuation) */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'inventory-list' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'inventory-list' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
           {/* Search Bar & Action Buttons (Matched with Products Table Layout) */}
           <div className="inventory-toolbar"
@@ -1327,7 +1336,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* 2. PRODUCTS TAB (Master Product Directory) */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'products' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'products' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <MastersView
             ref={mastersRef}
@@ -1347,7 +1356,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* 2b. BRANDS TAB */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'brands' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'brands' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <MastersView
             ref={mastersRef}
@@ -1367,7 +1376,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* 3. WAREHOUSES TAB */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'warehouses' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'warehouses' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <MastersView
             ref={mastersRef}
@@ -1387,7 +1396,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* 4. CATEGORIES TAB */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'categories' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'categories' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <MastersView
             ref={mastersRef}
@@ -1407,7 +1416,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* 5. STOCK ADJUSTMENT TAB (Last Navigation Item) */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'adjustments' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'adjustments' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
 
           {/* Search Bar & Filter Controls (Matched with Products Table Layout) */}
@@ -1585,7 +1594,7 @@ export default function InventoryHub({ activeSubTab = 'inventory-list', onSubTab
       {/* ------------------------------------------------------------- */}
       {/* 6. INVENTORY ALLOCATION TAB (Product Quantity Allocated per Staff Member) */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'pos-quotas' && !showQuotaModal && !showCreateModal && (
+      {canViewActiveTab && activeTab === 'pos-quotas' && !showQuotaModal && !showCreateModal && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
 
           {/* Search Bar & Filter Controls */}          <div className="inventory-toolbar"

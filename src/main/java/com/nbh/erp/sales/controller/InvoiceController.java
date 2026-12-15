@@ -29,7 +29,7 @@ import java.util.List;
 public class InvoiceController {
     public record CompleteHeldRequest(@jakarta.validation.constraints.NotEmpty java.util.List<@jakarta.validation.constraints.NotNull Long> ids,java.util.Map<Long,Long> expectedVersions,com.nbh.erp.sales.dto.InvoicePacking packing,Boolean cashDiscount,java.util.Map<Long,java.math.BigDecimal> returnCredits,java.math.BigDecimal discountAmount,java.math.BigDecimal discountPercent,java.math.BigDecimal cashDiscountPercent) {}
     @PostMapping("/complete-held")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES') or T(com.nbh.erp.security.SecurityUtils).canEdit('SALES')")
     public com.nbh.erp.common.dto.ApiResponse<?> completeHeld(@Valid @RequestBody CompleteHeldRequest request) {
         return com.nbh.erp.common.dto.ApiResponse.ok(invoiceService.completeHeldInvoices(request.ids(),request.expectedVersions(),request.packing(),Boolean.TRUE.equals(request.cashDiscount()),request.returnCredits(),request.discountAmount(),request.discountPercent(),request.cashDiscountPercent()));
     }
@@ -43,8 +43,11 @@ public class InvoiceController {
 
     private final com.nbh.erp.sales.service.PosAllocationService posAllocations;
     @GetMapping("/pos/stock-limits")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE','SALES_EDIT')")
-    public ApiResponse<?> posStockLimits(@RequestParam(required=false) Long excludeId){return ApiResponse.ok(posAllocations.current(excludeId));}
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD') or T(com.nbh.erp.security.SecurityUtils).canEdit('ONHOLD')")
+    public ApiResponse<?> posStockLimits(
+            @RequestParam(required=false) Long excludeId,
+            @RequestParam(required=false) String excludeSessionId
+    ){return ApiResponse.ok(posAllocations.current(excludeId,excludeSessionId));}
 
     private final com.nbh.erp.sales.service.PosProgressService posProgress;
 
@@ -53,11 +56,11 @@ public class InvoiceController {
     public ApiResponse<?> heldWorkspace(@RequestParam(defaultValue="mine") String scope,@RequestParam(required=false) String query,@RequestParam(required=false) Long excludeId,@RequestParam(defaultValue="false") boolean history){return ApiResponse.ok(invoiceService.heldWorkspace(scope,query,excludeId,history));}
 
     @PostMapping("/held/merge-preview")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES') or T(com.nbh.erp.security.SecurityUtils).canEdit('SALES')")
     public ApiResponse<?> previewMerge(@Valid @RequestBody CompleteHeldRequest request){return ApiResponse.ok(invoiceService.previewHeldMerge(request.ids()));}
 
     @GetMapping("/pos/progress")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE') or T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD') or T(com.nbh.erp.security.SecurityUtils).canRead('CUSTOMER_TARGET')")
     public ApiResponse<?> progress(@RequestParam Long customerId,@RequestParam(required=false) Long billId,@RequestParam(required=false) String month){return ApiResponse.ok(posProgress.progress(customerId,billId,month));}
 
     @GetMapping
@@ -129,7 +132,7 @@ public class InvoiceController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('SALES') or T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD')")
     @Operation(summary = "Complete a POS sale or place invoice on hold")
     public ResponseEntity<ApiResponse<InvoiceDto>> createInvoice(@Valid @RequestBody CreateInvoiceRequest request) {
         InvoiceDto created = invoiceService.createInvoice(request);
@@ -137,13 +140,13 @@ public class InvoiceController {
     }
 
     @PutMapping("/held/{id}/draft")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD') or T(com.nbh.erp.security.SecurityUtils).canEdit('ONHOLD')")
     public ResponseEntity<ApiResponse<InvoiceDto>> savePosDraft(@PathVariable Long id,@Valid @RequestBody CreateInvoiceRequest request){
         return ResponseEntity.ok(ApiResponse.ok(invoiceService.savePosDraft(id,request)));
     }
 
     @PostMapping("/held/{id}/resume")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD') or T(com.nbh.erp.security.SecurityUtils).canEdit('ONHOLD')")
     @Operation(summary = "Resume and complete a held sales invoice")
     public ResponseEntity<ApiResponse<InvoiceDto>> resumeHeldInvoice(
             @PathVariable Long id,
@@ -155,7 +158,7 @@ public class InvoiceController {
 
     public record CancelHeldRequest(String reason,Long expectedVersion) {}
     @PostMapping("/held/{id}/cancel")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('ONHOLD')")
     @Operation(summary = "Discard/cancel a held sales invoice")
     public ResponseEntity<ApiResponse<Void>> cancelHeldInvoice(@PathVariable Long id,@RequestBody(required=false) CancelHeldRequest request) {
         invoiceService.cancelHeldInvoice(id,request==null?null:request.reason(),request==null?null:request.expectedVersion());
@@ -163,7 +166,7 @@ public class InvoiceController {
     }
 
     @DeleteMapping("/held/{id}")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_DELETE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('ONHOLD')")
     @Operation(summary = "Delete/discard a held sales invoice by ID")
     public ResponseEntity<ApiResponse<Void>> deleteHeldInvoice(@PathVariable Long id) {
         invoiceService.cancelHeldInvoice(id);
@@ -171,7 +174,7 @@ public class InvoiceController {
     }
 
     @DeleteMapping("/held/number/{number}")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_DELETE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('ONHOLD')")
     @Operation(summary = "Delete/discard a held sales invoice by invoice number")
     public ResponseEntity<ApiResponse<Void>> deleteHeldInvoiceByNumber(@PathVariable String number) {
         invoiceService.deleteInvoiceByNumber(number);
@@ -179,7 +182,7 @@ public class InvoiceController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('SALES')")
     @Operation(summary = "Update an existing invoice including items, customer, and amounts")
     public ResponseEntity<ApiResponse<InvoiceDto>> updateInvoice(
             @PathVariable Long id,
@@ -190,7 +193,7 @@ public class InvoiceController {
     }
 
     @PutMapping("/number/{number}")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('SALES')")
     @Operation(summary = "Update an existing invoice by invoice number")
     public ResponseEntity<ApiResponse<InvoiceDto>> updateInvoiceByNumber(
             @PathVariable String number,
@@ -201,7 +204,7 @@ public class InvoiceController {
     }
 
     @PostMapping("/{id}/void")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','SALES_VOID')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('SALES')")
     @Operation(summary = "Void a sales invoice, reverse stock movements and restore customer balance")
     public ResponseEntity<ApiResponse<InvoiceDto>> voidInvoice(
             @PathVariable Long id,
@@ -212,7 +215,7 @@ public class InvoiceController {
     }
 
     @PostMapping("/number/{number}/void")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','SALES_VOID')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('SALES')")
     @Operation(summary = "Void a sales invoice by number, reverse stock movements and restore customer balance")
     public ResponseEntity<ApiResponse<InvoiceDto>> voidInvoiceByNumber(
             @PathVariable String number,
@@ -223,7 +226,7 @@ public class InvoiceController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_DELETE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('SALES')")
     @Operation(summary = "Void an invoice and revert deducted stock (preserves audit trail)")
     public ResponseEntity<ApiResponse<Void>> deleteInvoice(@PathVariable Long id) {
         invoiceService.deleteInvoice(id);
@@ -231,7 +234,7 @@ public class InvoiceController {
     }
 
     @DeleteMapping("/number/{number}")
-    @PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN') or hasAuthority('ROLE_ADMIN') or hasAuthority('SALES_CREATE') or hasAuthority('SALES_DELETE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('SALES')")
     @Operation(summary = "Void an invoice by invoice number and revert deducted stock (preserves audit trail)")
     public ResponseEntity<ApiResponse<Void>> deleteInvoiceByNumber(@PathVariable String number) {
         invoiceService.deleteInvoiceByNumber(number);

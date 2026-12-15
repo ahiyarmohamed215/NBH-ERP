@@ -44,6 +44,9 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
     @Query("SELECT sb FROM StockBalance sb JOIN FETCH sb.warehouse w JOIN FETCH sb.product p LEFT JOIN FETCH p.category c LEFT JOIN FETCH p.brand b WHERE sb.quantity <= p.minStockLevel")
     List<StockBalance> findAllLowStock();
 
+    @Query("SELECT sb FROM StockBalance sb JOIN FETCH sb.warehouse w JOIN FETCH sb.product p WHERE sb.quantity <= p.minStockLevel ORDER BY sb.quantity ASC, sb.id ASC")
+    List<StockBalance> findLowStockPreview(Pageable pageable);
+
     @Query(value = "SELECT sb FROM StockBalance sb " +
             "JOIN FETCH sb.warehouse w " +
             "JOIN FETCH sb.product p " +

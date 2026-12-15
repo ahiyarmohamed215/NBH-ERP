@@ -4,11 +4,13 @@ import useRecordDeletion from '../hooks/useRecordDeletion';
 
 import CustomersHub from './CustomersHub';
 
-import {canWriteTab,hasPermission} from '../utils/moduleAccess';
+import {canAccessTab,canWriteTab,hasPermission,canPerformAction} from '../utils/moduleAccess';
 
 import useModuleTab from '../hooks/useModuleTab';
 
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
+import NoPermissionState from '../components/NoPermissionState';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 
 import { Trash2 } from 'lucide-react';
 
@@ -51,7 +53,7 @@ import './DeliveryTheme.css';
 
 import '../components/PurchasingAppearance.css';
 
-import { formatBusinessDate } from '../utils/invoiceMapping';
+import { formatBusinessDate, invoiceTotal } from '../utils/invoiceMapping';
 
 import {
   addMinutesToScheduleDateTime,
@@ -68,7 +70,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 
 import { Truck, Users, CheckCircle2, AlertCircle, Plus, Search, Navigation, Printer, RefreshCw, X, Edit2, UserCheck, UserRound, Calendar, MessageSquare, Gauge, Check, Download, CalendarClock, FileText, ClipboardList } from 'lucide-react';
 
-import { deliveryApi, deliveryRouteApi, vehicleApi, salesApi } from '../api/apiClient';
+import { deliveryApi, deliveryRouteApi, vehicleApi, salesApi, paymentApi } from '../api/apiClient';
 
 import api from '../api/apiClient';
 
@@ -91,6 +93,9 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
   // Primary Tabs: 'deliveries' | 'routes' | 'vehicles'
 
   const [currentTab, setCurrentTab] = useModuleTab('delivery',activeSubTab,'deliveries',user);
+  const { guardAction } = usePermissionGuard();
+  const canViewCurrentTab = canAccessTab(user, 'delivery', currentTab);
+  const DELIVERY_TAB_LABELS = { deliveries: 'Delivery Trips', routes: 'Delivery Routes', vehicles: 'Vehicles' };
 
 
 
@@ -596,21 +601,32 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
   // Fetch pending invoices when opening Create Trip Modal
 
   const loadPendingInvoices = async () => {
-
     try {
-
-      const res = await deliveryApi.getPendingInvoices();
-
-      setPendingInvoices(res.data?.data || res.data || []);
-
+      const res = await deliveryApi.getPendingInvoices({ skipCache: true, skipDedupe: true });
+      const list = res.data?.data || res.data || [];
+      setPendingInvoices(list);
+      if (list.length > 0) {
+        const settled = await Promise.allSettled(
+          list.map(inv => salesApi.getById(inv.publicId || inv.id))
+        );
+        const byId = new Map();
+        list.forEach((inv, idx) => {
+          const item = settled[idx];
+          if (item?.status === 'fulfilled') {
+            const detail = item.value?.data?.data || item.value?.data;
+            if (detail) byId.set(String(inv.id), detail);
+          }
+        });
+        if (byId.size > 0) {
+          setPendingInvoices(prev =>
+            prev.map(inv => (byId.has(String(inv.id)) ? { ...inv, ...byId.get(String(inv.id)) } : inv))
+          );
+        }
+      }
     } catch (err) {
-
       console.error('Failed to load pending invoices:', err);
-
       showToast('Could not load invoices for delivery', 'error');
-
     }
-
   };
 
 
@@ -2056,6 +2072,29 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   ];
 
+  const getRowTripPaid = (row, trip) => {
+    if (row.deliveryStatus === 'NOT_DELIVERED') return 0;
+    const allTripCollections = trip?.collections || [];
+    const rowCollections = allTripCollections.filter(
+      c => String(c.invoiceId) === String(row.id) && !['CREDIT', 'BILL_TO_BILL'].includes(String(c.method || '').toUpperCase())
+    );
+    if (rowCollections.length > 0) {
+      return rowCollections.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    }
+    if (allTripCollections.length > 0 || ['DRAFT', 'SCHEDULED', 'RESCHEDULED', 'IN_TRANSIT'].includes(trip?.status)) {
+      return 0;
+    }
+    if (row._actualPaidAmount != null) {
+      return Number(row._actualPaidAmount);
+    }
+    if (trip?.deliveryType === 'PICKUP') {
+      const carriedAdv = (row.carriedAdvances || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+      const appliedAdv = Number(row.advanceAppliedAmount || 0) || carriedAdv;
+      return Math.max(0, Number(row.paidAmount || 0) - appliedAdv);
+    }
+    return 0;
+  };
+
   const invoiceColumns = [
 
     {
@@ -2098,13 +2137,54 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
     { label: 'Address', value: row => row.address || row.customerAddress || '—' },
 
-    { label: 'Amount (LKR)', numeric: true, value: row => Number(row.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
+    {
+      label: 'Total to Pay (LKR)',
+      numeric: true,
+      value: row => {
+        const prevOut = Number(row.previousOutstandingBalance || 0) || (row.carriedOutstandings || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+        const carriedAdv = (row.carriedAdvances || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+        const prevAdv = Number(row.previousAdvanceBalance || 0) || carriedAdv || Number(row.advanceAppliedAmount || 0);
+        const netVal = Number(invoiceTotal(row) || 0);
+        const total = Math.max(0, netVal + prevOut - prevAdv);
+        return total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      },
+      render: row => {
+        const prevOut = Number(row.previousOutstandingBalance || 0) || (row.carriedOutstandings || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+        const carriedAdv = (row.carriedAdvances || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+        const prevAdv = Number(row.previousAdvanceBalance || 0) || carriedAdv || Number(row.advanceAppliedAmount || 0);
+        const netVal = Number(invoiceTotal(row) || 0);
+        const total = Math.max(0, netVal + prevOut - prevAdv);
+        const fmt = v => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return (
+          <>
+            <div>{fmt(total)}</div>
+            {prevOut > 0 && (
+              <small style={{ display: 'block', fontSize: '11px', fontWeight: 500, color: '#b45309' }}>
+                + Outst: LKR {fmt(prevOut)}
+              </small>
+            )}
+            {prevAdv > 0 && (
+              <small style={{ display: 'block', fontSize: '11px', fontWeight: 500, color: '#15803d' }}>
+                − Adv: LKR {fmt(prevAdv)}
+              </small>
+            )}
+          </>
+        );
+      },
+    },
 
-    { label: 'Paid amount (LKR)', numeric: true, value: row => Number(row.paidAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) },
+    {
+      label: 'Paid amount (LKR)',
+      numeric: true,
+      value: row => getRowTripPaid(row, selectedTrip).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    },
 
     {
       label: 'Status',
       render: row => {
+        if (row.deliveryStatus === 'NOT_DELIVERED') {
+          return <StatusBadge status="NOT_DELIVERED" label="Not Delivered" />;
+        }
         const tripStatus = selectedTrip?.status;
         const effectiveStatus = selectedTrip?.deliveryType === 'PICKUP' && tripStatus === 'DELIVERED'
           ? 'DELIVERED'
@@ -2119,6 +2199,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
         return <StatusBadge status={effectiveStatus} label={label} />;
       },
       value: row => {
+        if (row.deliveryStatus === 'NOT_DELIVERED') return 'Not Delivered';
         const tripStatus = selectedTrip?.status;
         if (selectedTrip?.deliveryType === 'PICKUP' && tripStatus === 'DELIVERED') return 'Pickup';
         if (['DRAFT', 'SCHEDULED', 'RESCHEDULED', 'IN_TRANSIT', 'CANCELLED'].includes(tripStatus)) return tripStatus;
@@ -2222,7 +2303,118 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
   };
 
-  const loadTrip=async(row,print=false)=>{try{const response=await deliveryApi.getById(row.id);const trip=response.data?.data || response.data || row;if(print)printTrip(trip);else {setShowLoadingSheetModal(false);setSelectedTrip(trip);setShowManifestModal(true);}}catch(error){showToast(error.message || 'Could not load delivery','error');}};
+  const loadTrip = async (row, print = false) => {
+    try {
+      const [response, reconResult, payResult] = await Promise.all([
+        deliveryApi.getById(row.id),
+        row.status === 'IN_TRANSIT'
+          ? deliveryApi.getReconciliation(row.id).catch(() => null)
+          : Promise.resolve(null),
+        row.status && row.status !== 'DRAFT'
+          ? paymentApi.search({ size: 200 }, { skipCache: true }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const baseTrip = response.data?.data || response.data || row;
+      const recon = reconResult?.data?.data || reconResult?.data || null;
+      const payList = payResult?.data?.content || payResult?.data || [];
+      const activePayments = (Array.isArray(payList) ? payList : []).filter(p => {
+        const st = String(p.status || '').toUpperCase();
+        return !['VOIDED', 'CANCELLED', 'CANCELED', 'DRAFT'].includes(st);
+      });
+
+      const baseInvoices = baseTrip.invoices || [];
+      let detailedInvoices = baseInvoices;
+      if (baseInvoices.length > 0) {
+        const invSettled = await Promise.allSettled(
+          baseInvoices.map(inv => salesApi.getById(inv.publicId || inv.id))
+        );
+        detailedInvoices = baseInvoices.map((inv, idx) => {
+          const item = invSettled[idx];
+          if (item?.status === 'fulfilled') {
+            const detail = item.value?.data?.data || item.value?.data;
+            if (detail) return { ...inv, ...detail };
+          }
+          return inv;
+        });
+      }
+
+      const paidByInvoiceNum = new Map();
+      const tripPayments = [];
+      activePayments.forEach(p => {
+        const invNum = String(p.invoiceNumber || p.invoiceNo || '').trim().toUpperCase();
+        if (invNum) {
+          paidByInvoiceNum.set(invNum, (paidByInvoiceNum.get(invNum) || 0) + Number(p.amount || 0));
+        }
+        const matchesTrip = (p.deliveryId != null && String(p.deliveryId) === String(baseTrip.id))
+          || (baseTrip.deliveryNumber && p.deliveryNumber && String(p.deliveryNumber).toUpperCase() === String(baseTrip.deliveryNumber).toUpperCase());
+        if (matchesTrip) {
+          tripPayments.push(p);
+        }
+      });
+      const tripPaymentsTotal = tripPayments.length > 0
+        ? tripPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+        : null;
+      const enrichedBaseInvoices = detailedInvoices.map(inv => {
+        if (baseTrip.status !== 'DELIVERED') return inv;
+        const key = String(inv.invoiceNumber || '').trim().toUpperCase();
+        const carriedMap = new Map();
+        (inv.carriedOutstandings || []).forEach(e => {
+          const cNum = String(e.documentNumber || e.sourceInvoiceNumber || e.invoiceNumber || '').trim().toUpperCase();
+          if (cNum) carriedMap.set(cNum, (carriedMap.get(cNum) || 0) + Number(e.amount ?? e.currentRemaining ?? 0));
+        });
+        if (tripPayments.length > 0) {
+          const matchingTripAmt = tripPayments
+            .filter(p => {
+              const pInv = String(p.invoiceNumber || p.invoiceNo || '').trim().toUpperCase();
+              return pInv === key || carriedMap.has(pInv);
+            })
+            .reduce((s, p) => s + Number(p.amount || 0), 0);
+          if (matchingTripAmt > 0) {
+            return { ...inv, _actualPaidAmount: matchingTripAmt };
+          }
+        }
+        return inv;
+      });
+      const trip = {
+        ...baseTrip,
+        invoices: enrichedBaseInvoices,
+        ...(tripPaymentsTotal != null ? { _tripPaymentsTotal: tripPaymentsTotal } : {}),
+        ...(recon?.collections ? { collections: recon.collections } : {}),
+      };
+      if (print) {
+        printTrip(trip);
+        return;
+      }
+      setShowLoadingSheetModal(false);
+      setSelectedTrip(trip);
+      setShowManifestModal(true);
+
+      const missingNums = (trip.notDeliveredInvoiceNumbers || []).filter(
+        num => num && !(trip.invoices || []).some(inv => String(inv.invoiceNumber || '').toUpperCase() === String(num).toUpperCase())
+      );
+      if (missingNums.length > 0) {
+        const settled = await Promise.allSettled(
+          missingNums.map(num => salesApi.search({ q: num, size: 5 }))
+        );
+        const resolved = [];
+        missingNums.forEach((num, idx) => {
+          const item = settled[idx];
+          if (item?.status === 'fulfilled') {
+            const list = item.value?.data?.content || item.value?.data?.data || item.value?.data || [];
+            const match = (Array.isArray(list) ? list : []).find(
+              inv => String(inv.invoiceNumber || '').toUpperCase() === String(num).toUpperCase()
+            );
+            if (match) resolved.push({ ...match, deliveryStatus: 'NOT_DELIVERED' });
+          }
+        });
+        if (resolved.length > 0) {
+          setSelectedTrip(prev => (prev && prev.id === trip.id ? { ...prev, notDeliveredInvoices: resolved } : prev));
+        }
+      }
+    } catch (error) {
+      showToast(error.message || 'Could not load delivery', 'error');
+    }
+  };
 
   const renderResetFilterButton = (ariaLabel, onReset) => (
     <button
@@ -2328,11 +2520,11 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
             {(
 
-              <button disabled={!canWriteTab(user,'delivery','deliveries')} className="erp-button erp-button-primary"
+              <button aria-disabled={!canPerformAction(user,'delivery','create') || undefined} className={`erp-button erp-button-primary${!canPerformAction(user,'delivery','create') ? ' erp-action-restricted' : ''}`}
 
                 type="button"
 
-                onClick={handleOpenCreateTrip}
+                onClick={() => guardAction(canPerformAction(user,'delivery','create'), { action: 'create a new delivery trip', moduleName: 'Delivery', permission: 'DELIVERY_CREATE' }, handleOpenCreateTrip)}
 
                 style={{
 
@@ -2358,7 +2550,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-            {<button type="button" className="erp-button erp-button-primary" disabled={!canWriteTab(user,'delivery','deliveries')} onClick={()=>handleOpenCreateTrip('PICKUP')}><CheckCircle2 size={17}/> Pickup</button>}          </div>
+            {<button type="button" className={`erp-button erp-button-primary${!canPerformAction(user,'delivery','create') ? ' erp-action-restricted' : ''}`} aria-disabled={!canPerformAction(user,'delivery','create') || undefined} onClick={()=>guardAction(canPerformAction(user,'delivery','create'), { action: 'create a pickup delivery', moduleName: 'Delivery', permission: 'DELIVERY_CREATE' }, () => handleOpenCreateTrip('PICKUP'))}><CheckCircle2 size={17}/> Pickup</button>}          </div>
 
         </div>
 
@@ -2440,7 +2632,11 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-      {currentTab==='deliveries' && (() => {
+      {!canViewCurrentTab && (
+        <NoPermissionState pageName={DELIVERY_TAB_LABELS[currentTab] || 'Delivery'} />
+      )}
+
+      {canViewCurrentTab && currentTab==='deliveries' && (() => {
         if (deliveryWorkflow === 'complete' && completionPreview) {
           return (
             <DeliveryCompletionWorkspace
@@ -2577,7 +2773,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-      {currentTab==='routes' && (
+      {canViewCurrentTab && currentTab==='routes' && (
 
         <CustomersHub
 
@@ -2591,7 +2787,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
       )}
 
-      {currentTab==='vehicles' && <DeliveryDirectory title="Vehicles" toolbarActions={<button type="button" className="erp-button erp-button-primary" disabled={!canWriteTab(user,'delivery','vehicles')} onClick={handleOpenCreateVehicle}><Plus size={17}/>New Vehicle</button>} rows={vehicles.filter(row=>{
+      {canViewCurrentTab && currentTab==='vehicles' && <DeliveryDirectory title="Vehicles" toolbarActions={<button type="button" className={`erp-button erp-button-primary${!canPerformAction(user,'delivery','create') ? ' erp-action-restricted' : ''}`} aria-disabled={!canPerformAction(user,'delivery','create') || undefined} onClick={() => guardAction(canPerformAction(user,'delivery','create'), { action: 'create a new vehicle', moduleName: 'Delivery Vehicles', permission: 'DELIVERY_CREATE' }, handleOpenCreateVehicle)}><Plus size={17}/>New Vehicle</button>} rows={vehicles.filter(row=>{
 
         const matchesSearch = [row.vehicleNumber,row.model,row.vehicleType,row.assignedStaffName,row.assignedStaffEmployeeCode,row.notes].some(value=>String(value || '').toLowerCase().includes(vehicleSearch.toLowerCase()));
 
@@ -2612,7 +2808,27 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
 
 
 
-      {showManifestModal && selectedTrip && !viewingDeliveryInvoice && <PurchaseInspectionModal type="Delivery" number={selectedTrip.deliveryNumber} status={selectedTrip.status} statusLabel={selectedTrip.deliveryType === 'PICKUP' && selectedTrip.status === 'DELIVERED' ? 'Pickup' : selectedTrip.status === 'DRAFT' ? 'DRAFT' : undefined} rows={selectedTrip.invoices || []} columns={invoiceColumns} onRowClick={viewDeliveryInvoice} tableToolbar tableSearchPlaceholder="Search invoice or customer..." tableSearchLabel="Search delivery invoices" emptyMessage="No matching invoices found." onPrint={()=>printTrip(selectedTrip)} onClose={()=>{setShowLoadingSheetModal(false);setShowManifestModal(false);}} tableActions={(
+      {showManifestModal && selectedTrip && !viewingDeliveryInvoice && (() => {
+        const baseInvoices = selectedTrip.invoices || [];
+        const existingNumbers = new Set(baseInvoices.map(inv => String(inv.invoiceNumber || '').toUpperCase()));
+        const notDeliveredRows = (selectedTrip.notDeliveredInvoiceNumbers || [])
+          .filter(num => num && !existingNumbers.has(String(num).toUpperCase()))
+          .map(num => {
+            const detail = (selectedTrip.notDeliveredInvoices || []).find(
+              inv => String(inv.invoiceNumber || '').toUpperCase() === String(num).toUpperCase()
+            ) || (pendingInvoices || []).find(
+              inv => String(inv.invoiceNumber || '').toUpperCase() === String(num).toUpperCase()
+            );
+            return detail
+              ? { ...detail, deliveryStatus: 'NOT_DELIVERED' }
+              : { id: `not-delivered-${num}`, invoiceNumber: num, customerName: '—', address: '—', netTotal: 0, paidAmount: 0, deliveryStatus: 'NOT_DELIVERED', _isPlaceholder: true };
+          });
+        const manifestRows = [...baseInvoices, ...notDeliveredRows];
+        const totalPaidInDelivery = selectedTrip._tripPaymentsTotal != null
+          ? selectedTrip._tripPaymentsTotal
+          : manifestRows.reduce((sum, row) => sum + getRowTripPaid(row, selectedTrip), 0);
+        const totalPaidLabel = `LKR ${totalPaidInDelivery.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        return <PurchaseInspectionModal type="Delivery" number={selectedTrip.deliveryNumber} status={selectedTrip.status} statusLabel={selectedTrip.deliveryType === 'PICKUP' && selectedTrip.status === 'DELIVERED' ? 'Pickup' : selectedTrip.status === 'DRAFT' ? 'DRAFT' : undefined} rows={manifestRows} columns={invoiceColumns} onRowClick={row => { if (!row._isPlaceholder) viewDeliveryInvoice(row); }} tableToolbar tableSearchPlaceholder="Search invoice or customer..." tableSearchLabel="Search delivery invoices" emptyMessage="No matching invoices found." onPrint={()=>printTrip(selectedTrip)} onClose={()=>{setShowLoadingSheetModal(false);setShowManifestModal(false);}} tableActions={(
         <>
           {selectedTrip.deliveryType!=='PICKUP' && (
             <button type="button" className="btn btn-glass erp-button delivery-popup-loading-sheet" aria-label="Open Loading Sheet" onClick={()=>setShowLoadingSheetModal(true)}>
@@ -2631,16 +2847,19 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
         {label:'NIC',value:selectedTrip.pickupNic,icon:UserRound},
         {label:'Vehicle',value:selectedTrip.vehicleNumber,icon:Truck},
         {label:'Collected at',value:formatDateTimeStr(selectedTrip.pickupCollectedAt),icon:Calendar},
+        {label:'Total amount paid',value:totalPaidLabel,icon:FileText},
         {label:'Cancelled reason',value:selectedTrip.cancellationReason,icon:MessageSquare},
-        {label:'Remarks',value:selectedTrip.notes,icon:MessageSquare},
+        {label:'Remarks',value:String(selectedTrip.notes || '').split(/\r?\n/).map(s=>s.replace(/^Trip reconciliation:\s*/i,'').trim()).filter(Boolean).at(-1) || '',icon:MessageSquare},
       ] : (() => {
         const timing = getTripTimingFields(selectedTrip);
         const isCancelledTrip = selectedTrip.status === 'CANCELLED' || Boolean(selectedTrip.cancellationReason) || Boolean(selectedTrip.cancellationDate);
+        const latestRemark = String(selectedTrip.notes || '').split(/\r?\n/).map(s=>s.replace(/^Trip reconciliation:\s*/i,'').trim()).filter(Boolean).at(-1) || '';
         return [
           {label:'Route',value:selectedTrip.routeName,icon:Navigation},
           {label:'Vehicle',value:selectedTrip.vehicleNumber,icon:Truck},
           {label:'Driver',value:selectedTrip.driverName,icon:UserRound},
           {label:'Assistant',value:selectedTrip.assistantStaffName,icon:UserRound},
+          {label:'Total amount paid',value:totalPaidLabel,icon:FileText},
           {label:timing.departureLabel,value:timing.departureValue,icon:Calendar},
           {label:timing.arrivalLabel,value:timing.arrivalValue,icon:CalendarClock},
           ...(isCancelledTrip
@@ -2650,8 +2869,7 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
             : [
                 {label:'Rescheduled reason',value:selectedTrip.rescheduleReason,icon:MessageSquare},
               ]),
-          {label:'Remarks',value:selectedTrip.notes,icon:MessageSquare},
-          ...(selectedTrip.notDeliveredInvoiceNumbers?.length ? [{label:'Not delivered · returned to Pending',wide:true,icon:ClipboardList,value:selectedTrip.notDeliveredInvoiceNumbers.join(', ')}] : []),
+          {label:'Remarks',value:latestRemark,icon:MessageSquare},
           ...(selectedTrip.invoicePaymentTerms?.length ? [{
             label:'Payment terms',wide:true,icon:FileText,
             value:selectedTrip.invoicePaymentTerms.map(terms =>
@@ -2665,7 +2883,8 @@ export default function DeliveryHub({ activeSubTab = 'deliveries' }) {
         ...(['SCHEDULED','RESCHEDULED'].includes(selectedTrip.status)?[{label:'Reschedule Delivery',icon:CalendarClock,tone:'warning',onClick:()=>handleOpenReschedule(selectedTrip)}]:[]),
         ...((['DRAFT','SCHEDULED','RESCHEDULED','IN_TRANSIT'].includes(selectedTrip.status) || (selectedTrip.deliveryType==='PICKUP' && selectedTrip.status==='DELIVERED'))?[{label:selectedTrip.deliveryType==='PICKUP'?'Cancel Pickup':'Cancel Delivery',ariaLabel:selectedTrip.deliveryType==='PICKUP'?'Cancel Pickup':'Cancel Delivery',icon:X,tone:'danger',onClick:()=>handleOpenCancel(selectedTrip)}]:[]),
         ] : []),
-      ]}/>}
+      ]}/>;
+      })()}
 
       {showManifestModal && showLoadingSheetModal && selectedTrip && selectedTrip.deliveryType!=='PICKUP' && !viewingDeliveryInvoice && (
         <DeliveryLoadingSheetModal

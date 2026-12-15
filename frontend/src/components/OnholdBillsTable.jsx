@@ -16,7 +16,8 @@ import DateRangePicker,{matchesDateRange} from './DateRangePicker';
 
 import StatusBadge from './StatusBadge';
 
-import {hasPermission} from '../utils/moduleAccess';
+import {hasPermission, canPerformAction} from '../utils/moduleAccess';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 
 import {printA4Report} from '../utils/printReport';
 import {printHeldBill} from '../utils/heldBillPrint';
@@ -41,23 +42,26 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
   const [returnPicker,setReturnPicker]=useState(null),[returnIds,setReturnIds]=useState([]),[returnBusy,setReturnBusy]=useState(false),[returnError,setReturnError]=useState('');
   const [returnOptions,setReturnOptions]=useState([]);
   const [pendingRemoval,setPendingRemoval]=useState(null);
+  const { guardAction } = usePermissionGuard();
   const [localReviewQueue,setLocalReviewQueue]=useState(false);
   const setReviewQueue=onReviewQueueChange || setLocalReviewQueue;
-  const canReview=!archive && !history && !posOnly && hasPermission(user,'SALES_EDIT') && Boolean(onEdit);
+  const canReviewPermission=canPerformAction(user,'onhold','edit') || hasPermission(user,'SALES_EDIT');
+  const canSelectPermission=canPerformAction(user,'sales','create') || canPerformAction(user,'sales','edit') || hasPermission(user,'SALES_EDIT');
+  const canReview=!archive && !history && !posOnly && canReviewPermission && Boolean(onEdit);
   const showReviewQueue=canReview && (reviewQueue ?? localReviewQueue);
   const automaticCustomer=useRef(false);
   useEffect(()=>{if(selected.length===0 && automaticCustomer.current){automaticCustomer.current=false;setCustomer('');}},[selected.length]);
   const [invoiceDiscount,setInvoiceDiscount]=useState(''),[cashDiscount,setCashDiscount]=useState('');
   useEffect(()=>{let active=true;if(archive || !selecting)return;deliveryRouteApi.getActive().then(response=>{const data=response.data?.data || response.data;if(active)setRoutes(Array.isArray(data)?data:[]);}).catch(()=>{});return()=>{active=false;};},[archive,selecting]);
   const routeOptions=[...new Map([...bills.filter(b=>b.customerDeliveryRouteId!=null).map(b=>({id:String(b.customerDeliveryRouteId),name:b.customerDeliveryRouteName || b.customerDeliveryRouteCode,code:b.customerDeliveryRouteCode})),...routes.map(row=>({id:String(row.id),name:row.routeName || row.routeCode,code:row.routeCode,customerIds:row.customerIds}))].map(row=>[row.id,row])).values()].sort((a,b)=>(a.name || '').localeCompare(b.name || ''));
-  const canSelect=!archive && !history && !posOnly && hasPermission(user,'SALES_EDIT') && Boolean(onSelect && onMerge);
+  const canSelect=!archive && !history && !posOnly && canSelectPermission && Boolean(onSelect && onMerge);
   const showSelection=canSelect && selecting;
   useEffect(()=>{onWorkspaceChange?.(showSelection || showReviewQueue);return()=>onWorkspaceChange?.(false);},[showSelection,showReviewQueue,onWorkspaceChange]);
   const directoryScope=scope==='others'?'others':'mine';
   const effectiveOwnerScope=showSelection || showReviewQueue?scope:directoryScope;
   useEffect(()=>{if(!showSelection && !showReviewQueue && scope!=='mine' && scope!=='others')onScopeChange?.('mine');},[showSelection,showReviewQueue,scope,onScopeChange]);
   const showStaff=effectiveOwnerScope!=='mine';
-  const directoryColumnCount=showStaff?8:7;
+  const directoryColumnCount=(showStaff?8:7)-(showReviewQueue?1:0);
   const effectiveStatus=showReviewQueue?'SENT_TO_WAREHOUSE':showSelection?'STOCK_ADJUSTED':status;
   const reviewedBills=bills.filter(b=>!b.originalCopy && b.status==='STOCK_ADJUSTED');
   // Route membership is current customer data; older bill responses may omit route fields.
@@ -204,7 +208,7 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
       }
     }
   },[initialCustomer,visible,selected.length,onSelect]);
-  const activateBill=b=>{if(showSelection){if(canSelectBill(b))selectBill(b,!selected.includes(b.id));}else onView(b);};
+  const activateBill=b=>{if(showSelection){if(canSelectBill(b))selectBill(b,!selected.includes(b.id));}else if(showReviewQueue){if(editable(b))onEdit(b);}else onView(b);};
 
   const directory=<div className="onhold-directory purchasing-no-shadows">
 
@@ -214,8 +218,30 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
       <SearchBar value={query} onChange={e=>{onSelect?.([]);onQueryChange(e.target.value);}} onClear={()=>{onSelect?.([]);onQueryChange('');}} placeholder="Search onhold bills..." ariaLabel="Search onhold bills"/>
 
       <div className="onhold-directory-actions">
-        {canSelect && !showSelection && !showReviewQueue && <button type="button" className="erp-button erp-button-primary" title="New Invoice From Reviewed Bills" onClick={toggleSelection} disabled={merging}><Plus size={15}/>New Invoice</button>}
-        {canReview && !showSelection && !showReviewQueue && <button type="button" className="erp-button onhold-warehouse-review-button" title="Review Bills Sent To Warehouse" onClick={toggleReviewQueue} disabled={merging}><ClipboardCheck size={15}/>Warehouse Review</button>}
+        {!archive && !history && !posOnly && !showSelection && !showReviewQueue && Boolean(onSelect && onMerge) && (
+          <button
+            type="button"
+            className={`erp-button erp-button-primary${!canSelectPermission ? ' erp-action-restricted' : ''}`}
+            aria-disabled={!canSelectPermission || undefined}
+            title="New Invoice From Reviewed Bills"
+            onClick={() => guardAction(canSelectPermission, { action: 'create an invoice from reviewed bills', moduleName: 'Sales Invoices', permission: 'SALES_CREATE' }, toggleSelection)}
+            disabled={merging}
+          >
+            <Plus size={15}/>New Invoice
+          </button>
+        )}
+        {!archive && !history && !posOnly && !showSelection && !showReviewQueue && Boolean(onEdit) && (
+          <button
+            type="button"
+            className={`erp-button onhold-warehouse-review-button${!canReviewPermission ? ' erp-action-restricted' : ''}`}
+            aria-disabled={!canReviewPermission || undefined}
+            title="Review Bills Sent To Warehouse"
+            onClick={() => guardAction(canReviewPermission, { action: 'review bills in Warehouse Review', moduleName: 'Onhold Bills', permission: 'ONHOLD_EDIT' }, toggleReviewQueue)}
+            disabled={merging}
+          >
+            <ClipboardCheck size={15}/>Warehouse Review
+          </button>
+        )}
       </div>
 
       <div className="purchase-date-controls onhold-directory-controls">
@@ -268,11 +294,11 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
 
 
 
-      {['Onhold bill number','Customer',...(showStaff?['Staff']:[]),'Values','Products','Date','Status','Actions'].map(label=><th key={label} className={`erp-table-heading ${label==='Actions'?'erp-table-actions':label==='Status'?'onhold-status':['Products','Values'].includes(label)?'onhold-money':''}`}>{label}</th>)}
+      {['Onhold bill number','Customer',...(showStaff?['Staff']:[]),'Values','Products','Date','Status',...(showReviewQueue?[]:['Actions'])].map(label=><th key={label} className={`erp-table-heading ${label==='Actions'?'erp-table-actions':label==='Status'?'onhold-status':['Products','Values'].includes(label)?'onhold-money':''}`}>{label}</th>)}
 
     </tr></thead><tbody>
 
-      {!loading && visible.map(b=><tr key={b.id} tabIndex={showSelection && !canSelectBill(b)?-1:0} aria-label={showSelection?`Select ${b.heldNumber}`:`View onhold bill ${b.heldNumber}`} aria-selected={showSelection?selected.includes(b.id):undefined} aria-disabled={showSelection?!canSelectBill(b):undefined} onClick={()=>activateBill(b)} onKeyDown={e=>{if(e.target===e.currentTarget && ['Enter',' '].includes(e.key)){e.preventDefault();activateBill(b);}}}>
+      {!loading && visible.map(b=><tr key={b.id} tabIndex={showSelection && !canSelectBill(b)?-1:0} aria-label={showSelection?`Select ${b.heldNumber}`:showReviewQueue?`Review onhold bill ${b.heldNumber}`:`View onhold bill ${b.heldNumber}`} aria-selected={showSelection?selected.includes(b.id):undefined} aria-disabled={showSelection?!canSelectBill(b):undefined} onClick={()=>activateBill(b)} onKeyDown={e=>{if(e.target===e.currentTarget && ['Enter',' '].includes(e.key)){e.preventDefault();activateBill(b);}}}>
 
 
 
@@ -284,18 +310,11 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
 
         <td className="erp-table-cell onhold-status"><StatusBadge status={displayStatus(b)} label={!archive && displayStatus(b)==='CANCELLED'?'ONHOLD BILL CANCELLED':undefined}/></td>
 
-        <td className="erp-table-cell erp-table-actions" onClick={e=>e.stopPropagation()}><div className="erp-row-actions">
-          {showReviewQueue?<button type="button" className="erp-button onhold-queue-review-action" aria-label={`Review ${b.heldNumber}`} disabled={loading || merging || !editable(b)} onClick={()=>onEdit(b)}>Review</button>:<>
-
-
+        {!showReviewQueue && <td className="erp-table-cell erp-table-actions" onClick={e=>e.stopPropagation()}><div className="erp-row-actions">
           {editable(b) && !posOnly && ['SENT_TO_WAREHOUSE','YET_TO_PRINT','STOCK_ADJUSTED'].includes(b.status) && hasPermission(user,'SALES_EDIT') && <button type="button" className="erp-table-icon-action" aria-label={`Adjust ${b.heldNumber}`} title={b.status==='STOCK_ADJUSTED'?'Edit Warehouse Review':'Warehouse Review'} onClick={()=>onEdit(b)}><Edit2 size={13}/></button>}
 
           <button type="button" className="erp-table-icon-action" aria-label={`Print ${b.heldNumber}`} title={archive?'Print held bill':'Print warehouse sheets'} disabled={!archive && b.canResume===false && !['CANCELLED','CANCELED','VOIDED','INVOICE_CANCELLED'].includes(b.status)} onClick={()=>archive?printHeldBill(b):onPrint(b)}><Printer size={13}/></button>
-
-
-
-          </>}
-        </div></td>
+        </div></td>}
 
       </tr>)}
 
@@ -308,11 +327,12 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
   </div>;
 
   if(showReviewQueue)return <div className="grn-page onhold-editor onhold-warehouse-queue" aria-labelledby="warehouse-queue-title">
-    <header className="onhold-review-header"><div className="onhold-review-heading"><span className="onhold-review-symbol"><Check size={20}/></span><div><h1 className="erp-dialog-title" id="warehouse-queue-title">Warehouse Review</h1><p>All bills sent to warehouse. Click a row for details, or choose Review to check products and packing.</p></div></div><button type="button" className="onhold-review-close" aria-label="Close warehouse review list" onClick={toggleReviewQueue}><X size={18}/></button></header>
+    <header className="onhold-review-header"><div className="onhold-review-heading"><span className="onhold-review-symbol"><Check size={20}/></span><div><h1 className="erp-dialog-title" id="warehouse-queue-title">Warehouse Review</h1><p>All bills sent to warehouse. Click a row to review products and packing.</p></div></div><button type="button" className="onhold-review-close" aria-label="Close warehouse review list" onClick={toggleReviewQueue}><X size={18}/></button></header>
     <div className="grn-form-body onhold-review-body">{directory}</div>
   </div>;
   if(!showSelection)return directory;
   const availableBills=visible.filter(b=>`${b.heldNumber} ${b.customerName} ${b.customerAddress || ''} ${b.createdByName || b.createdBy || ''}`.toLowerCase().includes(selectionQuery.trim().toLowerCase()));
+  const availableTotal=Math.round(availableBills.reduce((sum,b)=>sum+Number(b.netTotal || 0),0)*100)/100;
   const resetInvoiceFilters=()=>{setRoute('');automaticCustomer.current=false;setCustomer('');setSelectionQuery('');setFrom('');setTo('');onSelect([]);};
   return <div className="grn-page onhold-editor onhold-invoice-workspace" aria-labelledby="onhold-invoice-title">
     <header className="onhold-review-header"><div className="onhold-review-heading"><span className="onhold-review-symbol"><FileText size={20}/></span><div><div className="onhold-review-title-row"><h1 className="erp-dialog-title" id="onhold-invoice-title">Create Invoice</h1></div><p>Select warehouse-reviewed bills for one customer. Click a row to select or deselect it.</p></div></div><button type="button" className="onhold-review-close" aria-label="Close create invoice" disabled={merging} onClick={toggleSelection}><X size={18}/></button></header>
@@ -329,7 +349,7 @@ export default function OnholdBillsTable({bills=[],loading,user,scope,onScopeCha
           <div className="onhold-invoice-date"><label>Date Range</label><DateRangePicker placeholder="Date Range" documentType="Onhold bills" from={from} to={to} onChange={(start,end)=>{onSelect([]);setFrom(start);setTo(end);}}/></div>
         {(route || customer || selectionQuery || from || to) && <button type="button" className="erp-button onhold-invoice-reset" title="Reset all filters to default" onClick={resetInvoiceFilters} disabled={merging}><X size={13}/>Reset</button>}
         </div>
-        <div className="onhold-invoice-available-heading"><h2 className="onhold-invoice-panel-title">Reviewed Onhold Bills</h2><span>{availableBills.length} Available</span></div>
+        <div className="onhold-invoice-available-heading"><h2 className="onhold-invoice-panel-title">Reviewed Bills</h2><span className="onhold-invoice-available-summary">{availableBills.length} {availableBills.length===1?'Bill':'Bills'} · <strong>LKR {availableTotal.toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></span></div>
         <div className="onhold-invoice-available" role="group" aria-label="Available Reviewed Bills" aria-busy={Boolean(loading)}>
           {loading?<p role="status">Refreshing onhold bill records…</p>:availableBills.map(b=><button key={b.id} type="button" className="onhold-invoice-bill-option" data-customer-name={b.customerName} data-customer-address={b.customerAddress || ''} aria-label={`Select ${b.heldNumber}`} aria-pressed={selected.includes(b.id)} disabled={!canSelectBill(b)} onClick={()=>selectBill(b,!selected.includes(b.id))}><span><strong>{b.heldNumber}</strong><small>{[b.customerName,b.customerAddress].filter(Boolean).join(' - ')}</small></span><span className="onhold-invoice-bill-amount"><span>LKR {Number(b.netTotal || 0).toFixed(2)}{selected.includes(b.id) && <Check size={13}/>}</span><small className="onhold-invoice-bill-date">{documentDate(b.createdAt || b.invoiceDate)}</small></span></button>)}
           {!loading && !availableBills.length && <p>No reviewed bills match these filters.</p>}

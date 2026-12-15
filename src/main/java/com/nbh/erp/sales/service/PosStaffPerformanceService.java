@@ -26,14 +26,40 @@ public class PosStaffPerformanceService {
     public record TargetAchievement(Long customerId,String customerName,String target,String milestone,BigDecimal goal,LocalDate achievedOn) {}
     public record Staff(int rank,String username,String fullName,long billCount,BigDecimal originalAmount,BigDecimal confirmedAmount,
         long pendingPrintCount,long customerCount,long rangeMilestones,BigDecimal averageBillAmount,BigDecimal gapToNext,
-        List<CustomerPerformance> customers,List<RangeCount> customerRanges,List<TargetAchievement> targetAchievements) {}
-    public record Performance(LocalDate periodStart,LocalDate periodEnd,BigDecimal teamAmount,long teamBillCount,long rangeMilestones,List<Staff> staff) {}
+        List<CustomerPerformance> customers,List<RangeCount> customerRanges,List<TargetAchievement> targetAchievements,
+        BigDecimal salesReturnAmount,BigDecimal goodReturnAmount,BigDecimal damagedReturnAmount) {}
+    public record Performance(LocalDate periodStart,LocalDate periodEnd,BigDecimal teamAmount,long teamBillCount,long rangeMilestones,List<Staff> staff,
+        BigDecimal teamSalesReturnAmount,BigDecimal teamGoodReturnAmount,BigDecimal teamDamagedReturnAmount) {}
     private static class Totals {
         String username,name;long bills,pending,milestones;BigDecimal amount=BigDecimal.ZERO,confirmed=BigDecimal.ZERO;
+        BigDecimal goodReturnAmount=BigDecimal.ZERO,damagedReturnAmount=BigDecimal.ZERO;
         Set<Long> customers=new HashSet<>();
         Map<Long,BigDecimal> customerValues=new HashMap<>();Map<Long,Long> customerBills=new HashMap<>();
         List<TargetAchievement> achievements=new ArrayList<>();
         Totals(String username,String name){this.username=username;this.name=name;}
+    }
+    private record ReturnBreakdown(BigDecimal goodAmount,BigDecimal damagedAmount) {
+        BigDecimal total(){return goodAmount.add(damagedAmount);}
+    }
+    private static ReturnBreakdown eligibleReturnAmounts(com.nbh.erp.salesreturn.entity.SalesReturn credit) {
+        if(credit==null)return new ReturnBreakdown(BigDecimal.ZERO,BigDecimal.ZERO);
+        String status=credit.getStatus()==null?"":credit.getStatus().trim().toUpperCase(Locale.ROOT);
+        if(Set.of("REJECTED","DRAFT","CANCELLED","CANCELED").contains(status))return new ReturnBreakdown(BigDecimal.ZERO,BigDecimal.ZERO);
+        var items=credit.getItems();
+        if(items!=null && !items.isEmpty()) {
+            BigDecimal good=BigDecimal.ZERO,damaged=BigDecimal.ZERO;
+            for(var item:items) {
+                if(item==null)continue;
+                String cond=item.getConditionType()==null?"":item.getConditionType().trim().toUpperCase(Locale.ROOT);
+                BigDecimal lineAmount=money(item.getTotalAmount()).max(BigDecimal.ZERO);
+                if("DAMAGED".equals(cond))damaged=damaged.add(lineAmount);
+                else if(Set.of("RESTOCKABLE","GOOD_RETURN","GOOD").contains(cond))good=good.add(lineAmount);
+            }
+            return new ReturnBreakdown(good,damaged);
+        }
+        BigDecimal fallback=money(credit.getTotalAmount()).max(BigDecimal.ZERO);
+        if("DAMAGED".equals(status))return new ReturnBreakdown(BigDecimal.ZERO,fallback);
+        return new ReturnBreakdown(fallback,BigDecimal.ZERO);
     }
     private static boolean cancelled(Invoice bill) {
         return bill == null || Set.of("CANCELLED", "VOIDED", "INVOICE_CANCELLED").contains(bill.getStatus());
@@ -45,10 +71,33 @@ public class PosStaffPerformanceService {
 
     @Transactional(readOnly=true)
     public Performance performance(String requestedMonth) {
-        YearMonth month;
-        try { month=requestedMonth==null || requestedMonth.isBlank()?YearMonth.from(LocalDate.now(clock)):YearMonth.parse(requestedMonth); }
-        catch (DateTimeException error) { throw new BusinessException("Choose a valid month (YYYY-MM)"); }
-        LocalDate start=month.atDay(1),end=month.atEndOfMonth();
+        return performance(requestedMonth, null, null);
+    }
+
+    @Transactional(readOnly=true)
+    public Performance performance(String requestedMonth, String fromDate, String toDate) {
+        LocalDate start, end;
+        boolean hasFrom = fromDate != null && !fromDate.isBlank();
+        boolean hasTo = toDate != null && !toDate.isBlank();
+        if (hasFrom || hasTo) {
+            try {
+                LocalDate parsedFrom = hasFrom ? LocalDate.parse(fromDate.trim()) : null;
+                LocalDate parsedTo = hasTo ? LocalDate.parse(toDate.trim()) : null;
+                start = parsedFrom != null ? parsedFrom : parsedTo;
+                end = parsedTo != null ? parsedTo : parsedFrom;
+            } catch (DateTimeException error) {
+                throw new BusinessException("Choose a valid date range (YYYY-MM-DD)");
+            }
+            if (start.isAfter(end)) {
+                throw new BusinessException("Start date cannot be after end date");
+            }
+        } else {
+            YearMonth month;
+            try { month=requestedMonth==null || requestedMonth.isBlank()?YearMonth.from(LocalDate.now(clock)):YearMonth.parse(requestedMonth); }
+            catch (DateTimeException error) { throw new BusinessException("Choose a valid month (YYYY-MM)"); }
+            start=month.atDay(1);
+            end=month.atEndOfMonth();
+        }
         Map<String,Totals> totals=new HashMap<>();
         var people=users.findAll();
         Map<String,String> names=new HashMap<>();
@@ -99,12 +148,22 @@ public class PosStaffPerformanceService {
             });
             BigDecimal weight=sources.stream().map(bill->money(bill.getNetTotal()).max(BigDecimal.ZERO)).reduce(BigDecimal.ZERO,BigDecimal::add);
             if(weight.signum()<=0)continue;
-            BigDecimal cumulative=BigDecimal.ZERO,allocated=BigDecimal.ZERO;
+            var breakdown=eligibleReturnAmounts(credit);
+            BigDecimal eligibleTotal=breakdown.total();
+            if(eligibleTotal.signum()<=0)continue;
+            BigDecimal cumulative=BigDecimal.ZERO,allocated=BigDecimal.ZERO,allocatedGood=BigDecimal.ZERO,allocatedDamaged=BigDecimal.ZERO;
             for(var source:sources) {
                 cumulative=cumulative.add(money(source.getNetTotal()).max(BigDecimal.ZERO));
-                BigDecimal through=money(credit.getTotalAmount()).multiply(cumulative).divide(weight,2,RoundingMode.HALF_UP);
+                BigDecimal throughGood=breakdown.goodAmount().multiply(cumulative).divide(weight,2,RoundingMode.HALF_UP);
+                BigDecimal goodShare=throughGood.subtract(allocatedGood);allocatedGood=throughGood;
+                BigDecimal throughDamaged=breakdown.damagedAmount().multiply(cumulative).divide(weight,2,RoundingMode.HALF_UP);
+                BigDecimal damagedShare=throughDamaged.subtract(allocatedDamaged);allocatedDamaged=throughDamaged;
+                BigDecimal through=eligibleTotal.multiply(cumulative).divide(weight,2,RoundingMode.HALF_UP);
                 BigDecimal share=through.subtract(allocated);allocated=through;
                 if(source.getCreatedBy()==null)continue;
+                var authorTotals=totals.computeIfAbsent(source.getCreatedBy(),name->new Totals(name,names.getOrDefault(name,name)));
+                authorTotals.goodReturnAmount=authorTotals.goodReturnAmount.add(goodShare);
+                authorTotals.damagedReturnAmount=authorTotals.damagedReturnAmount.add(damagedShare);
                 contributions.add(new Contribution(source,credit.getReturnDate(),share.negate()));
                 customers.put(source.getCustomer().getId(),source.getCustomer());
             }
@@ -164,9 +223,13 @@ public class PosStaffPerformanceService {
             var distribution=new LinkedHashMap<String,Long>();for(var customer:customerRows)distribution.merge(customer.range(),1L,Long::sum);
             rows.add(new Staff(rank,staff.username,staff.name,staff.bills,staff.amount,staff.confirmed,staff.pending,staff.customers.size(),staff.milestones,
                     staff.bills==0?BigDecimal.ZERO:staff.amount.divide(BigDecimal.valueOf(staff.bills),2,RoundingMode.HALF_UP),gap,customerRows,
-                    distribution.entrySet().stream().map(entry->new RangeCount(entry.getKey(),entry.getValue())).toList(),List.copyOf(staff.achievements)));
+                    distribution.entrySet().stream().map(entry->new RangeCount(entry.getKey(),entry.getValue())).toList(),List.copyOf(staff.achievements),
+                    staff.goodReturnAmount.add(staff.damagedReturnAmount),staff.goodReturnAmount,staff.damagedReturnAmount));
         }
-        return new Performance(start,end,rows.stream().map(Staff::originalAmount).reduce(BigDecimal.ZERO,BigDecimal::add),rows.stream().mapToLong(Staff::billCount).sum(),rows.stream().mapToLong(Staff::rangeMilestones).sum(),rows);
+        BigDecimal teamGoodReturns=rows.stream().map(Staff::goodReturnAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        BigDecimal teamDamagedReturns=rows.stream().map(Staff::damagedReturnAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        return new Performance(start,end,rows.stream().map(Staff::originalAmount).reduce(BigDecimal.ZERO,BigDecimal::add),rows.stream().mapToLong(Staff::billCount).sum(),rows.stream().mapToLong(Staff::rangeMilestones).sum(),rows,
+                teamGoodReturns.add(teamDamagedReturns),teamGoodReturns,teamDamagedReturns);
     }
     private static boolean applies(com.nbh.erp.customertarget.entity.CustomerTarget target,com.nbh.erp.customer.entity.Customer customer) {
         if(target.getCustomer()!=null)return target.getCustomer().getId().equals(customer.getId());

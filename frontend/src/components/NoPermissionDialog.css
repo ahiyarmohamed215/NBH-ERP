@@ -1,0 +1,110 @@
+.erp-no-permission-dialog {
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  max-inline-size: min(420px, calc(100vw - 32px));
+  inline-size: 100%;
+  box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.22);
+  margin: auto;
+}
+
+.erp-no-permission-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.erp-no-permission-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.erp-no-permission-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.erp-no-permission-dialog-content {
+  padding: 24px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.erp-no-permission-dialog-icon {
+  inline-size: 48px;
+  block-size: 48px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.erp-no-permission-dialog-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.erp-no-permission-dialog-message {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #475569;
+  max-inline-size: 36ch;
+}
+
+.erp-no-permission-dialog-badge {
+  font-size: 0.78rem;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+
+.erp-no-permission-dialog-badge code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.erp-no-permission-dialog-actions {
+  display: flex;
+  justify-content: center;
+  inline-size: 100%;
+  margin-block-start: 6px;
+}
+
+.erp-no-permission-dialog-btn {
+  min-inline-size: 112px;
+  block-size: 36px;
+  padding-inline: 20px;
+  border-radius: 8px;
+  border: 1px solid #0284c7;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.erp-no-permission-dialog-btn:hover {
+  background: #0369a1;
+  border-color: #0369a1;
+}
+
+.erp-no-permission-dialog-btn:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}

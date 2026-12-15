@@ -104,11 +104,68 @@ public class PaymentService {
         var ticket=idempotency.reserve("processPayment",request);
         if(ticket!=null && ticket.getResourceId()!=null) return getPaymentById(ticket.getResourceId());
 
+        if ("DRAFT".equalsIgnoreCase(request.getStatus())) {
+            var draftResult = saveDraftPayment(request);
+            return idempotency.complete(ticket, draftResult.getId(), draftResult);
+        }
+
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("Payment amount must be greater than zero");
         }
 
         var result=receive(request);return idempotency.complete(ticket,result.getId(),result);
+    }
+
+    private PaymentDto saveDraftPayment(CreatePaymentRequest request) {
+        BigDecimal draftAmount = request.getAmount() != null ? request.getAmount() : BigDecimal.ZERO;
+        if (draftAmount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("Payment amount cannot be negative");
+        }
+        Customer customer = null;
+        if (request.getCustomerId() != null) {
+            customer = customerRepository.findById(request.getCustomerId())
+                    .orElseThrow(() -> new BusinessException("Unknown customer"));
+        } else if (request.getCustomerName() != null && !request.getCustomerName().isBlank()) {
+            String targetName = request.getCustomerName().trim();
+            customer = customerRepository.findAll().stream()
+                    .filter(c -> c.getName() != null && c.getName().equalsIgnoreCase(targetName))
+                    .findFirst()
+                    .orElse(null);
+        }
+        Invoice invoice = null;
+        if (request.getInvoiceId() != null) {
+            invoice = invoiceRepository.findById(request.getInvoiceId()).orElse(null);
+        } else if (request.getInvoiceNumber() != null && !request.getInvoiceNumber().isBlank()) {
+            invoice = invoiceRepository.findByNumberForUpdate(request.getInvoiceNumber().trim()).orElse(null);
+        }
+        if (customer == null && invoice != null) {
+            customer = invoice.getCustomer();
+        }
+        if (customer == null) {
+            throw new BusinessException("Customer is required to save a payment draft");
+        }
+        LocalDate paymentDate = request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now();
+        String method = request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()
+                ? request.getPaymentMethod().trim().toUpperCase().replace(' ', '_') : "CASH";
+        if (!java.util.Set.of("CASH", "CARD", "BANK_TRANSFER", "CHEQUE", "ONLINE").contains(method)) {
+            throw new BusinessException("Invalid payment method");
+        }
+        String pType = request.getPaymentType() != null && !request.getPaymentType().isBlank()
+                ? request.getPaymentType().trim().toUpperCase() : "INVOICE_PAYMENT";
+        Payment payment = Payment.builder()
+                .paymentNumber(sequenceService.generatePaymentNumber())
+                .paymentType(pType)
+                .invoice(invoice)
+                .customer(customer)
+                .amount(draftAmount)
+                .paymentMethod(method)
+                .referenceNumber(request.getReferenceNumber())
+                .paymentDate(paymentDate)
+                .status("DRAFT")
+                .notes(request.getNotes())
+                .build();
+        Payment saved = paymentRepository.save(payment);
+        return toDto(saved);
     }
 
     /** Called inside the delivery completion transaction; the trip lock prevents duplicate receipts. */
@@ -161,14 +218,9 @@ public class PaymentService {
             }
         }
 
-        String paymentNumber;
-        if ("REFUND".equals(pType)) {
-            paymentNumber = sequenceService.generateRefundNumber();
-        } else if ("ADVANCE".equals(pType)) {
-            paymentNumber = sequenceService.generateAdvanceVoucherNumber();
-        } else {
-            paymentNumber = sequenceService.generatePaymentNumber();
-        }
+        String paymentNumber = "REFUND".equals(pType)
+                ? sequenceService.generateRefundNumber()
+                : sequenceService.generatePaymentNumber();
 
         LocalDate paymentDate = request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now();
         String method = request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()
@@ -192,6 +244,10 @@ public class PaymentService {
                 .build();
 
         Payment saved = paymentRepository.save(payment);
+
+        if ("ADVANCE".equals(pType) && sourceInvoice != null) {
+            applyUnassignedAdvancesToUnassignedOutstandings(customer.getId());
+        }
 
         customerBalances.reconcile(customer.getId());
 
@@ -273,6 +329,20 @@ public class PaymentService {
         return applyAvailableAdvances(invoiceId, java.util.List.of(invoiceId), java.util.List.of());
     }
 
+    /** Offset any free, unclaimed advances against delivered, unclaimed outstanding invoices (FIFO) so a customer never holds both simultaneously. */
+    @Transactional
+    public BigDecimal applyUnassignedAdvancesToUnassignedOutstandings(Long customerId) {
+        if (customerId == null) return BigDecimal.ZERO;
+        BigDecimal totalApplied = BigDecimal.ZERO;
+        for (var unpaid : invoiceRepository.lockUnassignedOutstandingOrderFifo(customerId, null)) {
+            if (unpaid.getBalanceAmount() == null || unpaid.getBalanceAmount().signum() <= 0) continue;
+            BigDecimal applied = applyAvailableAdvances(unpaid.getId(), java.util.List.of(), java.util.List.of());
+            if (applied.signum() <= 0) break;
+            totalApplied = totalApplied.add(applied);
+        }
+        return totalApplied;
+    }
+
     @Transactional
     public BigDecimal applyAvailableAdvances(Long invoiceId, java.util.Collection<Long> allowedCarryTargets, java.util.Collection<Long> tripSourceInvoiceIds) {
         Invoice invoice=invoiceRepository.findByIdForUpdate(invoiceId).orElseThrow();
@@ -280,14 +350,15 @@ public class PaymentService {
         customerRepository.findByIdForUpdate(invoice.getCustomer().getId()).orElseThrow();
         BigDecimal applied=BigDecimal.ZERO;
         var targets=allowedCarryTargets==null?java.util.Set.of(invoiceId):new java.util.HashSet<>(allowedCarryTargets);
-        var tripSources=tripSourceInvoiceIds==null?java.util.Set.<Long>of():new java.util.HashSet<>(tripSourceInvoiceIds);
         var candidates=paymentRepository.findByCustomerId(invoice.getCustomer().getId()).stream()
                 .filter(p->"ADVANCE".equals(p.getPaymentType()) && "COMPLETED".equals(p.getStatus())
                         && !"CREDIT_NOTE".equals(p.getPaymentMethod())
                         && (p.getNotes()==null || !p.getNotes().startsWith("Advance deposit credited from Sales Return"))
-                        && ((p.getCarriedToInvoiceId()!=null && targets.contains(p.getCarriedToInvoiceId()))
-                            || (p.getCarriedToInvoiceId()==null && p.getSourceInvoice()!=null && tripSources.contains(p.getSourceInvoice().getId()))))
-                .sorted(java.util.Comparator.comparing(Payment::getId)).toList();
+                        && (p.getCarriedToInvoiceId()==null || targets.contains(p.getCarriedToInvoiceId())))
+                .sorted(java.util.Comparator
+                        .comparing((Payment p)->p.getCarriedToInvoiceId()!=null && targets.contains(p.getCarriedToInvoiceId())?0:1)
+                        .thenComparing(Payment::getId))
+                .toList();
         for(var candidate:candidates) {
             if(invoice.getBalanceAmount().signum()<=0)break;
             var payment=paymentRepository.findByIdForUpdate(candidate.getId()).orElseThrow();

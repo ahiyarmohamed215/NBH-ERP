@@ -25,17 +25,25 @@ test('range popup explains monthly ranges and lets the user inspect each target 
 }));
 test('staff performance keeps a compact month filter, ranked rows and staff details',()=>fixture(async({window,host,root,server})=>{
  const {salesApi}=await server.ssrLoadModule('/src/api/apiClient.js');const {default:Performance}=await server.ssrLoadModule('/src/components/PosStaffPerformance.jsx');
- const requestedMonths=[]; salesApi.getPosStaffPerformance=async(params)=>{requestedMonths.push(params.month);return ({data:{periodStart:'2026-10-01',periodEnd:'2026-10-31',teamAmount:1500,teamBillCount:15,rangeMilestones:4,staff:Array.from({length:9},(_,i)=>({rank:i+1,username:`staff${i+1}`,fullName:`Staff ${i+1}`,originalAmount:1500-i*100,billCount:15-i,rangeMilestones:1,customerCount:2,pendingPrintCount:0,averageBillAmount:100,gapToNext:i?100:0,confirmedAmount:300,customers:[{id:9,name:"Kandy Retail",code:"CUST-9",billCount:2,originalAmount:200,range:"Gold",monthlyAmount:600}],customerRanges:[{name:"Gold",customers:1}],targetAchievements:[{customerId:9,customerName:"Kandy Retail",target:"October campaign",milestone:"Sales goal",goal:500,achievedOn:"2026-10-20"}]}))}});};
+ const requestedMonths=[]; salesApi.getPosStaffPerformance=async(params)=>{requestedMonths.push(params.month);return ({data:{periodStart:'2026-10-01',periodEnd:'2026-10-31',teamAmount:1500,teamBillCount:15,rangeMilestones:4,staff:Array.from({length:9},(_,i)=>({rank:i+1,username:`staff${i+1}`,fullName:`Staff ${i+1}`,originalAmount:1500-i*100,salesReturnAmount:i===8?350:0,goodReturnAmount:i===8?200:0,damagedReturnAmount:i===8?150:0,billCount:15-i,rangeMilestones:1,customerCount:2,pendingPrintCount:0,averageBillAmount:100,gapToNext:i?100:0,confirmedAmount:300,customers:[{id:9,name:"Kandy Retail",code:"CUST-9",billCount:2,originalAmount:200,range:"Gold",monthlyAmount:600}],customerRanges:[{name:"Gold",customers:1}],targetAchievements:[{customerId:9,customerName:"Kandy Retail",target:"October campaign",milestone:"Sales goal",goal:500,achievedOn:"2026-10-20"}]}))}});};
  await act(async()=>root.render(React.createElement(Performance,{user:{username:'staff2'}})));
  assert.equal(host.querySelector('.pos-performance-spotlight'),null);assert.equal(host.querySelector('[aria-label="Find POS staff"]'),null);assert.equal(host.querySelectorAll('tbody tr').length,8);
+ assert.ok([...host.querySelectorAll('thead th')].some(th=>th.textContent.trim()==='Total sales return'),'Total sales return column must appear');
  assert.equal(host.querySelector('[aria-label="Performance month"]').tagName,'BUTTON');
  await act(async()=>host.querySelector('[aria-label="Performance month"]').click());
  await act(async()=>document.querySelector('[aria-label="September 2026"]').click());
  assert.equal(requestedMonths.at(-1),'2026-09');
  await act(async()=>host.querySelector('[aria-label="Next staff page"]').click());assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody').textContent,/#9/);
+ assert.match(host.querySelector('tbody').textContent,/Rs\. 350\.00/);
+ assert.doesNotMatch(host.querySelector('tbody').textContent,/Good:|Damaged:/);
  await act(async()=>host.querySelector('[aria-label="View performance for Staff 9"]').click());
  const details=document.querySelector('[aria-label="Staff performance details"]');assert.ok(details);
  assert.match(details.textContent,/Gold/);assert.match(details.textContent,/Rs. 100.00 to match rank #8/);
+ assert.match(details.textContent,/Total sales return/);
+ assert.match(details.textContent,/Good return/);
+ assert.match(details.textContent,/Rs\. 200\.00/);
+ assert.match(details.textContent,/Damaged return/);
+ assert.match(details.textContent,/Rs\. 150\.00/);
  assert.equal(details.querySelector('[aria-label="Search staff results"]'),null);
  assert.doesNotMatch(details.textContent,/Kandy Retail|Average bill|awaiting print/);
  assert.ok(host.querySelector('.pos-performance-table'),'Rankings remain behind the compact staff popup');
@@ -50,4 +58,24 @@ test('staff performance keeps a compact month filter, ranked rows and staff deta
  assert.equal(document.querySelector('[aria-label="Staff performance details"]'),null);
  assert.ok(host.querySelector('[aria-label="Performance month"]'));
 
+}));
+test('Sales Management (InvoicingHub) renders Performance tab with GRN-style toolbar and rankings',()=>fixture(async({window,host,root,server})=>{
+ const apis=await server.ssrLoadModule('/src/api/apiClient.js');
+ for(const[name,api]of Object.entries(apis))if(name.endsWith('Api')&&api&&typeof api==='object')for(const method of Object.keys(api))if(typeof api[method]==='function')api[method]=async()=>({data:[]});
+ localStorage.setItem('nbh_token',`test.${Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')}.sig`);
+ apis.authApi.getMe=async()=>({data:{username:'admin',roles:['ROLE_ADMIN'],permissions:[]}});
+ apis.salesApi.getPosStaffPerformance=async()=>({data:{staff:[{rank:1,username:'anna',fullName:'Anna Silva',originalAmount:5000,salesReturnAmount:300,goodReturnAmount:200,damagedReturnAmount:100,billCount:4,rangeMilestones:1,targetAchievements:[]}]}});
+ const {AuthProvider}=await server.ssrLoadModule('/src/context/AuthContext.jsx');
+ const {ToastProvider}=await server.ssrLoadModule('/src/context/ToastContext.jsx');
+ const {default:InvoicingHub}=await server.ssrLoadModule('/src/views/InvoicingHub.jsx');
+ await act(async()=>root.render(React.createElement(AuthProvider,null,React.createElement(ToastProvider,null,React.createElement(InvoicingHub,{activeSubTab:'performance'})))));
+ await act(async()=>new Promise(resolve=>setTimeout(resolve,80)));
+ assert.ok(host.querySelector('.erp-tab[data-active="true"]')?.textContent.includes('Performance'));
+ assert.ok(host.querySelector('[aria-label="Sales performance"]'));
+ assert.ok(host.querySelector('[aria-label="Search staff performance"]'));
+ assert.ok(host.querySelector('[aria-label="Print Staff Performance (A4)"]'));
+ assert.ok(host.querySelector('[aria-label="Refresh performance rankings"]'));
+ assert.ok(host.querySelector('.date-range-trigger'));
+ assert.match(host.querySelector('tbody')?.textContent || '',/Anna Silva/);
+ assert.match(host.querySelector('tbody')?.textContent || '',/Rs\. 300\.00/);
 }));

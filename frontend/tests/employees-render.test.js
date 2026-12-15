@@ -14,9 +14,12 @@ test('authenticated employee navigation renders every tab and retired links fall
     const { default: EmployeesHub } = await server.ssrLoadModule('/src/views/EmployeesHub.jsx');
     const { AuthProvider } = await server.ssrLoadModule('/src/context/AuthContext.jsx');
     const { ToastProvider } = await server.ssrLoadModule('/src/context/ToastContext.jsx');
+    const { PermissionGuardProvider } = await server.ssrLoadModule('/src/context/PermissionGuardContext.jsx');
     for (const activeSubTab of ['list', 'roles', 'pending-approvals', 'password-resets', 'targets', 'attendance', 'payroll', 'commissions']) {
       await act(async()=>root.render(React.createElement(AuthProvider, null,
-        React.createElement(ToastProvider, null, React.createElement(EmployeesHub, { activeSubTab })))));
+        React.createElement(ToastProvider, null,
+          React.createElement(PermissionGuardProvider, null,
+            React.createElement(EmployeesHub, { activeSubTab }))))));
       assert.ok(host.textContent.includes('Employee'), `Employee page should render for ${activeSubTab}`);
       assert.ok(!host.textContent.includes('FEATURE IN PROGRESS'));
       if (activeSubTab === 'password-resets') {
@@ -42,7 +45,16 @@ test('authenticated employee navigation renders every tab and retired links fall
       await act(async()=>window.dispatchEvent(new window.Event('erp:roles_updated')));
       assert.ok(host.querySelector('.erp-tab[data-active="true"]').textContent.includes('Employee Roles'));
       assert.equal(button('New Employee'), undefined, 'Role access must not grant employee creation and button is not shown');
-      assert.equal(button('New Employee Role').disabled,permission==='ROLE_VIEW');
+      const newRoleBtn = button('New Employee Role');
+      assert.ok(newRoleBtn, 'New Employee Role button is rendered');
+      assert.equal(newRoleBtn.getAttribute('aria-disabled'), permission === 'ROLE_VIEW' ? 'true' : null);
+      if (permission === 'ROLE_VIEW') {
+        await act(async() => newRoleBtn.click());
+        const dialog = host.querySelector('dialog.erp-no-permission-dialog[open]');
+        assert.ok(dialog, 'Clicking restricted New Employee Role opens standard No Permission dialog');
+        assert.ok(dialog.textContent.includes('No Permission'));
+        await act(async() => dialog.querySelector('button').click());
+      }
     }
   } finally {
     await act(async()=>root.unmount());

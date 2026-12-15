@@ -36,9 +36,18 @@ public class QuotationItem {
     @Column(name = "product_name", nullable = false, length = 200)
     private String productName;
 
-    @Column(nullable = false)
+    @Column(name = "warehouse_id")
+    private Long warehouseId;
+
+    @Column(name = "warehouse_name", length = 100)
+    private String warehouseName;
+
+    @Column(name = "source_held_number", length = 50)
+    private String sourceHeldNumber;
+
+    @Column(nullable = false, precision = 15, scale = 2)
     @Builder.Default
-    private Integer quantity = 1;
+    private BigDecimal quantity = BigDecimal.ONE;
 
     @Column(name = "unit_price", nullable = false, precision = 15, scale = 2)
     @Builder.Default

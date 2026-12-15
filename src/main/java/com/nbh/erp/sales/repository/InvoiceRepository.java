@@ -117,6 +117,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     @Query("SELECT i FROM Invoice i " +
            "LEFT JOIN FETCH i.customer " +
            "LEFT JOIN FETCH i.warehouse " +
+           "LEFT JOIN FETCH i.delivery " +
            "WHERE i.customer.isActive = true AND i.invoiceNumber IS NOT NULL " +
            "ORDER BY i.createdAt DESC")
     List<Invoice> findRecentInvoices(Pageable pageable);
@@ -214,6 +215,46 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     @Query("SELECT COALESCE(SUM(i.netTotal), 0) AS totalSales, COUNT(i) AS orderCount " +
            "FROM Invoice i WHERE i.status IN ('COMPLETED','PAID','PARTIAL') AND i.invoiceDate = :date")
     TodaySalesSummary getTodaySalesSummary(@Param("date") LocalDate date);
+
+    @Query("SELECT COALESCE(SUM(i.netTotal), 0) AS totalSales, COUNT(i) AS orderCount " +
+           "FROM Invoice i WHERE i.status IN ('COMPLETED','PAID','PARTIAL') AND i.invoiceDate BETWEEN :startDate AND :endDate")
+    TodaySalesSummary getSalesSummaryBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT COALESCE(SUM(i.balanceAmount), 0) FROM Invoice i " +
+           "WHERE i.customer.isActive = true AND i.carriedToInvoiceId IS NULL AND i.balanceAmount > 0 " +
+           "AND i.deliveryStatus = 'DELIVERED' AND i.status IN ('COMPLETED','PARTIAL','PAID')")
+    BigDecimal getTotalUnassignedOutstandingBalance();
+
+    @Query("SELECT COUNT(i) FROM Invoice i " +
+           "WHERE i.customer.isActive = true AND i.invoiceNumber IS NOT NULL " +
+           "AND i.status IN ('COMPLETED','PARTIAL','PAID') " +
+           "AND COALESCE(i.deliveryStatus, 'PENDING') = 'PENDING'")
+    long countPendingDeliveryInvoices();
+
+    @Query("SELECT COALESCE(SUM(i.netTotal), 0) AS totalSales, COUNT(i) AS orderCount " +
+           "FROM Invoice i WHERE i.createdBy = :username AND i.heldNumber IS NOT NULL " +
+           "AND i.status NOT IN ('CANCELLED','VOIDED','INVOICE_CANCELLED') " +
+           "AND COALESCE(i.originalHeldCapturedAt, i.createdAt) >= :start " +
+           "AND COALESCE(i.originalHeldCapturedAt, i.createdAt) < :end")
+    TodaySalesSummary getStaffHeldSummaryBetween(
+            @Param("username") String username,
+            @Param("start") java.time.LocalDateTime start,
+            @Param("end") java.time.LocalDateTime end
+    );
+
+    @Query("SELECT COUNT(i) FROM Invoice i WHERE i.createdBy = :username AND i.status IN :statuses")
+    long countByCreatedByAndStatusIn(@Param("username") String username, @Param("statuses") java.util.Collection<String> statuses);
+
+    @Query("SELECT i FROM Invoice i LEFT JOIN FETCH i.customer " +
+           "WHERE i.createdBy = :username AND i.heldNumber IS NOT NULL " +
+           "AND i.status NOT IN ('CANCELLED','VOIDED','INVOICE_CANCELLED') " +
+           "ORDER BY i.createdAt DESC, i.id DESC")
+    List<Invoice> findRecentHeldBillsByUser(@Param("username") String username, Pageable pageable);
+
+    @Query("SELECT i FROM Invoice i LEFT JOIN FETCH i.customer " +
+           "WHERE i.heldNumber IS NOT NULL AND i.status IN :statuses " +
+           "ORDER BY i.createdAt DESC, i.id DESC")
+    List<Invoice> findRecentHeldBillsByStatuses(@Param("statuses") java.util.Collection<String> statuses, Pageable pageable);
 
     @Query("SELECT i.createdBy AS cashier, COUNT(i) AS invoiceCount, COALESCE(SUM(i.netTotal), 0) AS totalSales, MAX(i.invoiceDate) AS lastSaleDate " +
             "FROM Invoice i WHERE i.status IN ('COMPLETED','PAID','PARTIAL') " +

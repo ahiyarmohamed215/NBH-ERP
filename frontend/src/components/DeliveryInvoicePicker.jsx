@@ -4,6 +4,33 @@ import {Plus,Trash2,Zap,RotateCcw} from 'lucide-react';
 import SearchBar from './SearchBar';
 import SalesTableEmptyState from './SalesTableEmptyState';
 import {RemovalDialog} from '../hooks/usePurchaseItemRemoval';
+import {invoiceAccountSummary} from '../utils/invoiceAccountSummary';
+
+const invoicePreviousOutstanding = (invoice) => {
+  const direct = Number(invoice?.previousOutstandingBalance || 0);
+  if (direct > 0) return direct;
+  return (invoice?.carriedOutstandings || []).reduce((sum, entry) => sum + Number(entry?.amount ?? entry?.currentRemaining ?? 0), 0);
+};
+
+const invoicePreviousAdvance = (invoice) => {
+  const direct = Number(invoice?.previousAdvanceBalance || 0) || Number(invoice?.advanceAppliedAmount || 0);
+  if (direct > 0) return direct;
+  return (invoice?.carriedAdvances || []).reduce((sum, entry) => sum + Number(entry?.amount ?? entry?.currentRemaining ?? 0), 0);
+};
+
+const invoicePayableTotal = (invoice) => {
+  const prevOut = invoicePreviousOutstanding(invoice);
+  const prevAdv = invoicePreviousAdvance(invoice);
+  const net = Number(invoice?.netTotal || 0);
+  const apiTotalToPay = Number(invoice?.totalAmountToPay ?? 0);
+  if (prevOut <= 0 && prevAdv <= 0 && (invoice?.totalAmountToPay == null || apiTotalToPay === net)) return net;
+  if (invoice?.totalAmountToPay != null && prevOut <= 0 && prevAdv <= 0) return apiTotalToPay;
+  return invoiceAccountSummary({
+    ...invoice,
+    previousOutstandingBalance: prevOut || invoice?.previousOutstandingBalance,
+    previousAdvanceBalance: Number(invoice?.previousAdvanceBalance || 0) || prevAdv,
+  }).totalToPay;
+};
 
 export function PickerSearchAddBar({
   items=[],
@@ -135,7 +162,7 @@ export default function DeliveryInvoicePicker({
     </div>
    )}
   />
-  <div className="grn-table-scroll erp-table-scroll erp-table-frame delivery-group-table"><table className={`glass-table erp-table${!rows.length?' sales-table-is-empty':''}`} style={{margin:0,minWidth:'600px',width:'100%'}}><thead><tr><th className="erp-table-heading">Invoice Number</th><th className="erp-table-heading">Customer / Address</th><th className="erp-table-heading">Date</th><th className="grn-number erp-table-heading">Net Total (LKR)</th><th className="grn-number erp-table-heading erp-table-actions">Actions</th></tr></thead><tbody>{rows.map(invoice=><tr key={invoice.id} tabIndex={0} onClick={()=>onView(invoice)} onKeyDown={event=>{if(event.target===event.currentTarget && ['Enter',' '].includes(event.key)){event.preventDefault();onView(invoice);}}}><td className="erp-table-cell" style={{whiteSpace:'nowrap'}}><button type="button" className="delivery-invoice-products-link grn-product-code" aria-label={`View invoice ${invoice.invoiceNumber}`} onClick={event=>{event.stopPropagation();onView(invoice);}}>{invoice.invoiceNumber}</button></td><td className="erp-table-cell"><strong className="allocation-list-name">{invoice.customerName}</strong><small>{[invoice.customerCode,invoice.customerAddress || invoice.address].filter(Boolean).join(' · ') || '—'}</small></td><td className="erp-table-cell erp-table-date" style={{whiteSpace:'nowrap'}}>{invoice.invoiceDate || '—'}</td><td className="grn-number erp-table-cell">{Number(invoice.netTotal || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</td><td className="grn-number erp-table-cell erp-table-actions"><div className="grn-row-actions"><button type="button" className="erp-table-icon-action" data-tone="danger" disabled={busy} aria-label={`Remove invoice ${invoice.invoiceNumber} from ${pickup?'pickup':'delivery'}`} onClick={event=>{event.stopPropagation();setRemoving(invoice);}}><Trash2 size={14}/></button></div></td></tr>)}{!rows.length && <SalesTableEmptyState colSpan={5} title="No invoices added" description="Search above and select an invoice or click Add."/>}</tbody></table></div>
+  <div className="grn-table-scroll erp-table-scroll erp-table-frame delivery-group-table"><table className={`glass-table erp-table${!rows.length?' sales-table-is-empty':''}`} style={{margin:0,minWidth:'600px',width:'100%'}}><thead><tr><th className="erp-table-heading">Invoice Number</th><th className="erp-table-heading">Customer / Address</th><th className="erp-table-heading">Date</th><th className="grn-number erp-table-heading">Total to Pay (LKR)</th><th className="grn-number erp-table-heading erp-table-actions">Actions</th></tr></thead><tbody>{rows.map(invoice=>{const prevOut=invoicePreviousOutstanding(invoice);const prevAdv=invoicePreviousAdvance(invoice);const payable=invoicePayableTotal(invoice);const fmt=v=>v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});return <tr key={invoice.id} tabIndex={0} onClick={()=>onView(invoice)} onKeyDown={event=>{if(event.target===event.currentTarget && ['Enter',' '].includes(event.key)){event.preventDefault();onView(invoice);}}}><td className="erp-table-cell" style={{whiteSpace:'nowrap'}}><button type="button" className="delivery-invoice-products-link grn-product-code" aria-label={`View invoice ${invoice.invoiceNumber}`} onClick={event=>{event.stopPropagation();onView(invoice);}}>{invoice.invoiceNumber}</button></td><td className="erp-table-cell"><strong className="allocation-list-name">{invoice.customerName}</strong><small>{[invoice.customerCode,invoice.customerAddress || invoice.address].filter(Boolean).join(' · ') || '—'}</small></td><td className="erp-table-cell erp-table-date" style={{whiteSpace:'nowrap'}}>{invoice.invoiceDate || '—'}</td><td className="grn-number erp-table-cell"><div>{fmt(payable)}</div>{prevOut>0 && <small style={{display:'block',fontSize:'11px',fontWeight:500,color:'#b45309'}}>+ Outst: LKR {fmt(prevOut)}</small>}{prevAdv>0 && <small style={{display:'block',fontSize:'11px',fontWeight:500,color:'#15803d'}}>− Adv: LKR {fmt(prevAdv)}</small>}</td><td className="grn-number erp-table-cell erp-table-actions"><div className="grn-row-actions"><button type="button" className="erp-table-icon-action" data-tone="danger" disabled={busy} aria-label={`Remove invoice ${invoice.invoiceNumber} from ${pickup?'pickup':'delivery'}`} onClick={event=>{event.stopPropagation();setRemoving(invoice);}}><Trash2 size={14}/></button></div></td></tr>;})}{!rows.length && <SalesTableEmptyState colSpan={5} title="No invoices added" description="Search above and select an invoice or click Add."/>}</tbody></table></div>
   {removing && <RemovalDialog item={{...removing,name:removing.invoiceNumber}} title="Remove invoice?" description="Remove this invoice from the selected invoices?" confirmLabel="Remove invoice" onClose={()=>setRemoving(null)} onConfirm={()=>{onRemove(removing.id);setRemoving(null);}}/>}
  </>;
 }

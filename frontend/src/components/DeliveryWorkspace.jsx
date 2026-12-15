@@ -5,6 +5,7 @@ import FilterSelect from './FilterSelect';
 import SearchableSelect from './SearchableSelect';
 import DatePicker from './DatePicker';
 import StaffSearch from './StaffSearch';
+import { invoiceAccountSummary } from '../utils/invoiceAccountSummary';
 import {
   addMinutesToScheduleDateTime,
   currentBusinessDateTime,
@@ -198,8 +199,14 @@ export default function DeliveryWorkspace({
     if (!selectedRoute) return { routeCustomerIds: new Set(), routeCustomerCodes: new Set() };
     const idSet = new Set((selectedRoute.customerIds || []).map(String));
     const codeSet = new Set();
+    const routeNameLower = String(selectedRoute.name || '').trim().toLowerCase();
     (customers || []).forEach(c => {
-      const isLinked = idSet.has(String(c.id)) || String(c.routeId || c.deliveryRouteId) === String(selectedRoute.id);
+      const custRouteId = c.customerDeliveryRouteId ?? c.deliveryRouteId ?? c.routeId;
+      const custRouteName = String(c.customerDeliveryRouteName || c.deliveryRouteName || '').trim().toLowerCase();
+      const isLinked =
+        idSet.has(String(c.id)) ||
+        (custRouteId != null && String(custRouteId) === String(selectedRoute.id)) ||
+        (routeNameLower && custRouteName === routeNameLower);
       if (isLinked) {
         idSet.add(String(c.id));
         if (c.customerCode || c.code) codeSet.add(String(c.customerCode || c.code).toLowerCase());
@@ -211,14 +218,17 @@ export default function DeliveryWorkspace({
 
   const isInvoiceOnSelectedRoute = useCallback(inv => {
     if (!form.routeId || !inv) return false;
-    const routeMatchId = inv.customerDeliveryRouteId ?? inv.routeId;
+    const routeMatchId = inv.customerDeliveryRouteId ?? inv.deliveryRouteId ?? inv.routeId ?? inv.customer?.deliveryRouteId ?? inv.customer?.routeId;
+    const routeNameLower = String(selectedRoute?.name || '').trim().toLowerCase();
+    const invRouteName = String(inv.customerDeliveryRouteName || inv.deliveryRouteName || inv.routeName || '').trim().toLowerCase();
     return (
       routeCustomerIds.has(String(inv.customerId)) ||
       (inv.customerCode && routeCustomerCodes.has(String(inv.customerCode).toLowerCase())) ||
       (inv.customerName && routeCustomerCodes.has(String(inv.customerName).toLowerCase())) ||
-      (routeMatchId != null && String(routeMatchId) === String(form.routeId))
+      (routeMatchId != null && String(routeMatchId) === String(form.routeId)) ||
+      (routeNameLower && invRouteName === routeNameLower)
     );
-  }, [form.routeId, routeCustomerIds, routeCustomerCodes]);
+  }, [form.routeId, selectedRoute, routeCustomerIds, routeCustomerCodes]);
 
   // Main delivery search only exposes eligible pending invoices for the selected route
   const availableInvoices = useMemo(() => {
@@ -247,8 +257,34 @@ export default function DeliveryWorkspace({
     [invoices, specialInvoiceIds]
   );
 
+  const invoicePrevOut = (inv) => {
+    const direct = Number(inv?.previousOutstandingBalance || 0);
+    if (direct > 0) return direct;
+    return (inv?.carriedOutstandings || []).reduce((sum, entry) => sum + Number(entry?.amount ?? entry?.currentRemaining ?? 0), 0);
+  };
+
+  const invoicePrevAdv = (inv) => {
+    const direct = Number(inv?.previousAdvanceBalance || 0) || Number(inv?.advanceAppliedAmount || 0);
+    if (direct > 0) return direct;
+    return (inv?.carriedAdvances || []).reduce((sum, entry) => sum + Number(entry?.amount ?? entry?.currentRemaining ?? 0), 0);
+  };
+
+  const invoicePayable = (inv) => {
+    const prevOut = invoicePrevOut(inv);
+    const prevAdv = invoicePrevAdv(inv);
+    const net = Number(inv?.netTotal || 0);
+    const apiTotalToPay = Number(inv?.totalAmountToPay ?? 0);
+    if (prevOut <= 0 && prevAdv <= 0 && (inv?.totalAmountToPay == null || apiTotalToPay === net)) return net;
+    if (inv?.totalAmountToPay != null && prevOut <= 0 && prevAdv <= 0) return apiTotalToPay;
+    return invoiceAccountSummary({
+      ...inv,
+      previousOutstandingBalance: prevOut || inv?.previousOutstandingBalance,
+      previousAdvanceBalance: Number(inv?.previousAdvanceBalance || 0) || prevAdv,
+    }).totalToPay;
+  };
+
   const urgentTotalValue = useMemo(
-    () => urgentAddedInvoices.reduce((sum, inv) => sum + Number(inv.netTotal || 0), 0),
+    () => urgentAddedInvoices.reduce((sum, inv) => sum + invoicePayable(inv), 0),
     [urgentAddedInvoices]
   );
 
@@ -285,7 +321,7 @@ export default function DeliveryWorkspace({
   };
 
   const totalSelectedAmount = useMemo(
-    () => picked.reduce((sum, invoice) => sum + Number(invoice.netTotal || 0), 0),
+    () => picked.reduce((sum, invoice) => sum + invoicePayable(invoice), 0),
     [picked]
   );
   const totalTripInvoiceCount = picked.length + (pickup ? 0 : urgentAddedInvoices.length);
@@ -800,12 +836,17 @@ export default function DeliveryWorkspace({
                     <th className="erp-table-heading">Invoice Number</th>
                     <th className="erp-table-heading">Customer / Address</th>
                     <th className="erp-table-heading">Date</th>
-                    <th className="grn-number erp-table-heading">Net Total (LKR)</th>
+                    <th className="grn-number erp-table-heading">Total to Pay (LKR)</th>
                     <th className="grn-number erp-table-heading erp-table-actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {urgentAddedInvoices.map(inv => (
+                  {urgentAddedInvoices.map(inv => {
+                    const prevOut = invoicePrevOut(inv);
+                    const prevAdv = invoicePrevAdv(inv);
+                    const payable = invoicePayable(inv);
+                    const fmt = v => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    return (
                     <tr key={inv.id}>
                       <td className="erp-table-cell" style={{ whiteSpace: 'nowrap' }}>
                         <strong className="grn-product-code">{inv.invoiceNumber}</strong>
@@ -818,7 +859,17 @@ export default function DeliveryWorkspace({
                         {inv.invoiceDate || '—'}
                       </td>
                       <td className="grn-number erp-table-cell">
-                        {Number(inv.netTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <div>{fmt(payable)}</div>
+                        {prevOut > 0 && (
+                          <small style={{ display: 'block', fontSize: '11px', fontWeight: 500, color: '#b45309' }}>
+                            + Outst: LKR {fmt(prevOut)}
+                          </small>
+                        )}
+                        {prevAdv > 0 && (
+                          <small style={{ display: 'block', fontSize: '11px', fontWeight: 500, color: '#15803d' }}>
+                            − Adv: LKR {fmt(prevAdv)}
+                          </small>
+                        )}
                       </td>
                       <td className="grn-number erp-table-cell erp-table-actions">
                         <div className="grn-row-actions">
@@ -835,7 +886,8 @@ export default function DeliveryWorkspace({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {urgentAddedInvoices.length === 0 && (
                     <SalesTableEmptyState
                       colSpan={5}

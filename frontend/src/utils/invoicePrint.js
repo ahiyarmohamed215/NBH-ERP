@@ -231,19 +231,27 @@ export function invoiceSheetsHtml(invoice) {
     </div>
   </header>`;
 
-  const carriedOutstandings = (invoice.carriedOutstandings || []).filter(e => Number(e.currentRemaining ?? e.amount ?? 0) > 0 || invoice.deliveryStatus === 'DELIVERED');
-  const carriedAdvances = (invoice.carriedAdvances || []).filter(e => Number(e.currentRemaining ?? e.amount ?? 0) > 0 || account.advanceApplied > 0);
-  const hasCarryOrigins = account.carryOutstanding > 0 || account.carryAdvance > 0;
+  const carriedOutstandings = (invoice.carriedOutstandings || []).filter(e => Number(e.amount ?? e.currentRemaining ?? 0) > 0);
+  const carriedOutstandingTotal = carriedOutstandings.reduce((sum, e) => sum + Number(e.amount ?? e.currentRemaining ?? 0), 0);
+  const displayCarryOutstanding = account.carryOutstanding > 0 ? account.carryOutstanding : (account.carryAdvance > 0 ? 0 : carriedOutstandingTotal);
+  const carriedAdvances = (invoice.carriedAdvances || []).filter(e => Number(e.amount ?? e.currentRemaining ?? 0) > 0 || account.advanceApplied > 0);
+  const carriedAdvanceTotal = carriedAdvances.reduce((sum, e) => sum + Number(e.amount ?? e.currentRemaining ?? 0), 0);
+  const displayCarryAdvance = account.carryAdvance > 0 ? account.carryAdvance : (displayCarryOutstanding > 0 ? 0 : carriedAdvanceTotal);
+  const hasCarryOrigins = displayCarryOutstanding > 0 || displayCarryAdvance > 0;
+  const immutableTotalToPay = Math.max(0, netInvoiceTotal + displayCarryOutstanding - displayCarryAdvance - (!hasCarryOrigins ? account.advanceApplied : 0));
+  const immutableAdvanceRemaining = Math.max(0, displayCarryAdvance - displayCarryOutstanding - netInvoiceTotal);
+  const finalBalanceLabel = immutableAdvanceRemaining > 0 ? 'Advance Available' : (hasCarryOrigins ? 'Total Amount to Pay' : 'Net Invoice Total');
+  const finalBalanceAmount = immutableAdvanceRemaining > 0 ? immutableAdvanceRemaining : immutableTotalToPay;
   const originLinesHtml = (showOut, showAdv, appliedOnly = false) => {
     const parts = [];
     if (showOut) {
       carriedOutstandings.forEach(e => {
-        parts.push(`<div class="meta-sub payment-detail-origin"><span>${esc(outstandingOriginLabel(e))}</span><span>+ LKR ${money(e.currentRemaining ?? e.amount)}</span></div>`);
+        parts.push(`<div class="meta-sub payment-detail-origin"><span>${esc(outstandingOriginLabel(e))}</span><span>+ LKR ${money(e.amount ?? e.currentRemaining)}</span></div>`);
       });
     }
     if (showAdv) {
       carriedAdvances.forEach(e => {
-        const val = appliedOnly ? e.amount : (e.currentRemaining ?? e.amount);
+        const val = appliedOnly ? e.amount : (e.amount ?? e.currentRemaining);
         parts.push(`<div class="meta-sub payment-detail-origin"><span>${esc(advanceOriginLabel(e))}</span><span>${appliedOnly ? '' : '− '}LKR ${money(val)}</span></div>`);
       });
     }
@@ -267,13 +275,12 @@ export function invoiceSheetsHtml(invoice) {
           ${warehousesText ? `<div class="meta-sub">Warehouse: <strong>${esc(warehousesText)}</strong></div>` : ''}
           ${deliveryTrip ? `<div class="meta-sub">Delivery Trip: <strong>${esc(deliveryTrip)}</strong></div>` : ''}
         </div>
-        <div class="meta-card meta-payment${paymentMethod ? '' : ' no-payment-method'}">
+        <div class="meta-card meta-payment no-payment-method">
           <span class="meta-label">Payment Details</span>
-          ${account.balanceAmount > 0 ? `<div class="invoice-payable">${account.advanceRemaining > 0 ? 'Advance Available' : 'Total Amount to Pay'}: <strong>LKR ${money(account.balanceAmount)}</strong></div>` : ((account.netTotal > 0 || account.paid > 0) ? `<div class="invoice-payable">Net Invoice Total: <strong>LKR ${money(account.netTotal)}</strong></div>` : '')}
+          ${finalBalanceAmount > 0 ? `<div class="invoice-payable">${finalBalanceLabel}: <strong>LKR ${money(finalBalanceAmount)}</strong></div>` : ((account.netTotal > 0 || account.paid > 0) ? `<div class="invoice-payable">Net Invoice Total: <strong>LKR ${money(account.netTotal)}</strong></div>` : '')}
           ${account.pendingReturnCredit > 0 ? `<div class="invoice-payable">Pending Return Credit: <strong>LKR ${money(account.pendingReturnCredit)}</strong></div><div class="meta-sub payment-detail-line">Remains as Return Credit after delivery</div>` : ''}
-          ${account.carryOutstanding > 0 || account.carryAdvance > 0 ? `<div class="meta-sub payment-detail-line">Invoice Total: <strong>LKR ${money(account.netTotal)}</strong></div><div class="meta-sub payment-detail-line">${account.carryAdvance > 0 ? 'Advance Brought Forward' : 'Previous Outstanding'}: <strong>LKR ${money(account.carryAdvance > 0 ? account.carryAdvance : account.carryOutstanding)}</strong></div>` : ''}
-          ${account.advanceApplied > 0 ? `<div class="meta-sub payment-detail-line">Advance Applied: <strong>LKR ${money(account.advanceApplied)}</strong></div>` : ''}
-          ${paymentMethod ? `<div class="payment-method"><strong>${esc(paymentMethod)}</strong></div>` : ''}
+          ${displayCarryOutstanding > 0 || displayCarryAdvance > 0 ? `<div class="meta-sub payment-detail-line">Invoice Total: <strong>LKR ${money(account.netTotal)}</strong></div><div class="meta-sub payment-detail-line">${displayCarryAdvance > 0 ? 'Advance Brought Forward' : 'Previous Outstanding'}: <strong>LKR ${money(displayCarryAdvance > 0 ? displayCarryAdvance : displayCarryOutstanding)}</strong></div>` : ''}
+          ${!hasCarryOrigins && account.advanceApplied > 0 ? `<div class="meta-sub payment-detail-line">Advance Applied: <strong>LKR ${money(account.advanceApplied)}</strong></div>` : ''}
         </div>
       </div>
       ${notes ? `<div class="remarks"><strong>Remarks / Notes</strong>${esc(notes)}</div>` : ''}
@@ -311,11 +318,11 @@ export function invoiceSheetsHtml(invoice) {
       ${row('Cash Discount', discounts.cash.amount, false, 'discount-cash', discounts.cash)}
       ${row('Invoice Total Before Returns', invoice.netTotal ?? invoice.totalAmount)}
       ${row('Sales Return Deduction', returnTotal, false, 'return-deduction')}
-      ${returnTotal > 0 ? row('Net Invoice Total', netInvoiceTotal) : (account.carryOutstanding > 0 || account.carryAdvance > 0 ? row('Invoice Total', netInvoiceTotal) : '')}
-      ${account.advanceApplied > 0 ? `${row('Advance Applied', account.advanceApplied)}${!hasCarryOrigins ? originLinesHtml(false, true, true) : ''}` : ''}
-      ${account.carryAdvance > 0 || account.carryOutstanding > 0 ? `${row(account.carryAdvance > 0 ? 'Advance Brought Forward' : 'Previous Outstanding', account.carryAdvance > 0 ? account.carryAdvance : account.carryOutstanding)}${originLinesHtml(true, true)}` : ''}
+      ${returnTotal > 0 ? row('Net Invoice Total', netInvoiceTotal) : (displayCarryOutstanding > 0 || displayCarryAdvance > 0 ? row('Invoice Total', netInvoiceTotal) : '')}
+      ${!hasCarryOrigins && account.advanceApplied > 0 ? `${row('Advance Applied', account.advanceApplied)}${originLinesHtml(false, true, true)}` : ''}
+      ${displayCarryAdvance > 0 || displayCarryOutstanding > 0 ? `${originLinesHtml(true, true)}${row(displayCarryAdvance > 0 ? 'Total Advance Brought Forward' : 'Total Previous Outstanding', displayCarryAdvance > 0 ? displayCarryAdvance : displayCarryOutstanding)}` : ''}
       ${account.pendingReturnCredit > 0 ? row('Pending Return Credit (On Delivery)', account.pendingReturnCredit, true) : ''}
-      ${account.balanceAmount > 0 ? row(account.balanceLabel, account.balanceAmount, true) : ''}
+      ${hasCarryOrigins && finalBalanceAmount > 0 ? row(finalBalanceLabel, finalBalanceAmount, true) : ''}
     </div>
   </div>`;
 
@@ -363,10 +370,12 @@ export function invoiceSheetsHtml(invoice) {
   const totalItemCount = allItems.length;
   const returnItemsCount = appliedReturns.reduce((sum, r) => sum + (r.items?.length || 0), 0);
   const hasReturns = returnItemsCount > 0 || returnTotal > 0 || directReturns > 0;
+  const carryOriginCount = (hasCarryOrigins ? carriedOutstandings.length + carriedAdvances.length : 0) + (account.advanceApplied > 0 && !hasCarryOrigins ? carriedAdvances.length : 0);
+  const carryPenalty = carryOriginCount > 0 ? Math.ceil((carryOriginCount + 1) / 2) : 0;
 
   // Space-based pagination calculation:
-  // Single-page limit: Fits on 1 page if items <= 7 (or <= 4 if returns exist).
-  const singlePageMax = hasReturns ? 4 : (notes?.length > 70 ? 6 : 7);
+  // Single-page limit: Fits on 1 page if items <= 4 (or <= 3 if returns/long notes exist), reduced when carried origin lines exist.
+  const singlePageMax = Math.max(1, (hasReturns ? 2 : (notes?.length > 70 ? 3 : 4)) - carryPenalty);
 
   let pages = [];
 
@@ -388,12 +397,12 @@ export function invoiceSheetsHtml(invoice) {
       }];
     } else {
       // Multi-page needed:
-      // Page 1 has upperGrid, can comfortably hold 12 items.
-      const page1Limit = notes?.length > 70 ? 10 : 12;
-      // Continuation pages without totals hold ~20 items.
-      const intermediateLimit = 18;
-      // Last page with totals, returns, signatures, and watermark can hold ~8 items.
-      const lastPageItemLimit = hasReturns ? 5 : 8;
+      // Page 1 has upperGrid, fills up to ~0.5 inch above the footer (~19 items).
+      const page1Limit = notes?.length > 70 ? 17 : 19;
+      // Continuation pages without totals fill up to ~0.5 inch above the footer (~24 items).
+      const intermediateLimit = 24;
+      // Last page with totals, returns, signatures, and watermark can hold ~6 items.
+      const lastPageItemLimit = Math.max(1, (hasReturns ? 4 : 6) - carryPenalty);
 
       let remaining = [...allItems];
       let offset = 0;
@@ -491,48 +500,22 @@ export function invoiceSheetsHtml(invoice) {
         showNotes: true,
         showSignatures: true,
       }];
-    } else if (groups.length === 2 && totalItemCount <= 16) {
-      pages = [
-        {
-          pageNum: 1,
-          totalPages: 2,
-          isFirst: true,
-          isLast: false,
-          warehouseGroups: [groups[0]],
-          showUpperGrid: true,
-          showSalesReturns: false,
-          showBottomCards: false,
-          showNotes: false,
-          showSignatures: false,
-        },
-        {
-          pageNum: 2,
-          totalPages: 2,
-          isFirst: false,
-          isLast: true,
-          warehouseGroups: [groups[1]],
-          showUpperGrid: false,
-          showSalesReturns: true,
-          showBottomCards: true,
-          showNotes: true,
-          showSignatures: true,
-        }
-      ];
     } else {
-      // Chunk warehouse groups based on available space:
+      // Chunk warehouse groups based on available space up to the footer:
       const pList = [];
       let curGroupKeys = [];
-      let curItems = 0;
+      let curUnits = 0;
 
       for (let i = 0; i < groups.length; i++) {
         const gKey = groups[i];
         const gRows = sections.filter(s => String(s.warehouseId ?? s.warehouseName) === gKey);
         const gCount = gRows.reduce((sum, r) => sum + (r.items?.length || 0), 0);
+        const gUnits = gCount + 1.5;
 
         const isP1 = pList.length === 0;
-        const pageLimit = isP1 ? 12 : 18;
+        const pageLimit = isP1 ? (notes?.length > 70 ? 17 : 19) : 24;
 
-        if (curGroupKeys.length > 0 && (curItems + gCount > pageLimit)) {
+        if (curGroupKeys.length > 0 && (curUnits + gUnits > pageLimit)) {
           pList.push({
             pageNum: pList.length + 1,
             isFirst: isP1,
@@ -545,16 +528,21 @@ export function invoiceSheetsHtml(invoice) {
             showSignatures: false,
           });
           curGroupKeys = [gKey];
-          curItems = gCount;
+          curUnits = gUnits;
         } else {
           curGroupKeys.push(gKey);
-          curItems += gCount;
+          curUnits += gUnits;
         }
       }
 
       if (curGroupKeys.length > 0) {
         const isP1 = pList.length === 0;
-        if (curItems <= 8 || isP1) {
+        const lastLimit = isP1 ? singlePageMax : Math.max(1, 6 - carryPenalty);
+        const curItemCount = curGroupKeys.reduce((sum, gKey) => {
+          const gRows = sections.filter(s => String(s.warehouseId ?? s.warehouseName) === gKey);
+          return sum + gRows.reduce((sSum, r) => sSum + (r.items?.length || 0), 0);
+        }, 0);
+        if (curItemCount <= lastLimit) {
           pList.push({
             pageNum: pList.length + 1,
             isFirst: isP1,
@@ -619,11 +607,10 @@ export function invoiceSheetsHtml(invoice) {
         ${page.showSalesReturns ? salesReturns : ''}
         ${page.showBottomCards ? bottomCards : ''}
         ${page.showNotes && notes ? `<p class="document-notes"><span>Notes</span> ${esc(notes)}</p>` : ''}
-      </div>
-      <div class="sheet-bottom">
-        ${!page.isLast ? `<div class="continuation-indicator">Continued on Page ${page.pageNum + 1} &rarr;</div>` : ''}
         ${page.showSignatures ? signatures : ''}
         ${page.isLast ? endOfInvoiceWatermark : ''}
+      </div>
+      <div class="sheet-bottom">
         ${renderFooter(page.pageNum, page.totalPages)}
       </div>
     </section>`;
@@ -689,6 +676,7 @@ body > section:last-of-type {
 .sheet-main {
   flex: 1 1 auto;
   min-height: 0;
+  padding-bottom: 5mm;
   display: flex;
   flex-direction: column;
   z-index: 1;
@@ -699,7 +687,10 @@ body > section:last-of-type {
   display: flex;
   flex-direction: column;
   width: 100%;
-  z-index: 1;
+  background: #fff;
+  padding-top: 7mm;
+  position: relative;
+  z-index: 2;
 }
 
 /* ── Continuation Header (Page 2+) ── */
@@ -1066,8 +1057,8 @@ h3 { margin: 0; font-size: 11px; font-weight: 700; color: #0f172a; }
   display: flex;
   justify-content: space-between;
   gap: 32px;
-  margin-top: 6px;
-  margin-bottom: 2px;
+  margin-top: 16px;
+  margin-bottom: 12px;
   break-inside: avoid;
   page-break-inside: avoid;
   flex-shrink: 0;
@@ -1078,7 +1069,7 @@ h3 { margin: 0; font-size: 11px; font-weight: 700; color: #0f172a; }
   flex-direction: column;
 }
 .sig-space {
-  height: 22px;
+  height: 38px;
 }
 .sig-line {
   border-bottom: 1.5px solid #64748b;
@@ -1102,7 +1093,7 @@ h3 { margin: 0; font-size: 11px; font-weight: 700; color: #0f172a; }
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin: 6px 0 4px;
+  margin: 18px 0 18px;
   width: 100%;
   flex-shrink: 0;
 }

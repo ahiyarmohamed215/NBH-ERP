@@ -14,33 +14,39 @@ public class HeldWarehouseController {
     private final PosStaffPerformanceService performance;
 
     @GetMapping({"/performance", "/rankings"})
-    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES')")
-    public ApiResponse<?> performance(@RequestParam(required=false) String month){return ApiResponse.ok(performance.performance(month));}
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('SALES_PERFORMANCE')")
+    public ApiResponse<?> performance(
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate
+    ) {
+        return ApiResponse.ok(performance.performance(month, fromDate, toDate));
+    }
 
     @PostMapping("/save-split")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD')")
     public ApiResponse<?> saveSplit(@jakarta.validation.Valid @RequestBody HeldBillBatchService.SaveRequest request) {
         return ApiResponse.ok(batches.save(request));
     }
 
     @PostMapping("/{id}/send")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE','SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD') or T(com.nbh.erp.security.SecurityUtils).canEdit('ONHOLD')")
     public ApiResponse<?> send(@PathVariable Long id,@RequestBody HeldWarehouseWorkflow.SendRequest request){
         return ApiResponse.ok(workflow.send(id,request));
     }
 
     @GetMapping("/{id}/review-limits")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('ONHOLD')")
     public ApiResponse<?> reviewLimits(@PathVariable Long id){return ApiResponse.ok(workflow.reviewLimits(id));}
 
     @PostMapping("/{id}/review")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('ONHOLD')")
     public ApiResponse<?> review(@PathVariable Long id,@RequestBody HeldWarehouseWorkflow.ReviewRequest request){
         return ApiResponse.ok(workflow.review(id,request));
     }
 
     @PostMapping("/{id}/print")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE','SALES_EDIT')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canRead('ONHOLD')")
     public ApiResponse<?> print(@PathVariable Long id,@RequestParam(required=false) Long warehouseId){
         return ApiResponse.ok(workflow.reprint(id,warehouseId));
     }

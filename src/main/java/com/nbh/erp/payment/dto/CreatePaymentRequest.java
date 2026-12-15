@@ -21,13 +21,13 @@ public class CreatePaymentRequest {
     private Long customerId;
     private String customerName;
 
-    @NotNull(message = "Payment amount is required")
-    @DecimalMin(value = "0.01", message = "Payment amount must be greater than zero")
+    @jakarta.validation.constraints.DecimalMin(value = "0.00", message = "Payment amount cannot be negative")
     @jakarta.validation.constraints.Digits(integer=13, fraction=2)
     private BigDecimal amount;
 
     private String paymentMethod; // CASH, CARD, BANK_TRANSFER, CHEQUE, ONLINE
     private String paymentType;   // INVOICE_PAYMENT, ADVANCE
+    private String status;        // DRAFT, COMPLETED, etc.
     private String referenceNumber;
     private LocalDate paymentDate;
     private String notes;

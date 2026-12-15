@@ -101,14 +101,16 @@ test('route filters customers across all bill creators and clears dependent sear
  const text=kind=>document.querySelector(`[aria-label="${kind[0].toUpperCase()+kind.slice(1)} search results"]`).textContent;
  const fill=async(kind,value)=>act(async()=>{input(kind).focus();Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input(kind),value);input(kind).dispatchEvent(new window.Event('input',{bubbles:true}));});
  assert.equal(input('staff'),null,'Staff search is removed');
- await choose('route','30');assert.equal(available(host).length,0,'An empty route must not show other customer bills');
- await choose('route','10');assert.equal(available(host).length,4,'Current membership includes legacy bills and moved customers');
+ const summary=()=>host.querySelector('.onhold-invoice-available-summary')?.textContent || '';
+ assert.equal(summary(),'6 Bills · LKR 60.00','All reviewed bills count and total show by default');
+ await choose('route','30');assert.equal(available(host).length,0,'An empty route must not show other customer bills');assert.equal(summary(),'0 Bills · LKR 0.00');
+ await choose('route','10');assert.equal(available(host).length,4,'Current membership includes legacy bills and moved customers');assert.equal(summary(),'4 Bills · LKR 40.00');
  await open('customer');assert.match(text('customer'),/Alpha/);assert.match(text('customer'),/Beta/);assert.ok(!text('customer').includes('Gamma'));
- await choose('customer','3');assert.equal(available(host).length,2,'Customer bills from both staff members remain available');assert.match(availableText(host),/HLD-3/);assert.match(availableText(host),/HLD-4/);
+ await choose('customer','3');assert.equal(available(host).length,2,'Customer bills from both staff members remain available');assert.equal(summary(),'2 Bills · LKR 20.00');assert.match(availableText(host),/HLD-3/);assert.match(availableText(host),/HLD-4/);
  await act(async()=>host.querySelector('[aria-label="Select HLD-3"]').click());assert.equal(create().disabled,false);
- await choose('route','20');assert.equal(input('customer').value,'');assert.equal(create().disabled,true);assert.equal(available(host).length,2);
+ await choose('route','20');assert.equal(input('customer').value,'');assert.equal(create().disabled,true);assert.equal(available(host).length,2);assert.equal(summary(),'2 Bills · LKR 20.00');
  await open('customer');assert.match(text('customer'),/Delta/);assert.match(text('customer'),/Gamma/);assert.ok(!text('customer').includes('Shared'));
- await choose('customer','5');assert.equal(available(host).length,1);assert.match(availableText(host),/HLD-6/);
+ await choose('customer','5');assert.equal(available(host).length,1);assert.equal(summary(),'1 Bill · LKR 10.00');assert.match(availableText(host),/HLD-6/);
  await fill('customer','No Match');await choose('route','10');assert.equal(input('customer').value,'','Changing route clears old customer search text');assert.equal(available(host).length,4);
  }finally{await act(async()=>root.unmount());await server.close();await window.happyDOM.close();for(const key of ['window','document','IS_REACT_ACT_ENVIRONMENT'])delete globalThis[key];}
 });

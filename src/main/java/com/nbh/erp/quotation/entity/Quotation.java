@@ -74,6 +74,15 @@ public class Quotation extends BaseEntity {
     @Builder.Default
     private String status = "CREATED"; // DRAFT, CREATED, CANCELLED, CONVERTED
 
+    @Column(name = "discount_percent", precision = 5, scale = 2)
+    private BigDecimal discountPercent;
+
+    @Column(name = "source_held_bill_ids", length = 2000)
+    private String sourceHeldBillIds;
+
+    @Column(name = "source_held_numbers", columnDefinition = "TEXT")
+    private String sourceHeldNumbers;
+
     @Column(name = "converted_invoice_id")
     private Long convertedInvoiceId;
 

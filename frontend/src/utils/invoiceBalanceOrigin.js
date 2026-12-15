@@ -15,8 +15,7 @@ export function advanceOriginLabel(entry = {}) {
   const voucher = entry.documentNumber || entry.paymentNumber;
   const payDate = formatOriginDate(entry.documentDate || entry.paymentDate);
   if (srcNum) {
-    const invPart = srcDate ? `${srcNum} (${srcDate})` : srcNum;
-    return voucher ? `Overpayment on ${invPart} · ${voucher}` : `Overpayment on ${invPart}`;
+    return srcDate ? `${srcNum} (${srcDate})` : srcNum;
   }
   if (voucher) {
     return payDate ? `${voucher} (${payDate})` : voucher;

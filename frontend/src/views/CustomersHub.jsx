@@ -1,5 +1,7 @@
 import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
-import {hasPermission, canAccessTab} from '../utils/moduleAccess';
+import {hasPermission, canAccessTab, canPerformAction} from '../utils/moduleAccess';
+import NoPermissionState from '../components/NoPermissionState';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import {conflictingCustomerGroup} from '../utils/customerGroupAssignment';
 import {staffCode} from '../utils/staffCode';
 import useModuleTab from '../hooks/useModuleTab';
@@ -65,6 +67,7 @@ import CustomerMonthlyRangeHub from './CustomerMonthlyRangeHub';
 
 export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, deliveryMode = false, onWorkspaceChange, routeParams = {}, onNavigate, setDocumentLabel }) {
   const { user } = useAuth();
+  const { guardAction } = usePermissionGuard();
   const canEditCustomer = canEditModule(user, deliveryMode ? 'DELIVERY' : 'CUSTOMER');
   const customerDeletion=useRecordDeletion('CUSTOMER','Customer',async()=>{handleCloseCustomerModal();await loadInitialData();});
   const routeDeletion=useRecordDeletion('DELIVERY_ROUTE','Delivery route',async()=>{handleCloseRouteView();await loadInitialData();});
@@ -76,6 +79,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
 
   const [moduleTab, setModuleTab] = useModuleTab(deliveryMode ? 'delivery' : 'customers',deliveryMode ? 'routes' : activeSubTab === 'routes' ? 'groups' : activeSubTab === 'ranges' ? 'targets' : activeSubTab,deliveryMode ? 'routes' : 'list',user);
   const activeTab = deliveryMode ? 'groups' : moduleTab;
+  const canViewActiveTab = deliveryMode ? canAccessTab(user, 'delivery', 'routes') : canAccessTab(user, 'customers', activeTab);
+  const CUSTOMER_TAB_LABELS = { list: 'Customer List', groups: 'Customer Groups', targets: 'Range & Targets', 'customer-range': 'Customer Range' };
   const setActiveTab = tab => setModuleTab(deliveryMode ? 'routes' : tab);
   const groupText = text => deliveryMode ? text.replaceAll('Customer Groups', 'Delivery Routes').replaceAll('Customer Group', 'Delivery Route').replaceAll('Customer group', 'Delivery route').replaceAll('customer groups', 'delivery routes').replaceAll('customer group', 'delivery route').replaceAll('Groups', 'Routes').replaceAll('Group', 'Route').replaceAll('group', 'route') : text;
   const groupApi = deliveryMode ? deliveryRouteApi : customerGroupApi;
@@ -142,7 +147,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
   const [routeNameRequired, setRouteNameRequired] = useState(false);
   const [routeModalMode, setRouteModalMode] = useState('view'); // 'view' or 'edit'
-  const isGroupCreateWorkspace = !deliveryMode && (isCreatingRoute || (Boolean(selectedRoute) && routeModalMode === 'edit'));
+  const isGroupCreateWorkspace = isCreatingRoute || (Boolean(selectedRoute) && routeModalMode === 'edit');
   const [groupStatusFilter, setGroupStatusFilter] = useState('all'); // 'all', 'active', 'inactive'
   const [routeEditForm, setRouteEditForm] = useState({
     name: '',
@@ -1126,10 +1131,14 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
         </ErpTab>
       </ErpTabs>}
 
+      {!canViewActiveTab && (
+        <NoPermissionState pageName={deliveryMode ? 'Delivery Routes' : (CUSTOMER_TAB_LABELS[activeTab] || 'Customers')} />
+      )}
+
       {/* ------------------------------------------------------------- */}
       {/* TAB 1: Customer List View                                    */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'list' && (
+      {canViewActiveTab && activeTab === 'list' && (
         <div
           style={{
             display: 'flex',
@@ -1152,8 +1161,8 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
             placeholder="Search customers by code, name, staff, phone..."
             ariaLabel="Search customers"
             searchSibling={
-              <button type="button" disabled={!hasPermission(user,'CUSTOMER_MANAGE')}
-                className="btn btn-primary erp-button erp-button-primary customers-new-button" onClick={handleOpenAddCustomer}
+              <button type="button" aria-disabled={!canPerformAction(user,'customers','create') || undefined}
+                className={`btn btn-primary erp-button erp-button-primary customers-new-button${!canPerformAction(user,'customers','create') ? ' erp-action-restricted' : ''}`} onClick={() => guardAction(canPerformAction(user,'customers','create'), { action: 'create a new customer', moduleName: 'Customers', permission: 'CUSTOMER_CREATE' }, handleOpenAddCustomer)}
                 style={{height:'38px',padding:'0 16px',gap:'6px',whiteSpace:'nowrap',flexShrink:0}}>
                 <Plus size={17}/> New Customer
               </button>
@@ -1383,7 +1392,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       {/* ------------------------------------------------------------- */}
       {/* TAB 2: Customer Groups & Routes View */}
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'groups' && !isGroupCreateWorkspace && (
+      {canViewActiveTab && activeTab === 'groups' && !isGroupCreateWorkspace && (
         (deliveryMode && (isCreatingRoute || routeModalMode === 'edit')) ? (
           /* FULL PAGE WORKSPACE: Create / Edit Delivery Route (GRN Layout & Spacing) */
           <div
@@ -2490,15 +2499,16 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       {/* ------------------------------------------------------------- */}
       {/* MODAL: Customer Group & Route View Popup (Split 2 Columns)   */}
       {/* ------------------------------------------------------------- */}
-      {(!deliveryMode && selectedRoute && routeModalMode === 'view' && !isCreatingRoute) ? (
+      {(selectedRoute && routeModalMode === 'view' && !isCreatingRoute) ? (
         <CustomerGroupDetailsView
+          deliveryMode={deliveryMode}
           group={selectedRoute} customers={assignedCustomerList} canManage={canEditCustomer}
           onClose={handleCloseRouteView} onPrint={()=>handlePrintCustomerGroup(selectedRoute)}
           onEdit={()=>handleOpenRouteView(selectedRoute, 'edit')}
           onStatusChange={()=>handleToggleRouteActive(selectedRoute)}
-          onDelete={() => groupDeletion.requestDeletion(selectedRoute)}
+          onDelete={() => (deliveryMode ? routeDeletion : groupDeletion).requestDeletion(selectedRoute)}
         />
-      ) : ((selectedRoute && routeModalMode === 'view') || (!deliveryMode && (selectedRoute || isCreatingRoute))) && (
+      ) : (selectedRoute || isCreatingRoute) && (
         <div
           className={isGroupCreateWorkspace ? 'customer-group-create-shell' : 'modal-backdrop'}
           style={isGroupCreateWorkspace ? {display:'flex',flexDirection:'column',flex:1,minHeight:0,minWidth:0,overflow:'hidden'} : {padding:'12px',zIndex:1100,overflowY:'auto'}}
@@ -3671,11 +3681,12 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                                     backgroundColor: isAlreadyAssigned ? '#f8fafc' : undefined,
                                     opacity: isAlreadyAssigned ? 0.75 : 1,
                                     width: '100%',
+                                    minHeight: '0.8cm',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
                                     gap: '12px',
-                                    padding: '9px 12px',
+                                    padding: '5px 12px',
                                     textAlign: 'left',
                                     border: 'none',
                                     borderBottom: '1px solid #f1f5f9',
@@ -3688,43 +3699,34 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
                                     if (!isAlreadyAssigned) e.currentTarget.style.backgroundColor = isAlreadyAssigned ? '#f8fafc' : '#ffffff';
                                   }}
                                 >
-                                  <span className="purchase-result-product" style={{ minWidth: 0, flex: 1 }}>
-                                    <span className="purchase-result-title" style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                                      {(c.code || c.customerCode) && (
-                                        <span className="purchase-result-code" style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--erp-accent)' }}>
-                                          {c.code || c.customerCode}
-                                        </span>
-                                      )}
-                                      <div className="purchase-result-name" style={{ fontWeight: 600, color: '#0f172a', display: 'inline' }}>
-                                        {c.name}
-                                      </div>
+                                  <span className="purchase-result-product" style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
+                                    <span className="purchase-result-name" style={{ fontWeight: 600, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      {c.name}
                                     </span>
+                                    {c.address && (
+                                      <small className="purchase-result-details" title={c.address} style={{ color: '#64748b', fontSize: 'var(--erp-text-caption)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {c.address}
+                                      </small>
+                                    )}
                                   </span>
 
-                                  {/* Right side: Address & assigned badge without icons */}
+                                  {/* Right side: Customer code & assigned badge */}
                                   <span
                                     className="purchase-result-stock"
                                     style={{
-                                      color: '#64748b',
-                                      fontWeight: 500,
+                                      fontWeight: 600,
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '8px',
-                                      maxWidth: '220px',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
                                       flexShrink: 0,
                                       marginLeft: 'auto',
                                       textAlign: 'right',
                                     }}
                                   >
-                                    {c.address ? (
-                                      <span title={c.address} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                        {c.address}
+                                    {(c.code || c.customerCode || c.id) && (
+                                      <span className="purchase-result-code" style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--erp-accent)' }}>
+                                        {c.code || c.customerCode || c.id}
                                       </span>
-                                    ) : (
-                                      <span style={{ color: '#94a3b8' }}>—</span>
                                     )}
                                     {isAlreadyAssigned && (
                                       <span
@@ -3970,7 +3972,7 @@ export default function CustomersHub({ activeSubTab = 'list', onSubTabChange, de
       {/* ------------------------------------------------------------- */}
       {/* TAB 4: Customer Range & Targets / Customer Range             */}
       {/* ------------------------------------------------------------- */}
-      {(activeTab === 'targets' || activeTab === 'customer-range') && (
+      {canViewActiveTab && (activeTab === 'targets' || activeTab === 'customer-range') && (
         <CustomerMonthlyRangeHub
           customers={customers}
           salesmen={salesmen}

@@ -56,13 +56,25 @@ test('Enterprise Route Table - All required routes are defined', () => {
   assert.ok(paths.includes('/delivery/routes'));
   assert.ok(paths.includes('/delivery/vehicles'));
 
-  // Reports removed
-  assert.equal(paths.some((p) => p === '/reports' || p.startsWith('/reports/')), false);
+  // Reports
+  assert.ok(paths.includes('/reports'));
+  assert.ok(paths.includes('/reports/day-summary'));
+  assert.ok(paths.includes('/reports/user-performance'));
+  assert.ok(paths.includes('/reports/warehouse-reviewed'));
+  assert.ok(paths.includes('/reports/sales'));
+  assert.ok(paths.includes('/reports/sales-returns'));
+  assert.ok(paths.includes('/reports/discounts'));
+  assert.ok(paths.includes('/reports/delivery'));
+  assert.ok(paths.includes('/reports/outstanding'));
+  assert.ok(paths.includes('/reports/advance'));
+  assert.ok(paths.includes('/reports/inventory'));
+  assert.ok(paths.includes('/reports/purchasing'));
 
   // Employees
   assert.ok(paths.includes('/employees'));
   assert.ok(paths.includes('/employees/pending-approvals'));
   assert.ok(paths.includes('/employees/roles'));
+  assert.ok(paths.includes('/sales/performance'));
 
   // Utilities
   assert.ok(paths.includes('/recycle-bin'));
@@ -102,8 +114,17 @@ test('matchRoute - Matches exact path and maps to module view and tab', () => {
   assert.equal(r7.route.view, 'payments');
   assert.equal(r7.route.tab, 'advance-payments');
 
-  assert.equal(matchRoute('/reports').route, null);
-  assert.equal(matchRoute('/reports/day-summary').route, null);
+  const rRepRoot = matchRoute('/reports');
+  assert.equal(rRepRoot.route.view, 'reports');
+  assert.equal(rRepRoot.route.tab, '');
+
+  const rRepDay = matchRoute('/reports/day-summary');
+  assert.equal(rRepDay.route.view, 'reports');
+  assert.equal(rRepDay.route.tab, 'day-summary');
+
+  const rRepDisc = matchRoute('/reports/discounts');
+  assert.equal(rRepDisc.route.view, 'reports');
+  assert.equal(rRepDisc.route.tab, 'discounts');
 
   const rQuotations = matchRoute('/quotations');
   assert.equal(rQuotations.route.view, 'invoicing');

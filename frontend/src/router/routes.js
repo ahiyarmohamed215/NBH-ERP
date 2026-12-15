@@ -45,6 +45,104 @@ export const ROUTE_DEFINITIONS = [
     permission: 'DASHBOARD_VIEW',
   },
 
+  // Reports
+  {
+    path: '/reports/day-summary',
+    view: 'reports',
+    tab: 'day-summary',
+    title: 'Day Summary Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/user-performance',
+    view: 'reports',
+    tab: 'user-performance',
+    title: 'User Performance Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/warehouse-reviewed',
+    view: 'reports',
+    tab: 'warehouse-reviewed',
+    title: 'Warehouse Reviewed Customer Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/sales',
+    view: 'reports',
+    tab: 'sales',
+    title: 'Sales Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/sales-returns',
+    view: 'reports',
+    tab: 'sales-returns',
+    title: 'Sales Return Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/discounts',
+    view: 'reports',
+    tab: 'discounts',
+    title: 'Discounts Given Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/delivery',
+    view: 'reports',
+    tab: 'delivery',
+    title: 'Delivery Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/outstanding',
+    view: 'reports',
+    tab: 'outstanding',
+    title: 'Outstanding Balance Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/advance',
+    view: 'reports',
+    tab: 'advance',
+    title: 'Advance Balance Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/inventory',
+    view: 'reports',
+    tab: 'inventory',
+    title: 'Inventory Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports/purchasing',
+    view: 'reports',
+    tab: 'purchasing',
+    title: 'Purchasing Report',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+  {
+    path: '/reports',
+    view: 'reports',
+    tab: '',
+    title: 'Reports',
+    moduleName: 'Reports',
+    permission: 'REPORT_VIEW',
+  },
+
   // Sales (Invoicing)
   {
     path: '/sales/invoices/:publicId',
@@ -128,6 +226,14 @@ export const ROUTE_DEFINITIONS = [
     permission: 'SALES_RETURN',
   },
   {
+    path: '/sales/performance',
+    view: 'invoicing',
+    tab: 'performance',
+    title: 'Staff Performance',
+    moduleName: 'Sales',
+    permission: 'SALES_VIEW',
+  },
+  {
     path: '/sales',
     view: 'invoicing',
     tab: 'sales',
@@ -198,6 +304,14 @@ export const ROUTE_DEFINITIONS = [
     title: 'Sales Returns',
     moduleName: 'Sales',
     permission: 'SALES_RETURN',
+  },
+  {
+    path: '/invoicing/performance',
+    view: 'invoicing',
+    tab: 'performance',
+    title: 'Staff Performance',
+    moduleName: 'Sales',
+    permission: 'SALES_VIEW',
   },
   {
     path: '/invoicing/pos',
@@ -429,7 +543,15 @@ export const ROUTE_DEFINITIONS = [
     path: '/payments/advances',
     view: 'payments',
     tab: 'advance-payments',
-    title: 'Advance Payments',
+    title: 'Advance Balance',
+    moduleName: 'Payments',
+    permission: 'PAYMENT_VIEW',
+  },
+  {
+    path: '/payments/refunds',
+    view: 'payments',
+    tab: 'refunds',
+    title: 'Payment Refunds',
     moduleName: 'Payments',
     permission: 'PAYMENT_VIEW',
   },
@@ -437,7 +559,7 @@ export const ROUTE_DEFINITIONS = [
     path: '/payments/outstanding',
     view: 'payments',
     tab: 'outstanding-payments',
-    title: 'Outstanding Payments',
+    title: 'Outstanding Balance',
     moduleName: 'Payments',
     permission: 'PAYMENT_VIEW',
   },
@@ -649,6 +771,7 @@ export function buildUrl(view, tab = '', params = {}) {
       if (tab === 'hold-bills') return '/sales/held-bills';
       if (tab === 'quotations' || tab === 'quotation') return '/sales/quotations';
       if (tab === 'refunds') return '/sales/returns';
+      if (tab === 'performance') return '/sales/performance';
       return '/sales/invoices';
     case 'inventory':
       if (tab === 'products') return '/inventory/products';
@@ -671,6 +794,7 @@ export function buildUrl(view, tab = '', params = {}) {
       return '/purchasing/suppliers';
     case 'payments':
       if (tab === 'advance-payments') return '/payments/advances';
+      if (tab === 'refunds') return '/payments/refunds';
       if (tab === 'outstanding-payments') return '/payments/outstanding';
       return '/payments';
     case 'delivery':
@@ -682,6 +806,19 @@ export function buildUrl(view, tab = '', params = {}) {
       if (tab === 'password-resets') return '/employees/password-resets';
       if (tab === 'roles') return '/employees/roles';
       return '/employees';
+    case 'reports':
+      if (tab === 'day-summary') return '/reports/day-summary';
+      if (tab === 'user-performance') return '/reports/user-performance';
+      if (tab === 'warehouse-reviewed') return '/reports/warehouse-reviewed';
+      if (tab === 'sales') return '/reports/sales';
+      if (tab === 'sales-returns') return '/reports/sales-returns';
+      if (tab === 'discounts') return '/reports/discounts';
+      if (tab === 'delivery') return '/reports/delivery';
+      if (tab === 'outstanding') return '/reports/outstanding';
+      if (tab === 'advance') return '/reports/advance';
+      if (tab === 'inventory') return '/reports/inventory';
+      if (tab === 'purchasing') return '/reports/purchasing';
+      return '/reports';
     case 'profile': return '/profile';
     case 'recycle-bin': return '/recycle-bin';
     case 'help-support': return '/help-support';
@@ -751,6 +888,10 @@ export function resolveLegacyHash(hash) {
     'pending-approvals': '/employees/pending-approvals',
     'password-resets': '/employees/password-resets',
     'password-reset-requests': '/employees/password-resets',
+    performance: '/sales/performance',
+    'staff-performance': '/sales/performance',
+    reports: '/reports',
+    'day-summary': '/reports/day-summary',
     profile: '/profile',
     'recycle-bin': '/recycle-bin',
     'help-support': '/help-support',

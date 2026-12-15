@@ -1,5 +1,6 @@
 import { documentDateTime, documentDate } from './documentDateTime.js';
 import { executeA4Print } from './customerPrintTemplates.js';
+import { quotationWarehouseSections } from './quotationSections.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;',
@@ -33,6 +34,7 @@ export function quotationPrintHtml(quotation = {}) {
   const customerAddress = quotation.customerAddress || quotation.customer?.address || '';
   const customerPhone = quotation.customerPhone || quotation.customer?.phone || '';
   const customerEmail = quotation.customerEmail || quotation.customer?.email || '';
+  const deliveryRoute = quotation.customerDeliveryRouteName || '';
 
   const isExpired = Boolean(
     quotation.validUntil &&
@@ -44,30 +46,42 @@ export function quotationPrintHtml(quotation = {}) {
   const quotationDateStr = documentDate(quotation.quotationDate || quotation.date || quotation.createdAt);
   const validUntilStr = documentDateTime(quotation.validUntil) || quotation.validUntil || '—';
   const convertedRef = quotation.convertedInvoiceNumber || (quotation.convertedInvoiceId ? `INV #${quotation.convertedInvoiceId}` : '');
+  const sections = quotationWarehouseSections(quotation);
+  const hasWarehouseSections = sections.length > 0;
+  const warehousesText = [...new Set(sections.map(s => s.warehouseName).filter(Boolean))].join(', ');
+  const sourceHeldNumbers = [...new Set([
+    ...(Array.isArray(quotation.sourceHeldNumbers) ? quotation.sourceHeldNumbers : []),
+    ...sections.map(s => s.billNumber),
+  ].filter(Boolean))];
   const cancelReason = quotation.cancelReason || (quotation.status === 'CANCELLED' ? 'Cancelled' : '');
 
-  const items = Array.isArray(quotation.items) ? quotation.items : [];
+  const items = hasWarehouseSections
+    ? sections.flatMap(s => s.items || [])
+    : (Array.isArray(quotation.items) ? quotation.items : []);
   const totalItemCount = items.length;
 
   const subtotal = Number(quotation.subtotal ?? items.reduce((sum, item) => sum + (Number(item.quantity || 1) * Number(item.unitPrice || 0)), 0) ?? quotation.totalAmount ?? 0);
   const discount = Number(quotation.discountAmount ?? 0);
   const tax = Number(quotation.taxAmount ?? 0);
   const total = Number(quotation.totalAmount ?? (subtotal - discount + tax));
+  const sourceTotal = sections.reduce((sum, s) => sum + Number(s.total || 0), 0);
+  const sourceDiscount = sections.reduce((sum, s) => sum + Number(s.billDiscount || 0), 0);
+  const overallDiscount = Math.max(0, discount - sourceDiscount);
 
   const remarksTerms = [quotation.notes, quotation.terms].filter(Boolean).join('\n\n');
 
-  // Table rendering helper
+  // Table rendering helper (matches invoicePrint.js 8-column layout)
   const renderTable = (pageItems, startIdx = 0) => `<table class="lines">
     <thead>
       <tr>
         <th style="width:4%;text-align:center;">#</th>
-        <th style="width:30%;text-align:left;">Product / Code</th>
-        <th style="width:8%;text-align:center;">Qty</th>
+        <th style="width:28%;text-align:left;">Product / Code</th>
+        <th style="width:7%;text-align:center;">Qty</th>
         <th style="width:12%;text-align:right;">Unit Price</th>
         <th style="width:12%;text-align:right;">Subtotal</th>
         <th style="width:7%;text-align:center;">Disc %</th>
-        <th style="width:11%;text-align:right;">Discount</th>
-        <th style="width:16%;text-align:right;">Net Total</th>
+        <th style="width:13%;text-align:right;">Discount</th>
+        <th style="width:17%;text-align:right;">Net Total</th>
       </tr>
     </thead>
     <tbody>
@@ -75,8 +89,8 @@ export function quotationPrintHtml(quotation = {}) {
         const qty = Number(item.quantity ?? item.qty ?? 1);
         const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
         const gross = qty * unitPrice;
-        const lineDisc = Number(item.discountAmount ?? (item.discountRate ? (gross * Number(item.discountRate) / 100) : 0));
-        const net = Number(item.totalPrice ?? item.subtotal ?? (gross - lineDisc));
+        const net = Number(item.totalPrice ?? item.subtotal ?? (gross - Number(item.discountAmount ?? 0)));
+        const lineDisc = Math.max(0, gross - net);
         const discRate = Number(item.discountRate ?? (gross > 0 && lineDisc > 0 ? ((lineDisc / gross) * 100).toFixed(1) : 0));
 
         return `<tr>
@@ -85,13 +99,52 @@ export function quotationPrintHtml(quotation = {}) {
           <td style="text-align:center;font-weight:600;">${esc(qty)}</td>
           <td>${money(unitPrice)}</td>
           <td>${money(gross)}</td>
-          <td style="text-align:center;">${discRate > 0 ? `${discRate}%` : '—'}</td>
-          <td>${lineDisc > 0 ? money(lineDisc) : '0.00'}</td>
+          <td style="text-align:center;">${esc(discRate)}%</td>
+          <td>${money(lineDisc)}</td>
           <td style="font-weight:700;">${money(net)}</td>
         </tr>`;
       }).join('')}
     </tbody>
   </table>`;
+
+  const renderSectionBlocks = (blocks = []) => {
+    let html = '';
+    let openWarehouse = null;
+    for (const block of blocks) {
+      const whKey = String(block.section.warehouseId ?? block.section.warehouseName);
+      if (openWarehouse !== whKey) {
+        if (openWarehouse !== null) html += '</div>';
+        openWarehouse = whKey;
+        html += `<div class="warehouse-group"><h2>${esc(block.section.warehouseName || 'Warehouse')}${block.section.warehouseCode ? ' · ' + esc(block.section.warehouseCode) : ''}${block.warehouseContinued ? ' (Continued)' : ''}</h2>`;
+      }
+      const s = block.section;
+      const fullItems = s.items || [];
+      const gross = fullItems.reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.unitPrice || 0), 0);
+      const lineNet = fullItems.reduce((sum, i) => sum + Number(i.totalPrice ?? Number(i.quantity || 0) * Number(i.unitPrice || 0)), 0);
+      const billDateText = s.createdAt
+        ? documentDateTime(s.createdAt)
+        : documentDate(s.billDate || quotation.quotationDate || quotation.date || quotation.createdAt);
+      html += `<div class="bill-block">
+        <div class="bill-head">
+          <div>
+            <h3>${esc(s.billNumber || 'Quotation Items')}${block.billContinued ? ' (Continued)' : ''}</h3>
+            <small>Billed Date: ${esc(billDateText)}</small>
+          </div>
+          <small>${fullItems.length} ${fullItems.length === 1 ? 'Product' : 'Products'}</small>
+        </div>
+        ${renderTable(block.items, block.startIdx)}
+        ${block.showSummary ? `<div class="bill-summary">
+          <span>Subtotal<strong>LKR ${money(gross)}</strong></span>
+          <span>Line Discount<strong>LKR ${money(Math.max(0, gross - lineNet))}</strong></span>
+          ${Number(s.billDiscount) > 0 ? `<span>Additional Bill Discount<strong>LKR ${money(s.billDiscount)}</strong></span>` : ''}
+          ${Number(s.taxAmount) > 0 ? `<span>Tax<strong>LKR ${money(s.taxAmount)}</strong></span>` : ''}
+          <span>Net Onhold Bill Total<strong>LKR ${money(s.total ?? lineNet)}</strong></span>
+        </div>` : ''}
+      </div>`;
+    }
+    if (openWarehouse !== null) html += '</div>';
+    return html;
+  };
 
   const mainHeader = `<header class="document-header">
     <div class="brand-block">
@@ -110,7 +163,7 @@ export function quotationPrintHtml(quotation = {}) {
     </div>
   </header>`;
 
-  const continuationHeader = pageNum => `<header class="continuation-header">
+  const continuationHeader = () => `<header class="continuation-header">
     <div class="continuation-brand">
       <div class="brand-logo-badge">NBH</div>
       <div>
@@ -134,12 +187,15 @@ export function quotationPrintHtml(quotation = {}) {
           ${customerAddress ? `<div class="meta-address-val">${esc(customerAddress)}</div>` : ''}
           ${customerPhone ? `<div class="meta-sub">Phone: <strong>${esc(customerPhone)}</strong></div>` : ''}
           ${customerEmail ? `<div class="meta-sub">Email: <strong>${esc(customerEmail)}</strong></div>` : ''}
+          ${deliveryRoute ? `<div class="meta-sub">Route: <strong>${esc(deliveryRoute)}</strong></div>` : ''}
         </div>
         <div class="meta-card meta-staff">
           <span class="meta-label">Quotation Details</span>
           <div class="meta-sub">Quotation Date: <strong>${esc(quotationDateStr)}</strong></div>
-          <div class="meta-sub">Valid Until: <strong style="${isExpired ? 'color:#dc2626;' : ''}">${esc(validUntilStr)}${isExpired ? ' (Expired)' : ''}</strong></div>
+          ${quotation.validUntil ? `<div class="meta-sub">Valid Until: <strong style="${isExpired ? 'color:#dc2626;' : ''}">${esc(validUntilStr)}${isExpired ? ' (Expired)' : ''}</strong></div>` : ''}
           <div class="meta-sub">Prepared By: <strong>${esc(preparedBy)}</strong></div>
+          ${warehousesText ? `<div class="meta-sub">Warehouse: <strong>${esc(warehousesText)}</strong></div>` : ''}
+          ${sourceHeldNumbers.length > 0 ? `<div class="meta-sub">Source Bills: <strong>${esc(sourceHeldNumbers.join(', '))}</strong></div>` : ''}
           ${convertedRef ? `<div class="meta-sub">Commercial Invoice: <strong>${esc(convertedRef)}</strong></div>` : ''}
           ${quotation.status === 'CANCELLED' && cancelReason ? `<div class="meta-sub" style="color:#b91c1c;">Cancellation: <strong>${esc(cancelReason)}</strong></div>` : ''}
         </div>
@@ -149,10 +205,11 @@ export function quotationPrintHtml(quotation = {}) {
             Total Estimated Amount: <strong>LKR ${money(total)}</strong>
           </div>
           <div class="meta-sub payment-detail-line">
-            <span>Subtotal:</span><strong>LKR ${money(subtotal)}</strong>
+            <span>${hasWarehouseSections ? `Onhold Bills (${sourceHeldNumbers.length}):` : 'Subtotal:'}</span>
+            <strong>LKR ${money(hasWarehouseSections ? sourceTotal : subtotal)}</strong>
           </div>
-          ${discount > 0 ? `<div class="meta-sub payment-detail-line"><span>Discount:</span><strong style="color:#e11d48;">- LKR ${money(discount)}</strong></div>` : ''}
-          ${tax > 0 ? `<div class="meta-sub payment-detail-line"><span>Tax:</span><strong>+ LKR ${money(tax)}</strong></div>` : ''}
+          ${(hasWarehouseSections ? overallDiscount : discount) > 0 ? `<div class="meta-sub payment-detail-line"><span>Discount${Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}:</span><strong style="color:#e11d48;">- LKR ${money(hasWarehouseSections ? overallDiscount : discount)}</strong></div>` : ''}
+          ${!hasWarehouseSections && tax > 0 ? `<div class="meta-sub payment-detail-line"><span>Tax:</span><strong>+ LKR ${money(tax)}</strong></div>` : ''}
         </div>
       </div>
       ${remarksTerms ? `<div class="remarks"><strong>Remarks / Terms</strong>${esc(remarksTerms)}</div>` : ''}
@@ -164,19 +221,22 @@ export function quotationPrintHtml(quotation = {}) {
       <div class="card commercial-notice-card">
         <div class="notice-thankyou">Thank you for your business!</div>
         <div class="notice-line">
-          <span class="notice-tag">Quotation Validity</span>
-          <span class="notice-text">Prices and terms quoted above are valid until the specified expiry date. Subject to product availability upon order confirmation.</span>
+          <span class="notice-tag">${quotation.validUntil ? 'Quotation Validity' : 'Quotation Note'}</span>
+          <span class="notice-text">${quotation.validUntil ? 'Prices and terms quoted above are valid until the specified expiry date. Subject to product availability upon order confirmation.' : 'This quotation lists the warehouse-reviewed onhold bills prepared for this customer prior to final invoicing.'}</span>
         </div>
         <div class="notice-line">
           <span class="notice-tag">Order Confirmation</span>
-          <span class="notice-text">To convert this quotation to an order, call our sales hotline: <b>+94 77 123 4567</b> / <b>+94 11 289 4400</b></span>
+          <span class="notice-text">To confirm this quotation, call our sales hotline: <b>+94 77 123 4567</b> / <b>+94 11 289 4400</b></span>
         </div>
       </div>
     </div>
     <div class="card">
-      <div class="sum-row"><span>Quotation Subtotal</span><strong>LKR ${money(subtotal)}</strong></div>
-      ${discount > 0 ? `<div class="sum-row discount-overall"><span>Discount</span><strong style="color:#e11d48;">- LKR ${money(discount)}</strong></div>` : ''}
-      ${tax > 0 ? `<div class="sum-row"><span>Tax</span><strong>+ LKR ${money(tax)}</strong></div>` : ''}
+      ${hasWarehouseSections
+        ? `<div class="sum-row"><span>Onhold Bills Total (${sourceHeldNumbers.length})</span><strong>LKR ${money(sourceTotal)}</strong></div>
+           ${overallDiscount > 0 ? `<div class="sum-row discount-overall"><span>Overall Discount${Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}</span><strong>- LKR ${money(overallDiscount)}</strong></div>` : ''}`
+        : `<div class="sum-row"><span>Quotation Subtotal</span><strong>LKR ${money(subtotal)}</strong></div>
+           ${discount > 0 ? `<div class="sum-row discount-overall"><span>Discount${Number(quotation.discountPercent || 0) > 0 ? ` (${Number(quotation.discountPercent)}%)` : ''}</span><strong>- LKR ${money(discount)}</strong></div>` : ''}
+           ${tax > 0 ? `<div class="sum-row"><span>Tax</span><strong>+ LKR ${money(tax)}</strong></div>` : ''}`}
       <div class="sum-row net"><span>Total Quotation Amount</span><strong>LKR ${money(total)}</strong></div>
     </div>
   </div>`;
@@ -211,63 +271,140 @@ export function quotationPrintHtml(quotation = {}) {
     </div>
   </footer>`;
 
-  // Dynamic space-based pagination:
-  // Fits on 1 page if total items <= 8 (or <= 6 if remarks/terms are lengthy)
-  const singlePageMax = remarksTerms.length > 80 ? 6 : 8;
   let pages = [];
 
-  if (totalItemCount <= singlePageMax) {
-    pages = [{
-      pageNum: 1,
-      totalPages: 1,
-      isFirst: true,
-      isLast: true,
-      items,
-      startIdx: 0,
-      showUpperGrid: true,
-      showBottomCards: true,
-      showSignatures: true,
-    }];
-  } else {
-    // Multi-page layout
-    const page1Limit = remarksTerms.length > 80 ? 10 : 12;
-    const intermediateLimit = 18;
-    const lastPageItemLimit = 8;
+  if (hasWarehouseSections) {
+    // Space-based pagination per Warehouse -> Onhold Bill slice so many bills under one warehouse split cleanly
+    const page1Capacity = remarksTerms.length > 80 ? 18 : 20;
+    const nextCapacity = 25;
+    const footerReserve = 7.5;
 
-    let remaining = [...items];
-    let offset = 0;
+    let currentBlocks = [];
+    let currentUnits = 0;
+    let currentWhKey = null;
+    const seenWarehouses = new Set();
 
-    // Page 1
-    const p1Count = Math.min(page1Limit, remaining.length);
-    pages.push({
-      pageNum: 1,
-      isFirst: true,
-      isLast: false,
-      items: remaining.splice(0, p1Count),
-      startIdx: offset,
-      showUpperGrid: true,
-      showBottomCards: false,
-      showSignatures: false,
-    });
-    offset += p1Count;
+    const capacity = () => (pages.length === 0 ? page1Capacity : nextCapacity);
+    const flushPage = (isLast = false) => {
+      const isFirst = pages.length === 0;
+      pages.push({
+        pageNum: pages.length + 1,
+        isFirst,
+        isLast,
+        blocks: currentBlocks,
+        showBottomCards: isLast,
+        showSignatures: isLast,
+      });
+      currentBlocks = [];
+      currentUnits = 0;
+      currentWhKey = null;
+    };
 
-    while (remaining.length > 0) {
-      const pageNum = pages.length + 1;
-      if (remaining.length <= lastPageItemLimit) {
-        const count = remaining.length;
-        pages.push({
-          pageNum,
-          isFirst: false,
-          isLast: true,
-          items: remaining.splice(0, count),
+    for (const section of sections) {
+      const whKey = String(section.warehouseId ?? section.warehouseName);
+      const secItems = section.items || [];
+      let offset = 0;
+
+      while (offset < secItems.length || (secItems.length === 0 && offset === 0)) {
+        const needsWhHeader = currentWhKey !== whKey;
+        const warehouseContinued = needsWhHeader && seenWarehouses.has(whKey);
+        const billContinued = offset > 0;
+        const overhead = (needsWhHeader ? 1.8 : 0) + 2.4;
+        const remainingItems = secItems.length - offset;
+
+        if (currentBlocks.length > 0 && currentUnits + overhead + Math.min(2, remainingItems) > capacity()) {
+          flushPage(false);
+          continue;
+        }
+
+        const availableForRows = Math.max(1, Math.floor(capacity() - currentUnits - overhead));
+        const fitsEntireRemainder = remainingItems + 1.6 <= availableForRows;
+        const take = secItems.length === 0 ? 0 : (fitsEntireRemainder ? remainingItems : Math.min(remainingItems, availableForRows));
+        const slice = secItems.slice(offset, offset + take);
+        const showSummary = offset + take >= secItems.length;
+
+        currentBlocks.push({
+          section,
+          items: slice,
           startIdx: offset,
-          showUpperGrid: false,
-          showBottomCards: true,
-          showSignatures: true,
+          warehouseContinued,
+          billContinued,
+          showSummary,
         });
-        offset += count;
-        break;
-      } else {
+        seenWarehouses.add(whKey);
+        currentWhKey = whKey;
+        currentUnits += overhead + slice.length + (showSummary ? 1.8 : 0);
+        offset += take;
+
+        if (secItems.length === 0) break;
+        if (offset < secItems.length) {
+          flushPage(false);
+        }
+      }
+    }
+
+    if (currentBlocks.length === 0) {
+      flushPage(true);
+    } else if (currentUnits + footerReserve <= capacity()) {
+      flushPage(true);
+    } else {
+      flushPage(false);
+      flushPage(true);
+    }
+
+    const totalP = pages.length;
+    pages.forEach(p => { p.totalPages = totalP; });
+  } else {
+    // Legacy flat quotation layout pagination
+    const singlePageMax = remarksTerms.length > 80 ? 6 : 8;
+
+    if (totalItemCount <= singlePageMax) {
+      pages = [{
+        pageNum: 1,
+        totalPages: 1,
+        isFirst: true,
+        isLast: true,
+        items,
+        startIdx: 0,
+        showBottomCards: true,
+        showSignatures: true,
+      }];
+    } else {
+      const page1Limit = remarksTerms.length > 80 ? 10 : 12;
+      const intermediateLimit = 18;
+      const lastPageItemLimit = 8;
+
+      const remaining = [...items];
+      let offset = 0;
+
+      const p1Count = Math.min(page1Limit, remaining.length);
+      pages.push({
+        pageNum: 1,
+        isFirst: true,
+        isLast: false,
+        items: remaining.splice(0, p1Count),
+        startIdx: offset,
+        showBottomCards: false,
+        showSignatures: false,
+      });
+      offset += p1Count;
+
+      while (remaining.length > 0) {
+        const pageNum = pages.length + 1;
+        if (remaining.length <= lastPageItemLimit) {
+          const count = remaining.length;
+          pages.push({
+            pageNum,
+            isFirst: false,
+            isLast: true,
+            items: remaining.splice(0, count),
+            startIdx: offset,
+            showBottomCards: true,
+            showSignatures: true,
+          });
+          offset += count;
+          break;
+        }
         let take = intermediateLimit;
         if (remaining.length - take < 3 && remaining.length > intermediateLimit) {
           take = remaining.length - lastPageItemLimit;
@@ -279,37 +416,33 @@ export function quotationPrintHtml(quotation = {}) {
           isLast: false,
           items: remaining.splice(0, chunkCount),
           startIdx: offset,
-          showUpperGrid: false,
           showBottomCards: false,
           showSignatures: false,
         });
         offset += chunkCount;
       }
-    }
 
-    if (!pages[pages.length - 1].isLast) {
-      pages.push({
-        pageNum: pages.length + 1,
-        isFirst: false,
-        isLast: true,
-        items: [],
-        startIdx: offset,
-        showUpperGrid: false,
-        showBottomCards: true,
-        showSignatures: true,
-      });
-    }
+      if (!pages[pages.length - 1].isLast) {
+        pages.push({
+          pageNum: pages.length + 1,
+          isFirst: false,
+          isLast: true,
+          items: [],
+          startIdx: offset,
+          showBottomCards: true,
+          showSignatures: true,
+        });
+      }
 
-    const totalP = pages.length;
-    pages.forEach(p => { p.totalPages = totalP; });
+      const totalP = pages.length;
+      pages.forEach(p => { p.totalPages = totalP; });
+    }
   }
 
-  // Render HTML sheets
   const sheetsHtml = pages.map(page => {
-    return `<section>
-      <div class="sheet-main">
-        ${page.isFirst ? mainHeader + upperGrid : continuationHeader(page.pageNum)}
-        <div class="invoiced-items-block">
+    const bodyHtml = hasWarehouseSections
+      ? (page.blocks?.length ? renderSectionBlocks(page.blocks) : '')
+      : `<div class="invoiced-items-block">
           <div class="bill-head">
             <div>
               <h3>${page.isFirst ? 'QUOTATION LINE ITEMS' : 'QUOTATION LINE ITEMS (Continued)'}</h3>
@@ -317,7 +450,12 @@ export function quotationPrintHtml(quotation = {}) {
             </div>
           </div>
           ${renderTable(page.items, page.startIdx)}
-        </div>
+        </div>`;
+
+    return `<section>
+      <div class="sheet-main">
+        ${page.isFirst ? mainHeader + upperGrid : continuationHeader()}
+        ${bodyHtml}
         ${page.showBottomCards ? bottomCards : ''}
       </div>
       <div class="sheet-bottom">
@@ -434,7 +572,7 @@ body > section:last-of-type {
   color: #64748b;
 }
 
-/* ── Document Header ── */
+/* ── Document Header (matches invoicePrint.js) ── */
 .document-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 0 0 4px; border-bottom: 2px solid #0284c7; margin-bottom: 4px; }
 .brand-block { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand-logo-badge { width: 34px; height: 34px; flex-shrink: 0; background: #0284c7; color: #fff; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; letter-spacing: 0.02em; }
@@ -452,7 +590,7 @@ h1 { font-size: 20px; line-height: 1.15; margin: 0 0 1px; font-weight: 800; lett
 .status-badge-neutral { background: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
 .status-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 
-/* ── Upper Grid (3 Columns) ── */
+/* ── Upper Grid (3 Columns, matches invoicePrint.js) ── */
 .upper-grid { margin-bottom: 4px; }
 .upper-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .document-meta { display: grid; grid-template-columns: 1.15fr 1.15fr 1fr; gap: 0; padding: 6px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px; }
@@ -466,7 +604,7 @@ h1 { font-size: 20px; line-height: 1.15; margin: 0 0 1px; font-weight: 800; lett
 .meta-address-val { font-size: 10px; line-height: 1.3; font-weight: 400; color: #334155; overflow-wrap: anywhere; margin-top: 1px; }
 .meta-sub { font-size: 9px; color: #475569; margin-top: 1px; line-height: 1.2; }
 .meta-sub strong { color: #0f172a; font-weight: 600; }
-.meta-payment .invoice-payable { margin: 5px 0 8px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 5px; background: #f0f7ff; color: #334155; font-size: 9px; line-height: 1.4; break-inside: avoid; }
+.meta-payment .invoice-payable { margin: 5px 0 8px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 5px; background: #f0f7ff; color: #334155; font-size: 9px; line-height: 1.4; break-inside: avoid; text-align: center; }
 .meta-payment .invoice-payable strong { display: block; margin-top: 3px; color: #0f172a; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .meta-payment .payment-detail-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 5px 0; font-size: 9px; line-height: 1.4; }
 .meta-payment .payment-detail-line strong { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -474,7 +612,9 @@ h1 { font-size: 20px; line-height: 1.15; margin: 0 0 1px; font-weight: 800; lett
 .remarks { margin-top: 3px; border: 1px solid #dbeafe; background: #f0f9ff; padding: 3px 8px; border-radius: 4px; font-size: 9.5px; line-height: 1.25; overflow-wrap: anywhere; }
 .remarks strong { display: block; margin-bottom: 1px; color: #0369a1; font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
 
-/* ── Body Table ── */
+/* ── Warehouse Groups & Onhold Bill Blocks (matches invoicePrint.js) ── */
+h2 { margin: 5px 0 2px; padding: 3px 6px; background: #f8fafc; color: #0f172a; font-size: 11px; font-weight: 700; border-radius: 4px; border-left: 3px solid #0284c7; border-bottom: 1px solid #e2e8f0; }
+.bill-block { margin-bottom: 4px; }
 .bill-head { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; align-items: center; margin: 3px 0 2px; }
 .bill-head h3 { margin: 0; font-size: 11px; font-weight: 700; color: #0f172a; }
 .bill-head small { color: #64748b; font-size: 9px; }
@@ -489,6 +629,9 @@ h1 { font-size: 20px; line-height: 1.15; margin: 0 0 1px; font-weight: 800; lett
 .lines tbody tr { break-inside: avoid; page-break-inside: avoid; }
 .lines td b { display: block; font-size: 10px; color: #0f172a; }
 .lines td small { display: block; font-size: 8.5px; color: #64748b; font-family: monospace; }
+
+.bill-summary { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 12px; margin: 3px 0 5px; font-size: 9px; color: #475569; }
+.bill-summary strong { display: block; color: #0f172a; font-variant-numeric: tabular-nums; text-align: right; }
 
 /* ── Bottom Cards ── */
 .bottom { display: grid; grid-template-columns: 1fr 1.15fr; gap: 8px; margin-top: 5px; break-inside: avoid; page-break-inside: avoid; }
@@ -626,4 +769,5 @@ ${sheetsHtml}
 </body></html>`;
 }
 
-export const printQuotationDocument = quotation => executeA4Print(quotationPrintHtml(quotation), quotation.quotationNumber || quotation.quotationNo || 'Quotation');
+export const printQuotationDocument = quotation =>
+  executeA4Print(quotationPrintHtml(quotation), quotation.quotationNumber || quotation.quotationNo || 'Quotation');

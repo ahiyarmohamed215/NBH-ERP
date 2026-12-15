@@ -1,5 +1,7 @@
 import DateRangePicker, { matchesDateRange } from '../components/DateRangePicker';
-import {hasPermission} from '../utils/moduleAccess';
+import {hasPermission, canAccessTab, canPerformAction} from '../utils/moduleAccess';
+import NoPermissionState from '../components/NoPermissionState';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import StatusBadge from '../components/StatusBadge';
@@ -34,6 +36,7 @@ import { Plus, Search, Edit2, CheckCircle, X, Phone, Mail, Shield, ShieldCheck, 
 
 export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
   const { user: currentUser } = useAuth();
+  const { guardAction } = usePermissionGuard();
   const canEditUser = canEditModule(currentUser, 'USER');
   const { addToast } = useToast();
   const employeeDeletion=useRecordDeletion('USER','Employee',()=>loadData(),{requireReason:true});
@@ -58,14 +61,17 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
     { key: 'action', label: 'Action', width: '120px', align: 'right' },
   ];
 
-  // Old links to unfinished modules fall back to the employee list.
+  // Old links to unfinished modules fall back via useModuleTab to the first permitted employee tab.
   const resolveTab = tab => {
     if (tab === 'password-resets') return 'password-resets';
     if (tab === 'roles') return 'roles';
     if (tab === 'pending-approvals' || tab === 'approvals') return 'pending-approvals';
-    return 'list';
+    if (tab === 'list') return 'list';
+    return '';
   };
   const [activeTab, setActiveTab] = useModuleTab('employees',resolveTab(activeSubTab),'list',currentUser);
+  const canViewActiveTab = canAccessTab(currentUser, 'employees', activeTab);
+  const EMPLOYEE_TAB_LABELS = { list: 'Employee List', roles: 'Employee Roles', 'pending-approvals': 'Approvals', 'password-resets': 'Password Resets' };
 
   const [pendingSearchQuery, setPendingSearchQuery] = useState('');
   const [approvalStatusFilter, setApprovalStatusFilter] = useState('ALL');
@@ -1378,10 +1384,14 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
             </>
           )}
 
-      {activeTab === 'password-resets' && <PasswordResetRequestsView requests={resetRequests} loading={loading} refreshing={refreshing} canManage={canEditUser} onRefresh={() => loadData(true)} />}
+      {!canViewActiveTab && (
+        <NoPermissionState pageName={EMPLOYEE_TAB_LABELS[activeTab] || 'Employees'} />
+      )}
+
+      {canViewActiveTab && activeTab === 'password-resets' && <PasswordResetRequestsView requests={resetRequests} loading={loading} refreshing={refreshing} canManage={canEditUser} onRefresh={() => loadData(true)} />}
 
       {/* Tab 1: Employee List */}
-      {activeTab === 'list' && (
+      {canViewActiveTab && activeTab === 'list' && (
         <div
           style={{
             display: 'flex',
@@ -1424,10 +1434,10 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
               </div>
 
               <button
-                disabled={!hasPermission(currentUser, 'USER_MANAGE')}
                 type="button"
-                onClick={handleOpenAdd}
-                className="btn btn-primary erp-button erp-button-primary"
+                aria-disabled={!canPerformAction(currentUser, 'employees', 'create') || undefined}
+                onClick={() => guardAction(canPerformAction(currentUser, 'employees', 'create'), { action: 'create a new employee', moduleName: 'Employees', permission: 'USER_CREATE' }, handleOpenAdd)}
+                className={`btn btn-primary erp-button erp-button-primary${!canPerformAction(currentUser, 'employees', 'create') ? ' erp-action-restricted' : ''}`}
                 style={{
                   height: '38px',
                   padding: '0 16px',
@@ -1687,7 +1697,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       )}
 
       {/* ------------------------------------------------------------- */}
-      {activeTab === 'pending-approvals' && (
+      {canViewActiveTab && activeTab === 'pending-approvals' && (
         <section
           className={`employee-request-page grn-page onhold-editor${showReviewQueue ? ' onhold-warehouse-queue employee-approvals-grn-queue' : ' employee-approvals-directory'}`}
           aria-label="Employee approvals"
@@ -2166,7 +2176,7 @@ export default function EmployeesHub({ activeSubTab, onSubTabChange }) {
       )}
 
       {/* Tab 2: Employee Roles (Matches Customer Groups structure in Customer Page) */}
-      {(activeTab === 'roles' || activeTab === 'groups') && (
+      {(canViewActiveTab && (activeTab === 'roles' || activeTab === 'groups')) && (
         <div
           style={{
             display: 'flex',

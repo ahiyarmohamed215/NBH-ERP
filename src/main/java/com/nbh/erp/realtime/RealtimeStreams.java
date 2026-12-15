@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class RealtimeStreams {
     private final CustomUserDetailsService users;
     private final Set<Client> clients = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean flushQueued = new AtomicBoolean();
     private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("erp-sse-clock-", 0).daemon(true).factory());
     private final ThreadPoolExecutor writers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS,
@@ -56,9 +57,20 @@ public class RealtimeStreams {
 
     // Called only after commit. No socket writes, authorization queries, or unbounded event history here.
     public void enqueue(Set<RealtimeChanges.Change> changes) {
+        if (changes == null || changes.isEmpty() || clients.isEmpty()) return;
         for (Client client : clients) {
             client.pending.addAll(changes);
             if (client.pending.size() > 256) close(client); // Slow consumers reconnect and reconcile.
+        }
+        if (flushQueued.compareAndSet(false, true)) {
+            try {
+                clock.execute(() -> {
+                    flushQueued.set(false);
+                    tick();
+                });
+            } catch (RejectedExecutionException ignored) {
+                flushQueued.set(false);
+            }
         }
     }
 

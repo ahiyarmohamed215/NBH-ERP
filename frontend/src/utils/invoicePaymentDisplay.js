@@ -1,6 +1,6 @@
 export function invoicePaymentMethod(invoice){
  const method=String(invoice?.paymentMethod || '').trim();
- if(!method || ['CREDIT','PENDING'].includes(method.toUpperCase()))return Number(invoice?.cashDiscountAmount || 0)>0?'Cash':'';
+ if(!method || ['CREDIT','PENDING','MIXED'].includes(method.toUpperCase()))return Number(invoice?.cashDiscountAmount || 0)>0?'Cash':'';
  return method.replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 }
 export function invoicePaymentType(invoice){

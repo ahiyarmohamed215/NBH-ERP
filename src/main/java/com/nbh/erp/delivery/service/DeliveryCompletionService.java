@@ -129,14 +129,19 @@ public class DeliveryCompletionService {
    throw new BusinessException("The invoice outcome changed. Refresh the trip before saving.");
   var invoice = requireTripInvoice(trip, invoiceId);
   boolean notDelivered = "NOT_DELIVERED".equals(request.outcome());
-  String reason = notDelivered && request.reason() != null && !request.reason().isBlank() ? request.reason().strip() : null;
+  String reason = request.reason() != null && !request.reason().isBlank() ? request.reason().strip() : null;
+  if (reason != null && reason.length() > 1000)
+   throw new BusinessException("The reason must be 1,000 characters or fewer.");
   if (notDelivered) {
-   if (!collections.findByDeliveryIdAndInvoiceId(tripId, invoiceId).isEmpty())
-    throw new BusinessException("Remove the recorded payments or payment terms before marking this invoice not delivered.");
    if (reason == null)
     throw new BusinessException("Enter a reason for not delivering this invoice.");
    if (reason.length() > 1000)
     throw new BusinessException("The reason must be 1,000 characters or fewer.");
+   var recorded = collections.findByDeliveryIdAndInvoiceId(tripId, invoiceId);
+   if (!recorded.isEmpty()) {
+    collections.deleteAll(recorded);
+    collections.flush();
+   }
    invoices.findByIdForUpdate(invoiceId).orElseThrow(() -> new BusinessException("Invoice is no longer available"));
    invoice.setDelivery(null);
    invoice.setDeliveryStatus("PENDING");
@@ -343,7 +348,10 @@ public class DeliveryCompletionService {
   if(request.getNotes()!=null && !request.getNotes().isBlank())trip.setNotes((trip.getNotes()==null?"":trip.getNotes()+"\n")+"Trip reconciliation: "+request.getNotes().trim());
   audit.log("DELIVERY_RECONCILIATION","Delivery",trip.getDeliveryNumber(),"Reviewed "+entries.size()+" invoices; payments committed with trip completion");
   var result=delivery.completeDelivery(id,request,notDelivered);
-  trip.getInvoices().stream().map(i->i.getCustomer().getId()).distinct().forEach(balances::reconcile);
+  trip.getInvoices().stream().map(i->i.getCustomer().getId()).distinct().forEach(customerId->{
+   payments.applyUnassignedAdvancesToUnassignedOutstandings(customerId);
+   balances.reconcile(customerId);
+  });
   return result;
  }
 

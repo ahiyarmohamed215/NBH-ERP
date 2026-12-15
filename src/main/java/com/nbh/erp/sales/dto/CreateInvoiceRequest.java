@@ -58,6 +58,9 @@ public class CreateInvoiceRequest {
 
     private Boolean reserveStock; // POS working bills reserve availability before checkout.
 
+    @jakarta.validation.constraints.Size(max = 64)
+    private String cartSessionId; // Transfers temporary POS table reservations atomically on save.
+
     public boolean isHold() {
         return Boolean.TRUE.equals(this.hold);
     }

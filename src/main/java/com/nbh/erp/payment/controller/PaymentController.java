@@ -54,7 +54,7 @@ public class PaymentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','PAYMENT_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('PAYMENT')")
     @Operation(summary = "Record customer payment / invoice settlement")
     public ResponseEntity<ApiResponse<PaymentDto>> processPayment(@Valid @RequestBody CreatePaymentRequest request) {
         PaymentDto payment = paymentService.processPayment(request);
@@ -63,7 +63,7 @@ public class PaymentController {
     }
 
     @PostMapping("/{id}/void")
-    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN','ROLE_ADMIN','ROLE_MANAGER','ROLE_DIRECTOR','SALES_VOID')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('PAYMENT') or hasAnyAuthority('ROLE_MANAGER','ROLE_DIRECTOR','SALES_VOID')")
     @Operation(summary = "Void customer payment receipt and restore invoice and customer balances")
     public ResponseEntity<ApiResponse<PaymentDto>> voidPayment(
             @PathVariable Long id,
@@ -74,7 +74,7 @@ public class PaymentController {
     }
     public record AllocationRequest(@jakarta.validation.constraints.NotNull Long invoiceId, @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Positive java.math.BigDecimal amount) {}
     @PostMapping("/{id}/allocations")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','PAYMENT_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('PAYMENT') or T(com.nbh.erp.security.SecurityUtils).canEdit('PAYMENT')")
     public ResponseEntity<ApiResponse<PaymentDto>> allocate(@PathVariable Long id, @Valid @RequestBody AllocationRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(paymentService.allocateAdvance(id,request.invoiceId(),request.amount())));
     }

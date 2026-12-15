@@ -58,7 +58,7 @@ class DeliveryCompletionIntegrationTest{
  @Test void cancellationReversesGoodStockAndAcceptedPerformanceOnly(){
   for(String condition:List.of("RESTOCKABLE","DAMAGED","REJECTED")){
    var f=fixture(1);var bill=invoiceService.getInvoiceById(f.invoices().getFirst());
-   var line=new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(bill.getItems().getFirst().getId(),n("2"),condition,"Returned goods");
+   var line=new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(bill.getItems().getFirst().getId(),n("2"),condition,"Returned goods",f.product());
    var result=deliveryReturns.create(f.trip(),bill.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(line))).getFirst();
    assertEquals(0,n(condition.equals("REJECTED")?"0":"19").compareTo(returns.getCustomerReturnsBetween(bill.getCustomerId(),LocalDate.now(),LocalDate.now())));
    assertEquals(0,n(condition.equals("RESTOCKABLE")?"12":"10").compareTo(stock.getAvailableStock(f.warehouse(),f.product())));
@@ -75,10 +75,12 @@ class DeliveryCompletionIntegrationTest{
   tx.executeWithoutResult(status->{var bill=invoices.findById(source.getId()).orElseThrow();bill.setPaidAmount(n("95"));bill.setBalanceAmount(n("0"));bill.setStatus("PAID");invoices.save(bill);});
   var line=new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(source.getItems().getFirst().getId(),n("2"),"DAMAGED","Broken");
   var result=deliveryReturns.create(f.trip(),source.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(line))).getFirst();
-  assertEquals(0,n("19").compareTo(accounts.account(source.getCustomerId()).advanceBalance()));
+  assertEquals(0,n("19").compareTo(credits.availableForCustomer(source.getCustomerId())));
+  assertEquals(0,accounts.account(source.getCustomerId()).advanceBalance().signum());
   var note=creditNotes.findBySalesReturnId(result.getId()).orElseThrow();credits.apply(note.getId(),f.invoices().getFirst(),n("19"));
   salesReturnService.cancelSalesReturn(result.getId(),"Cancelled");
   assertEquals("VOID",creditNotes.findById(note.getId()).orElseThrow().getStatus());
+  assertEquals(0,n("0").compareTo(credits.availableForCustomer(source.getCustomerId())));
   assertEquals(0,n("0").compareTo(accounts.account(source.getCustomerId()).advanceBalance()));
   assertEquals(0,n("95").compareTo(invoiceService.getInvoiceById(source.getId()).getPaidAmount()));
   assertEquals(0,n("0").compareTo(invoiceService.getInvoiceById(source.getId()).getBalanceAmount()));
@@ -86,7 +88,7 @@ class DeliveryCompletionIntegrationTest{
  }
  @Test void rejectedGoodsQueueFiltersCustomersPreventsDuplicatesAndReleasesCancelledTrips(){
   var f=fixture(1);var bill=invoiceService.getInvoiceById(f.invoices().getFirst());
-  var result=deliveryReturns.create(f.trip(),bill.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(bill.getItems().getFirst().getId(),n("1"),"REJECTED","Not accepted")))).getFirst();
+  var result=deliveryReturns.create(f.trip(),bill.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(bill.getItems().getFirst().getId(),n("1"),"REJECTED","Not accepted",f.product())))).getFirst();
   assertEquals(1,deliveryService.pendingRejected(f.invoices()).size());
   var other=fixture(1);assertTrue(deliveryService.pendingRejected(other.invoices()).isEmpty());
   var request=com.nbh.erp.delivery.dto.CreateDeliveryRequest.builder().isDraft(true).invoiceIds(f.invoices()).rejectedReturnIds(List.of(result.getId())).build();
@@ -109,14 +111,19 @@ class DeliveryCompletionIntegrationTest{
   var f=fixture(2);var source=invoiceService.getInvoiceById(f.invoices().getLast());
   tx.executeWithoutResult(status->{var bill=invoices.findById(source.getId()).orElseThrow();bill.setPaidAmount(n("95"));bill.setBalanceAmount(n("0"));bill.setStatus("PAID");invoices.save(bill);});
   var created=deliveryReturns.create(f.trip(),source.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(source.getItems().getFirst().getId(),n("2"),"DAMAGED","Broken")))).getFirst();
-  assertEquals(0,n("19").compareTo(accounts.account(source.getCustomerId()).advanceBalance()));
+  assertEquals(0,n("19").compareTo(credits.availableForCustomer(source.getCustomerId())));
+  assertEquals(0,accounts.account(source.getCustomerId()).advanceBalance().signum());
+  var note=creditNotes.findBySalesReturnId(created.getId()).orElseThrow();
+  credits.apply(note.getId(),f.invoices().getFirst(),n("19"));
   completion.complete(f.trip(),request(List.of(entry(f,0,null,List.of()),entry(f,1,null,List.of()))));
-  assertEquals(0,n("76").compareTo(accounts.account(source.getCustomerId()).outstandingBalance()));assertEquals(0,n("0").compareTo(accounts.account(source.getCustomerId()).advanceBalance()));
+  assertEquals(0,n("76").compareTo(accounts.account(source.getCustomerId()).outstandingBalance()));
+  assertEquals(0,n("0").compareTo(credits.availableForCustomer(source.getCustomerId())));
+  assertEquals(0,n("0").compareTo(accounts.account(source.getCustomerId()).advanceBalance()));
   salesReturnService.cancelSalesReturn(created.getId(),"Cancelled after delivery");assertEquals(0,n("95").compareTo(accounts.account(source.getCustomerId()).outstandingBalance()));
  }
  @Test void rejectedGoodsMustBeConfirmedAndNeverAffectInventoryOrBalances(){
   var f=fixture(1);var bill=invoiceService.getInvoiceById(f.invoices().getFirst());
-  var created=deliveryReturns.create(f.trip(),bill.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(bill.getItems().getFirst().getId(),n("1"),"REJECTED","Not accepted")))).getFirst();
+  var created=deliveryReturns.create(f.trip(),bill.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(bill.getItems().getFirst().getId(),n("1"),"REJECTED","Not accepted",f.product())))).getFirst();
   tx.executeWithoutResult(status->{var record=returns.findById(created.getId()).orElseThrow();record.setRejectedDelivery(trips.findById(f.trip()).orElseThrow());returns.save(record);});
   var req=request(List.of(entry(f,0,null,List.of())));assertThrows(BusinessException.class,()->completion.complete(f.trip(),req));req.setRejectedGoodsConfirmed(true);completion.complete(f.trip(),req);
   assertEquals("DELIVERED",deliveryService.getDeliveryById(f.trip()).getRejectedReturns().getFirst().deliveryStatus());assertEquals(0,n("10").compareTo(stock.getAvailableStock(f.warehouse(),f.product())));assertEquals(0,n("95").compareTo(accounts.account(bill.getCustomerId()).outstandingBalance()));
@@ -136,8 +143,9 @@ class DeliveryCompletionIntegrationTest{
   assertEquals(2,deliveryReturns.eligible(f.trip(),customerId,null).size());
   var lines=List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(latest.getItems().getFirst().getId(),n("10"),"RESTOCKABLE","Wrong part"),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(earlier.getItems().getFirst().getId(),n("1"),"RESTOCKABLE","Wrong part"));
   var draft=deliveryReturns.save(f.trip(),customerId,new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Save(null,lines));
-  var created=deliveryReturns.submit(f.trip(),customerId,draft.recordVersion());assertEquals(2,created.size());
-  assertTrue(created.stream().anyMatch(document->document.getInvoiceId().equals(earlierId)));assertTrue(created.stream().allMatch(document->document.getDeliveryId().equals(f.trip())));
+  var created=deliveryReturns.submit(f.trip(),customerId,draft.recordVersion());assertEquals(1,created.size());
+  var parts=created.getFirst().getDocuments();assertEquals(2,parts.size());
+  assertTrue(parts.stream().anyMatch(document->document.getInvoiceId().equals(earlierId)));assertTrue(parts.stream().allMatch(document->document.getDeliveryId().equals(f.trip())));
  }
  @Test void sharedDeliveryDraftDoesNotPostUntilCreatedAndCannotBeCountedTwice(){
   var f=fixture(2);var latest=invoiceService.getInvoiceById(f.invoices().getLast());var customerId=latest.getCustomerId();
@@ -150,7 +158,6 @@ class DeliveryCompletionIntegrationTest{
   assertEquals(0,n("10").compareTo(stock.getStockBalance(f.warehouse(),f.product()).getQuantity()));
   assertEquals(0,n("95").compareTo(invoiceService.getInvoiceById(latest.getId()).getBalanceAmount()));
   assertEquals(1,completion.preview(f.trip()).returnDrafts().size());
-  assertThrows(BusinessException.class,()->completion.complete(f.trip(),request(List.of(entry(f,0,null,List.of()),entry(f,1,null,List.of())))));
   assertThrows(BusinessException.class,()->deliveryReturns.save(f.trip(),customerId,new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Save(null,List.of(line))));
   var created=deliveryReturns.submit(f.trip(),customerId,draft.recordVersion());assertEquals(1,created.size());
   assertEquals(f.trip(),created.getFirst().getDeliveryId());assertEquals("Wrong item delivered",created.getFirst().getItems().getFirst().getReason());
@@ -158,8 +165,9 @@ class DeliveryCompletionIntegrationTest{
   assertEquals(0,n("19").compareTo(created.getFirst().getTotalAmount()));
   var retry=deliveryReturns.submit(f.trip(),customerId,draft.recordVersion());assertEquals(created.getFirst().getId(),retry.getFirst().getId());
   assertEquals(0,n("12").compareTo(stock.getStockBalance(f.warehouse(),f.product()).getQuantity()));
-  var preview=completion.preview(f.trip());assertTrue(preview.returnDrafts().isEmpty());assertEquals(1,preview.salesReturns().size());
-  assertEquals(0,n("76").compareTo(invoiceService.getInvoiceById(latest.getId()).getBalanceAmount()));
+  var preview=completion.preview(f.trip());assertTrue(preview.returnDrafts().isEmpty());assertEquals(1,preview.recordedReturns().size());
+  assertEquals(0,n("19").compareTo(credits.availableForCustomer(customerId)));
+  assertEquals(0,n("95").compareTo(invoiceService.getInvoiceById(latest.getId()).getBalanceAmount()));
   completion.complete(f.trip(),request(List.of(entry(f,0,null,List.of()),entry(f,1,null,List.of(payment("30","CASH"))))));
   assertTrue(deliveryReturns.options(customerId).isEmpty());
   assertThrows(BusinessException.class,()->deliveryReturns.save(f.trip(),customerId,new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Save(draft.recordVersion(),List.of(line))));
@@ -182,15 +190,22 @@ class DeliveryCompletionIntegrationTest{
  @Test void returnBeyondRemainingDebtAndNewCollectionBecomeCustomerCredit(){
   var f=fixture(1);
   tx.executeWithoutResult(status->{var bill=invoices.findById(f.invoices().getFirst()).orElseThrow();bill.setPaidAmount(n("85"));bill.setBalanceAmount(n("10"));bill.setStatus("PARTIAL");invoices.save(bill);});
-  completion.complete(f.trip(),request(List.of(entry(f,0,"2",List.of(payment("5","CASH"))))));
+  var initial=invoiceService.getInvoiceById(f.invoices().getFirst());
+  var created=deliveryReturns.create(f.trip(),initial.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(initial.getItems().getFirst().getId(),n("2"),"RESTOCKABLE","Returned goods")))).getFirst();
+  var note=creditNotes.findBySalesReturnId(created.getId()).orElseThrow();
+  credits.apply(note.getId(),initial.getId(),n("10"));
+  completion.complete(f.trip(),request(List.of(entry(f,0,null,List.of(payment("5","CASH"))))));
   var bill=invoiceService.getInvoiceById(f.invoices().getFirst());
   assertEquals(0,n("0").compareTo(bill.getBalanceAmount()));
-  assertEquals(0,n("14").compareTo(accounts.account(bill.getCustomerId()).advanceBalance()));
+  assertEquals(0,n("5").compareTo(accounts.account(bill.getCustomerId()).advanceBalance()));
+  assertEquals(0,n("9").compareTo(credits.availableForCustomer(bill.getCustomerId())));
  }
  @Test void mixedReturnCreditAndPaymentAdvanceFollowPreviewInvoiceOrder(){
   var f=fixture(3);var source=invoiceService.getInvoiceById(f.invoices().getLast());
   tx.executeWithoutResult(status->{var bill=invoices.findById(source.getId()).orElseThrow();bill.setPaidAmount(n("95"));bill.setBalanceAmount(n("0"));bill.setStatus("PAID");invoices.save(bill);});
-  deliveryReturns.create(f.trip(),source.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(source.getItems().getFirst().getId(),n("2"),"DAMAGED","Broken"))));
+  var created=deliveryReturns.create(f.trip(),source.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(source.getItems().getFirst().getId(),n("2"),"DAMAGED","Broken")))).getFirst();
+  var note=creditNotes.findBySalesReturnId(created.getId()).orElseThrow();
+  credits.apply(note.getId(),f.invoices().getFirst(),n("19"));
   var http=new org.springframework.mock.web.MockHttpServletRequest();http.addHeader("Idempotency-Key",UUID.randomUUID().toString());
   org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(http));
   try {completion.complete(f.trip(),request(List.of(entry(f,0,null,List.of(payment("85","CASH"))),entry(f,1,null,List.of()),entry(f,2,null,List.of()))));}
@@ -200,14 +215,22 @@ class DeliveryCompletionIntegrationTest{
   assertEquals(0,n("0").compareTo(accounts.account(source.getCustomerId()).advanceBalance()));
  }
  @Test void partialCashAndReturnsKeepDiscountAndCompleteTripOnce(){
-  var f=fixture(1);var entry=entry(f,0,"2",List.of(payment("30","CASH")));
+  var f=fixture(1);var source=invoiceService.getInvoiceById(f.invoices().getFirst());
+  var created=deliveryReturns.create(f.trip(),source.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(source.getItems().getFirst().getId(),n("2"),"RESTOCKABLE","Customer returned products")))).getFirst();
+  var note=creditNotes.findBySalesReturnId(created.getId()).orElseThrow();
+  credits.apply(note.getId(),source.getId(),n("19"));
+  var entry=entry(f,0,null,List.of(payment("30","CASH")));
   var result=completion.complete(f.trip(),request(List.of(entry)));assertEquals("DELIVERED",result.getStatus());
   var invoice=invoiceService.getInvoiceById(f.invoices().getFirst());assertEquals("PARTIAL",invoice.getPaymentStatus());assertEquals("DELIVERED",invoice.getDeliveryStatus());assertEquals(0,n("5").compareTo(invoice.getCashDiscountAmount()));assertEquals(0,n("19").compareTo(invoice.getReturnedAmount()));assertEquals(0,n("46").compareTo(invoice.getBalanceAmount()));assertEquals(0,n("12").compareTo(stock.getAvailableStock(f.warehouse(),f.product())));
   assertEquals(1,payments.findByInvoiceId(invoice.getId()).size());assertEquals(0,n("46").compareTo(customers.findById(invoice.getCustomerId()).orElseThrow().getCurrentBalance()));
   assertThrows(BusinessException.class,()->completion.complete(f.trip(),request(List.of(entry))));assertEquals(1,payments.findByInvoiceId(invoice.getId()).size());
  }
  @Test void nonCashRemovesCashDiscountBeforeReturnsAndCollection(){
-  var f=fixture(1);completion.complete(f.trip(),request(List.of(entry(f,0,"2",List.of(payment("40","CHEQUE"))))));
+  var f=fixture(1);completion.complete(f.trip(),request(List.of(entry(f,0,null,List.of(payment("40","CHEQUE"))))));
+  var afterDelivery=invoiceService.getInvoiceById(f.invoices().getFirst());
+  var created=deliveryReturns.create(f.trip(),afterDelivery.getCustomerId(),new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(afterDelivery.getItems().getFirst().getId(),n("2"),"RESTOCKABLE","Returned after cheque")))).getFirst();
+  var note=creditNotes.findBySalesReturnId(created.getId()).orElseThrow();
+  credits.apply(note.getId(),afterDelivery.getId(),n("20"));
   var invoice=invoiceService.getInvoiceById(f.invoices().getFirst());assertEquals(0,invoice.getCashDiscountAmount().signum());assertEquals(0,n("100").compareTo(invoice.getNetTotal()));assertEquals(0,n("20").compareTo(invoice.getReturnedAmount()));assertEquals(0,n("40").compareTo(invoice.getBalanceAmount()));assertEquals("CHEQUE",invoice.getPaymentMethod());
  }
  @Test void mixedReceiptsAreSeparateAndDoNotRetainCashDiscount(){
@@ -228,8 +251,13 @@ class DeliveryCompletionIntegrationTest{
   assertThrows(BusinessException.class,()->completion.complete(f.trip(),request(List.of(valid))));assertEquals("IN_TRANSIT",trips.findById(f.trip()).orElseThrow().getStatus());
  }
  @Test void deliveryPermissionAloneCannotRecordPaymentsOrReturns(){
-  var f=fixture(1);var collected=entry(f,0,null,List.of(payment("10","CASH")));var returned=entry(f,0,"1",List.of());principal("DELIVERY_MANAGE");
-  assertThrows(org.springframework.security.access.AccessDeniedException.class,()->completion.complete(f.trip(),request(List.of(collected))));assertThrows(org.springframework.security.access.AccessDeniedException.class,()->completion.complete(f.trip(),request(List.of(returned))));assertEquals("IN_TRANSIT",trips.findById(f.trip()).orElseThrow().getStatus());
+  var f=fixture(1);var inv=invoiceService.getInvoiceById(f.invoices().getFirst());
+  var collected=entry(f,0,null,List.of(payment("10","CASH")));
+  var returnReq=new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(inv.getItems().getFirst().getId(),n("1"),"RESTOCKABLE","Returned",f.product())));
+  principal("DELIVERY_MANAGE");
+  assertThrows(org.springframework.security.access.AccessDeniedException.class,()->completion.complete(f.trip(),request(List.of(collected))));
+  assertThrows(org.springframework.security.access.AccessDeniedException.class,()->completion.recordReturn(f.trip(),inv.getId(),returnReq));
+  assertEquals("IN_TRANSIT",trips.findById(f.trip()).orElseThrow().getStatus());
  }
  @Autowired com.nbh.erp.customer.service.CustomerAccountService accounts;
  @Autowired com.nbh.erp.payment.service.PaymentService paymentService;
@@ -282,16 +310,20 @@ class DeliveryCompletionIntegrationTest{
   var fixture = fixture(2);
   Long firstId = fixture.invoices().getFirst();
   Long secondId = fixture.invoices().getLast();
-  Long historicalLine = tx.execute(status -> {
+  long[] historicalRef = tx.execute(status -> {
    var current = invoices.findById(firstId).orElseThrow();
+   var histKey = "HIST-" + UUID.randomUUID().toString().substring(0, 8);
+   var histProduct = products.save(com.nbh.erp.product.entity.Product.builder().sku(histKey).name("Historical part")
+       .category(current.getItems().getFirst().getProduct().getCategory()).defaultWarehouse(current.getWarehouse())
+       .sellingPrice(n("10")).costPrice(n("1")).isActive(true).build());
    var previous = Invoice.builder().invoiceNumber("TRIP-RETURN-" + firstId).customer(current.getCustomer())
        .warehouse(current.getWarehouse()).status("COMPLETED").deliveryStatus("DELIVERED")
        .invoiceDate(current.getInvoiceDate().minusDays(1)).subtotal(n("50")).netTotal(n("50")).balanceAmount(n("50"))
        .items(new ArrayList<>()).build();
-   previous.getItems().add(InvoiceItem.builder().invoice(previous).product(current.getItems().getFirst().getProduct())
-       .warehouse(current.getWarehouse()).quantity(n("5")).unitPrice(n("10")).totalPrice(n("50")).build());
+   previous.getItems().add(InvoiceItem.builder().invoice(previous).product(histProduct)
+       .warehouse(current.getWarehouse()).quantity(n("5")).unitPrice(n("10")).costPrice(n("1")).totalPrice(n("50")).build());
    invoices.saveAndFlush(previous);
-   return previous.getItems().getFirst().getId();
+   return new long[]{previous.getItems().getFirst().getId(), histProduct.getId()};
   });
   var cash = completion.recordCollection(fixture.trip(), firstId, payment("30", "CASH"));
   var cheque = completion.recordCollection(fixture.trip(), secondId, payment("40", "CHEQUE"));
@@ -299,7 +331,7 @@ class DeliveryCompletionIntegrationTest{
   completion.removeCollection(fixture.trip(), removed.id());
   completion.recordReturn(fixture.trip(), firstId,
       new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Create(null,List.of(
-          new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(historicalLine,n("2"),"RESTOCKABLE","Returned on route",fixture.product()))));
+          new com.nbh.erp.salesreturn.dto.DeliveryReturnDraftDto.Line(historicalRef[0],n("2"),"RESTOCKABLE","Returned on route",historicalRef[1]))));
 
   principal("DELIVERY_VIEW");
   var preview = completion.preview(fixture.trip());
@@ -334,8 +366,7 @@ class DeliveryCompletionIntegrationTest{
   var transfer = completion.recordCollection(f.trip(),first,payment("40","BANK_TRANSFER"));
   var incorrectCredit = completion.recordCollection(f.trip(),first,payment("59","CREDIT"));
   var billToBill = completion.recordCollection(f.trip(),second,payment("95","BILL_TO_BILL"));
-  assertThrows(BusinessException.class,() -> completion.recordOutcome(f.trip(),first,
-      new DeliveryCompletionService.OutcomeRequest("NOT_DELIVERED",null,"Customer was unavailable")));
+  completion.recordCollection(f.trip(),missed,payment("10","CASH"));
   var firstDecision = completion.recordOutcome(f.trip(),first,new DeliveryCompletionService.OutcomeRequest("DELIVERED",null,null));
   var secondDecision = completion.recordOutcome(f.trip(),second,new DeliveryCompletionService.OutcomeRequest("DELIVERED",null,null));
   var finish = request(List.of(entry(f,0,null,List.of()),entry(f,1,null,List.of()),entry(f,2,null,List.of())));
@@ -349,6 +380,8 @@ class DeliveryCompletionIntegrationTest{
   assertEquals("Customer was unavailable",missedDecision.reason());
   var preview = completion.preview(f.trip());
   assertEquals("IN_TRANSIT",preview.trip().getStatus());
+  assertTrue(preview.collections().stream().noneMatch(row -> row.invoiceId().equals(missed)),
+      "Marking Not Delivered should automatically clear any recorded collections for that invoice");
   assertTrue(preview.invoices().stream().anyMatch(row -> row.invoice().getId().equals(missed)));
   assertEquals(missedDecision,preview.outcomes().stream().filter(outcome -> outcome.invoiceId().equals(missed)).findFirst().orElseThrow());
   assertEquals("PENDING",invoiceService.getInvoiceById(missed).getDeliveryStatus());
@@ -752,6 +785,51 @@ class DeliveryCompletionIntegrationTest{
   assertEquals(0, n("15.00").compareTo(inv4.getPreviousAdvanceBalance()));
   assertEquals(0, n("85.00").compareTo(inv4.getTotalAmountToPay()));
   assertEquals(inv4.getInvoiceNumber(), paymentService.getPaymentById(adv2.getId()).getCarriedToInvoiceNumber());
+ }
+
+ @Test void unclaimedAdvancesReleasedOrCreatedOnEarlierTripAutoApplyOnNextDeliverySoCustomerNeverHasBothBalances() {
+  var tripA = fixture(1);
+  Long invAId = tripA.invoices().getFirst();
+  var invA = invoiceService.getInvoiceById(invAId);
+  Long customerId = invA.getCustomerId();
+
+  // Existing advance claimed by invA before invB is created.
+  paymentService.processPayment(com.nbh.erp.payment.dto.CreatePaymentRequest.builder()
+      .customerId(customerId).amount(n("2.22")).paymentType("ADVANCE").paymentMethod("CASH").build());
+  tx.executeWithoutResult(status -> accounts.claimCarryBalances(invoices.findById(invAId).orElseThrow()));
+
+  // Create invB on a separate trip while invA is still undelivered (so invB claims no advances).
+  Long tripBId = tx.execute(status -> {
+   var ref = invoices.findById(invAId).orElseThrow();
+   var nextTrip = trips.save(Delivery.builder().deliveryNumber("DUAL-" + UUID.randomUUID().toString().substring(0, 8))
+       .warehouse(ref.getWarehouse()).status("IN_TRANSIT").departureTime(LocalDateTime.now().minusHours(1))
+       .startOdometer(100d).invoices(new ArrayList<>()).build());
+   var invB = Invoice.builder().invoiceNumber("DUAL-INV-" + nextTrip.getId()).customer(ref.getCustomer())
+       .warehouse(ref.getWarehouse()).invoiceDate(LocalDate.now(ZoneId.of("Asia/Colombo")))
+       .status("COMPLETED").subtotal(n("200.00")).cashDiscountAmount(n("4.49")).netTotal(n("195.51")).balanceAmount(n("195.51"))
+       .stockDeducted(true).delivery(nextTrip).deliveryStatus("OUT_FOR_DELIVERY").items(new ArrayList<>()).build();
+   invoices.saveAndFlush(invB);
+   accounts.claimCarryBalances(invB);
+   nextTrip.getInvoices().add(invB);
+   return nextTrip.getId();
+  });
+
+  // Deliver invA with overpayment (96 on 95): creates a new 1.00 advance AND releases the unused 2.22 advance.
+  completion.complete(tripA.trip(), request(List.of(entry(tripA, 0, null, List.of(payment("96.00", "CASH"))))));
+  assertEquals(0, n("3.22").compareTo(accounts.account(customerId).advanceBalance()));
+  assertEquals(0, accounts.account(customerId).outstandingBalance().signum());
+
+  // Deliver invB with 20.00 partial payment: both free advances (2.22 + 1.00 = 3.22) must auto-apply to invB.
+  var previewB = completion.preview(tripBId);
+  Long invBId = previewB.invoices().getFirst().invoice().getId();
+  long versionB = previewB.invoices().getFirst().invoice().getRecordVersion();
+  completion.complete(tripBId, request(List.of(new InvoiceReconciliation(invBId, versionB, List.of(), List.of(payment("20.00", "CASH")), ""))));
+
+  var deliveredB = invoiceService.getInvoiceById(invBId);
+  assertEquals(0, n("23.22").compareTo(deliveredB.getPaidAmount()));
+  assertEquals(0, n("172.29").compareTo(deliveredB.getBalanceAmount()));
+  assertEquals(0, n("172.29").compareTo(accounts.account(customerId).outstandingBalance()));
+  assertEquals(0, accounts.account(customerId).advanceBalance().signum(), "Customer must not hold both advance and outstanding balances");
  }
 
 }

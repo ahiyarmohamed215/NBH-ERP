@@ -30,6 +30,8 @@ public class AuthController {
     private final com.nbh.erp.auth.service.SessionActivityService sessionActivity;
     private final AuthCookieService cookieService;
     private final JwtTokenProvider tokenProvider;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nbh.erp.sales.service.PosCartReservationService posCartReservations;
 
     @PostMapping("/signup")
     @Operation(summary = "Register new user account (pending administrator approval)")
@@ -88,6 +90,22 @@ public class AuthController {
             @CookieValue(name = AuthCookieService.REFRESH_COOKIE_NAME, required = false) String cookieRefreshToken,
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
+        String logoutUsername = com.nbh.erp.security.SecurityUtils.getCurrentUsername().orElse(null);
+        if (logoutUsername == null && cookieRefreshToken != null && !cookieRefreshToken.isBlank()
+                && tokenProvider.validateToken(cookieRefreshToken.trim(), "REFRESH")) {
+            try {
+                logoutUsername = tokenProvider.claims(cookieRefreshToken.trim()).getSubject();
+            } catch (Exception ignored) {
+                // AuthService handles invalid token reporting/cleanup below.
+            }
+        }
+        if (logoutUsername != null && posCartReservations != null) {
+            try {
+                posCartReservations.releaseAllForUsername(logoutUsername);
+            } catch (Exception ignored) {
+                // Cleanup failure must never block sign-out; reservation TTL releases stale rows.
+            }
+        }
         authService.logout(cookieRefreshToken);
         cookieService.clearRefreshCookie(httpResponse, httpRequest);
         return ResponseEntity.ok(ApiResponse.ok("Signed out successfully", null));

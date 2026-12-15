@@ -8,7 +8,9 @@ import {invoiceDocumentStatus,invoiceDeliveryBadge} from '../utils/invoicePaymen
 import {documentDate,documentDateTime} from '../utils/documentDateTime';
 import {printInvoiceDocument} from '../utils/invoicePrint';
 import { executeA4Print } from '../utils/customerPrintTemplates.js';
-import {hasPermission} from '../utils/moduleAccess';
+import {hasPermission, canAccessTab, canPerformAction} from '../utils/moduleAccess';
+import NoPermissionState from '../components/NoPermissionState';
+import { usePermissionGuard } from '../context/PermissionGuardContext';
 import useModuleTab from '../hooks/useModuleTab';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
 import {Edit2} from 'lucide-react';
@@ -36,6 +38,8 @@ import {usePurchasingStatusChange} from '../hooks/usePurchasingStatusChange';
 import {printHeldWarehouseSheets} from '../utils/heldWarehousePrint';
 import SalesReturnsView from './SalesReturnsView';
 import QuotationView from './QuotationView';
+import SearchBar from '../components/SearchBar';
+import PosStaffPerformance from '../components/PosStaffPerformance';
 import { canEditModule } from '../utils/permissionUtils';
 import {
   FileText,
@@ -70,14 +74,21 @@ import {
   Layers,
   ClipboardCheck,
   Check,
+  Trophy,
 } from 'lucide-react';
 
 export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, routeParams = {}, onNavigate, setDocumentLabel }) {
   const { addToast } = useToast();
   const { user } = useAuth();
+  const { guardAction } = usePermissionGuard();
   const {requestStatusChange,statusChangeDialog}=usePurchasingStatusChange();
   const canEditSales = canEditModule(user, 'SALES');
-  const canEditQuotation = canEditModule(user, 'QUOTATION');
+  const canCreatePos = canPerformAction(user, 'pos', 'create');
+  const canCreateSalesInvoice = canPerformAction(user, 'sales', 'create') || canPerformAction(user, 'sales', 'edit');
+  const canEditSalesInvoice = canPerformAction(user, 'sales', 'edit') || canEditSales;
+  const canDeleteSalesInvoice = canPerformAction(user, 'sales', 'delete');
+  const canEditOnhold = canPerformAction(user, 'onhold', 'edit');
+  const canDeleteOnhold = canPerformAction(user, 'onhold', 'delete');
 
   // Sub-tabs for Sales Hub:
   // sales, hold bills, sales return, quotation
@@ -86,16 +97,26 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
     { id: 'hold-bills', label: 'Onhold Bills', icon: PauseCircle },
     { id: 'refunds', label: 'Sales Returns', icon: RotateCcw },
     { id: 'quotations', label: 'Quotations', icon: FileText },
+    { id: 'performance', label: 'Performance', icon: Trophy },
   ];
 
   const normalizeSubTab = (tab) => {
     if (!tab || tab === 'invoices' || tab === 'sales-invoices') return 'sales';
     if (tab === 'held-history' || tab === 'held') return 'hold-bills';
     if (tab === 'quotation') return 'quotations'; if (tab === 'sales-returns' || tab === 'returns') return 'refunds';
+    if (tab === 'staff-performance') return 'performance';
     return tab;
   };
 
   const [currentTab, setCurrentTab] = useModuleTab('invoicing', normalizeSubTab(activeSubTab), 'sales', user);
+  const canViewCurrentTab = canAccessTab(user, 'invoicing', currentTab);
+  const currentTabLabel = INVOICING_TABS.find((t) => t.id === currentTab)?.label || 'this page';
+  const [performanceSearch, setPerformanceSearch] = useState('');
+  const [performanceFromDate, setPerformanceFromDate] = useState('');
+  const [performanceToDate, setPerformanceToDate] = useState('');
+  const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
+  const [performanceLoading, setPerformanceLoading] = useState(false);
+  const [performanceSnapshot, setPerformanceSnapshot] = useState({ staff: [], data: null });
   const currentTabRef = useRef(currentTab);
   currentTabRef.current = currentTab;
 
@@ -289,6 +310,11 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
 
   const invoicePaymentValue = (inv) => {
     if (inv.paymentStatus === 'PAID_MORE' || Number(inv.overpaidAmount || 0) > 0) return 'PAID_MORE';
+    const prevOut = Number(inv.previousOutstandingBalance || 0) || (inv.carriedOutstandings || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+    const carriedAdv = (inv.carriedAdvances || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+    const prevAdv = Number(inv.previousAdvanceBalance || 0) || carriedAdv || Number(inv.advanceAppliedAmount || 0);
+    const payable = Math.max(0, Number(invoiceTotal(inv) || 0) + prevOut - prevAdv);
+    if (Number(inv.paidAmount || 0) > payable + 0.005) return 'PAID_MORE';
     const ps = String(inv.paymentStatus || 'PENDING').toUpperCase();
     return ps === 'UNPAID' ? 'PENDING' : ps;
   };
@@ -844,7 +870,12 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
     openHeldInvoiceSelection(custId ? String(custId) : (inv.customerName || ''));
   };
 
-  const handleCreateInvoiceFromSales = () => openHeldInvoiceSelection('');
+  const handleCreateInvoiceFromSales = () =>
+    guardAction(
+      canCreateSalesInvoice,
+      { action: 'create a new sales invoice', moduleName: 'Sales Invoices', permission: 'SALES_CREATE' },
+      () => openHeldInvoiceSelection('')
+    );
 
   // Workflow Action 1: Send bill to warehouse
   const handleSendToWarehouse = async (heldBill) => {
@@ -855,6 +886,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
 
   // Workflow Action 2: Open warehouse stock adjustment modal
   const handleOpenStockAdjustment = async heldBill => {
+    if (!guardAction(canEditOnhold, { action: 'edit or review onhold bills', moduleName: 'Onhold Bills', permission: 'ONHOLD_EDIT' })) return;
     try {const res=await salesApi.getById(heldBill.id);const fresh=res.data?.data || res.data;
       if(!['SENT_TO_WAREHOUSE','STOCK_ADJUSTED'].includes(fresh.status) || fresh.mergedInvoiceId)throw new Error('Only sent or warehouse-reviewed bills that have not been invoiced can be edited.');
       setSelectedHeldDetail(null);setEditingOnhold(fresh);
@@ -874,11 +906,17 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
     catch(error){addToast(error.message,'error');}finally{setPrintingOnholdId(null);}
   };
 
-  const handleCancelCommercialInvoice = invoice => requestStatusChange({type:'Invoice',number:invoice.invoiceNumber,current:invoiceDocumentStatus(invoice),target:'CANCELLED',
-    description:'Cancel this entire invoice and restore its sold stock and customer balance. Payments, return credits, returns, or delivery assignments must be reversed first where applicable. Enter the reason for cancellation.',
-    onConfirm:async reason=>{await salesApi.void(invoice.id,reason);setSelectedHeldDetail(null);setSelectedInvoice(null);setSelectedHeldIds([]);await Promise.all([loadHeldBills(),loadBackendInvoices()]);addToast('Invoice cancelled. Stock and customer balance updated.','success');}});
+  const handleCancelCommercialInvoice = invoice =>
+    guardAction(
+      canDeleteSalesInvoice,
+      { action: 'cancel or void sales invoices', moduleName: 'Sales Invoices', permission: 'SALES_DELETE' },
+      () => requestStatusChange({type:'Invoice',number:invoice.invoiceNumber,current:invoiceDocumentStatus(invoice),target:'CANCELLED',
+        description:'Cancel this entire invoice and restore its sold stock and customer balance. Payments, return credits, returns, or delivery assignments must be reversed first where applicable. Enter the reason for cancellation.',
+        onConfirm:async reason=>{await salesApi.void(invoice.id,reason);setSelectedHeldDetail(null);setSelectedInvoice(null);setSelectedHeldIds([]);await Promise.all([loadHeldBills(),loadBackendInvoices()]);addToast('Invoice cancelled. Stock and customer balance updated.','success');}})
+    );
 
   const handleCancelOnhold = async bill => {
+    if (!guardAction(canDeleteOnhold, { action: 'cancel or delete onhold bills', moduleName: 'Onhold Bills', permission: 'ONHOLD_DELETE' })) return;
     if(bill.mergedInvoiceId || ['MERGED','INVOICE_CREATED','INVOICE_CANCELLED'].includes(bill.status)){
       addToast('This onhold bill has already been invoiced and cannot be cancelled.','warning');return;
     }
@@ -1016,9 +1054,11 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
 
         {/* Action Button matching current active tab - Matching InventoryHub */}
           <div className="invoice-page-actions" style={{display:'flex',alignItems:'center',gap:'8px'}}>
-          <button disabled={!hasPermission(user,'SALES_CREATE')} className="erp-button"
+          <button
+            className={`erp-button${!canCreatePos ? ' erp-action-restricted' : ''}`}
             type="button"
-            onClick={() => handleTabClick('pos')}
+            aria-disabled={!canCreatePos || undefined}
+            onClick={() => guardAction(canCreatePos, { action: 'open the POS terminal', moduleName: 'Sales / POS', permission: 'ONHOLD_CREATE or SALES_CREATE' }, () => handleTabClick('pos'))}
             style={{
               backgroundColor: 'var(--erp-accent)',
               color: '#ffffff',
@@ -1065,10 +1105,14 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
         </>
       )}
 
+      {!canViewCurrentTab && (
+        <NoPermissionState pageName={currentTabLabel} />
+      )}
+
       {/* ------------------------------------------------------------- */}
       {/* TAB 3: SALES (Commercial Invoices - Standardized Inventory Structure) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'sales' && (
+      {canViewCurrentTab && currentTab === 'sales' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
           {/* Search Bar & Action Controls (GRN Style Theme) */}
           <div className="invoice-directory-toolbar"
@@ -1147,7 +1191,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
               )}
             </div>
 
-            <button type="button" className="erp-button erp-button-primary invoice-toolbar-create" disabled={!hasPermission(user,'SALES_EDIT') || creatingMergedInvoice} onClick={handleCreateInvoiceFromSales}><Plus size={15}/>New Invoice</button>
+            <button type="button" className={`erp-button erp-button-primary invoice-toolbar-create${!canCreateSalesInvoice ? ' erp-action-restricted' : ''}`} aria-disabled={!canCreateSalesInvoice || undefined} disabled={creatingMergedInvoice} onClick={handleCreateInvoiceFromSales}><Plus size={15}/>New Invoice</button>
 
             {/* Right Controls: Filters, Print, Refresh (GRN Theme) */}
             <div className="purchase-date-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
@@ -1368,11 +1412,29 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
                         )}
 
                         {/* Total */}
-                        {visibleColumns.total && (
-                          <td className="erp-table-cell onhold-money onhold-bill-total" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            LKR {Number(invoiceTotal(inv)).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </td>
-                        )}
+                        {visibleColumns.total && (() => {
+                          const prevOut = Number(inv.previousOutstandingBalance || 0) || (inv.carriedOutstandings || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+                          const carriedAdv = (inv.carriedAdvances || []).reduce((s, e) => s + Number(e?.amount ?? e?.currentRemaining ?? 0), 0);
+                          const prevAdv = Number(inv.previousAdvanceBalance || 0) || carriedAdv || Number(inv.advanceAppliedAmount || 0);
+                          const netVal = Number(invoiceTotal(inv) || 0);
+                          const totalToPay = Math.max(0, netVal + prevOut - prevAdv);
+                          const fmt = (v) => v.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                          return (
+                            <td className="erp-table-cell onhold-money onhold-bill-total" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div>LKR {fmt(totalToPay)}</div>
+                              {prevOut > 0 && (
+                                <small style={{ display: 'block', fontSize: '11px', fontWeight: 500, color: '#b45309' }}>
+                                  + Outst: LKR {fmt(prevOut)}
+                                </small>
+                              )}
+                              {prevAdv > 0 && (
+                                <small style={{ display: 'block', fontSize: '11px', fontWeight: 500, color: '#15803d' }}>
+                                  − Adv: LKR {fmt(prevAdv)}
+                                </small>
+                              )}
+                            </td>
+                          );
+                        })()}
 
                         {/* Payment Status */}
                         {visibleColumns.payment && (
@@ -1402,12 +1464,12 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
                         <td className="erp-table-cell erp-table-actions" style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
 
-                            {canEditSales && isInvoicePendingDelivery(inv) && (
-                              <button aria-label="Edit Invoice" className="erp-table-icon-action"
+                            {isInvoicePendingDelivery(inv) && (
+                              <button aria-label="Edit Invoice" aria-disabled={!canEditSalesInvoice || undefined} className={`erp-table-icon-action${!canEditSalesInvoice ? ' erp-action-restricted' : ''}`}
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleEditInvoiceInCreatePage(inv);
+                                  guardAction(canEditSalesInvoice, { action: 'edit sales invoices', moduleName: 'Sales Invoices', permission: 'SALES_EDIT' }, () => handleEditInvoiceInCreatePage(inv));
                                 }}
                                 style={{
                                   width: '30px',
@@ -1469,7 +1531,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
       {/* ------------------------------------------------------------- */}
       {/* TAB: HOLD BILLS (Standardized Inventory Structure) */}
       {/* ------------------------------------------------------------- */}
-      {(currentTab==='hold-bills') && <OnholdBillsTable bills={heldBills} loading={loadingHeldBills} user={user}
+      {(canViewCurrentTab && currentTab==='hold-bills') && <OnholdBillsTable bills={heldBills} loading={loadingHeldBills} user={user}
         scope={heldOwnerScope} onScopeChange={value=>{setHeldOwnerScope(value);setSelectedHeldIds([]);}}
         query={heldSearchQuery} onQueryChange={setHeldSearchQuery} status={heldStatusFilter} onStatusChange={setHeldStatusFilter}
         onRefresh={loadHeldBills} onView={setSelectedHeldDetail} onPrint={handlePrintOnhold} onEdit={handleOpenStockAdjustment} onCancel={handleCancelOnhold}
@@ -1482,7 +1544,7 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
       {/* ------------------------------------------------------------- */}
       {/* TAB 3: REFUNDS (Sales Returns) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'refunds' && (
+      {canViewCurrentTab && currentTab === 'refunds' && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <SalesReturnsView embedded={true} onWorkspaceChange={setSalesReturnFocused} />
         </div>
@@ -1493,13 +1555,190 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
       {/* ------------------------------------------------------------- */}
       {/* TAB 7: QUOTATIONS (Draft Quotations & Proposals) */}
       {/* ------------------------------------------------------------- */}
-      {currentTab === 'quotations' && (
+      {canViewCurrentTab && currentTab === 'quotations' && (
         <QuotationView
           onFormModeChange={setQuotationFocused}
           onConvertToInvoice={() => {
             loadBackendInvoices();
           }}
         />
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* TAB 8: PERFORMANCE (Staff Performance Rankings - GRN Toolbar) */}
+      {/* ------------------------------------------------------------- */}
+      {canViewCurrentTab && currentTab === 'performance' && (
+        <section className="sales-performance-page" aria-label="Sales performance">
+          <div
+            className="master-toolbar sales-performance-grn-toolbar"
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '8px',
+              border: '1px solid #e2e8f0',
+              padding: '10px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              width: '100%',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
+              flexWrap: 'wrap',
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '260px', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <SearchBar
+                  value={performanceSearch}
+                  onChange={(e) => setPerformanceSearch(e.target.value)}
+                  onClear={() => setPerformanceSearch('')}
+                  placeholder="Search staff by name or username..."
+                  ariaLabel="Search staff performance"
+                />
+              </div>
+            </div>
+
+            <div className="purchase-date-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
+              <DateRangePicker
+                documentType="Performance"
+                placeholder="Date range"
+                from={performanceFromDate}
+                to={performanceToDate}
+                onChange={(from, to) => {
+                  setPerformanceFromDate(from);
+                  setPerformanceToDate(to);
+                }}
+              />
+
+              {(performanceSearch || performanceFromDate || performanceToDate) && (
+                <button
+                  className="erp-button"
+                  type="button"
+                  onClick={() => {
+                    setPerformanceSearch('');
+                    setPerformanceFromDate('');
+                    setPerformanceToDate('');
+                  }}
+                  style={{
+                    height: '38px',
+                    padding: '0 12px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#f1f5f9',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    boxSizing: 'border-box',
+                  }}
+                  title="Reset all filters to default"
+                >
+                  <X size={13} /> Reset
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="sales-performance-icon-btn"
+                onClick={() => {
+                  const rows = (performanceSnapshot.staff || []).map((row) => ({
+                    rank: `#${row.rank}`,
+                    staff: row.fullName || row.username,
+                    salesValue: `Rs. ${Number(row.originalAmount || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                    totalReturn: `Rs. ${Number(row.salesReturnAmount ?? (Number(row.goodReturnAmount || 0) + Number(row.damagedReturnAmount || 0))).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                    bills: row.billCount || 0,
+                    ranges: row.rangeMilestones || 0,
+                    targets: row.targetAchievements?.length || 0,
+                  }));
+                  const periodText =
+                    performanceFromDate || performanceToDate
+                      ? `${performanceFromDate || performanceToDate} to ${performanceToDate || performanceFromDate}`
+                      : performanceSnapshot.data?.periodStart && performanceSnapshot.data?.periodEnd
+                        ? `${performanceSnapshot.data.periodStart} to ${performanceSnapshot.data.periodEnd}`
+                        : 'Current Month';
+                  printA4Report({
+                    title: 'Staff Performance Report',
+                    subtitle: `Period: ${periodText}`,
+                    columns: [
+                      { key: 'rank', label: 'Rank' },
+                      { key: 'staff', label: 'Staff' },
+                      { key: 'salesValue', label: 'Sales Value', align: 'right' },
+                      { key: 'totalReturn', label: 'Total Sales Return', align: 'right' },
+                      { key: 'bills', label: 'Total Bills', align: 'right' },
+                      { key: 'ranges', label: 'Ranges Achieved', align: 'right' },
+                      { key: 'targets', label: 'Targets Achieved', align: 'right' },
+                    ],
+                    rows,
+                  });
+                }}
+                style={{
+                  height: '38px',
+                  width: '38px',
+                  minWidth: '38px',
+                  padding: 0,
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  color: '#334155',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  boxSizing: 'border-box',
+                  boxShadow: 'none',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Print Staff Performance (A4)"
+                aria-label="Print Staff Performance (A4)"
+                disabled={performanceLoading}
+              >
+                <Printer size={15} />
+              </button>
+
+              <button
+                type="button"
+                className="sales-performance-icon-btn"
+                onClick={() => setPerformanceRefreshKey((k) => k + 1)}
+                style={{
+                  height: '38px',
+                  width: '38px',
+                  minWidth: '38px',
+                  padding: 0,
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  color: '#334155',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  boxSizing: 'border-box',
+                  boxShadow: 'none',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Refresh performance rankings"
+                aria-label="Refresh performance rankings"
+                disabled={performanceLoading}
+              >
+                <RefreshCw size={15} className={performanceLoading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+          </div>
+
+          <PosStaffPerformance
+            user={user}
+            fromDate={performanceFromDate}
+            toDate={performanceToDate}
+            searchQuery={performanceSearch}
+            refreshKey={performanceRefreshKey}
+            showMonthFilter={false}
+            onLoadingChange={setPerformanceLoading}
+            onDataChange={setPerformanceSnapshot}
+          />
+        </section>
       )}
 
       {/* ------------------------------------------------------------- */}
@@ -1585,11 +1824,11 @@ export default function InvoicingHub({ activeSubTab = 'sales', onSubTabChange, r
           invoice={selectedInvoice}
           onClose={handleCloseInvoiceModal}
           onPrint={handlePrintInvoice}
-          canEdit={canEditSales && isInvoicePendingDelivery(selectedInvoice)}
+          canEdit={isInvoicePendingDelivery(selectedInvoice)}
           onEdit={(inv) => {
-            handleEditInvoiceInCreatePage(inv || selectedInvoice);
+            guardAction(canEditSalesInvoice, { action: 'edit sales invoices', moduleName: 'Sales Invoices', permission: 'SALES_EDIT' }, () => handleEditInvoiceInCreatePage(inv || selectedInvoice));
           }}
-          canVoid={hasPermission(user, 'SALES_VOID')}
+          canVoid={true}
           onVoid={handleCancelCommercialInvoice}
           onViewHeldDetail={async (bill) => {
             try {

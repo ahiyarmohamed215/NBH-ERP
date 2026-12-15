@@ -64,4 +64,5 @@ public interface UserRepository extends com.nbh.erp.common.repository.Recyclable
     @org.springframework.data.jpa.repository.Query("SELECT u FROM User u WHERE (u.passwordResetRequested = true OR u.passwordResetNotes IS NOT NULL) AND u.deletedAt IS NULL ORDER BY u.updatedAt DESC")
     java.util.List<User> findPasswordResetRequestsAndHistory();
     long countByApprovalStatusAndDeletedAtIsNull(String approvalStatus);
+    long countByPasswordResetRequestedTrueAndDeletedAtIsNull();
 }

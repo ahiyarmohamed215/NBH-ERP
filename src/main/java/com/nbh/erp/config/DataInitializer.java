@@ -87,54 +87,160 @@ public class DataInitializer implements ApplicationRunner {
 
     private Map<String, Permission> seedPermissions() {
         List<PermItem> defs = List.of(
-                new PermItem("USER", "USER_VIEW", "View user accounts and profiles"),
+                // 3 Role-Assignable Dashboards (+ legacy DASHBOARD_VIEW alias)
+                new PermItem("DASHBOARD", "DASHBOARD_ADMIN_VIEW", "View Admin Dashboard with revenue, balances, inventory valuation, staff performance, and approvals"),
+                new PermItem("DASHBOARD", "DASHBOARD_POS_VIEW", "View POS Users Dashboard with personal sales, rank, held bills, and quick POS launch"),
+                new PermItem("DASHBOARD", "DASHBOARD_STAFF_VIEW", "View Staff Common Dashboard with role-scoped operational queues and shortcuts"),
+                new PermItem("DASHBOARD", "DASHBOARD_VIEW", "View management dashboard and KPI metrics (legacy Admin Dashboard alias)"),
+
+                // Employees & Roles (CRUD + legacy MANAGE)
+                new PermItem("USER", "USER_VIEW", "View employee accounts and profiles"),
+                new PermItem("USER", "USER_CREATE", "Create new employee accounts and drafts"),
+                new PermItem("USER", "USER_EDIT", "Edit employee details, approve accounts, and process password resets"),
+                new PermItem("USER", "USER_DELETE", "Deactivate, reject, or delete employee accounts"),
                 new PermItem("USER", "USER_MANAGE", "Create, edit, approve, and deactivate system users"),
                 new PermItem("ROLE", "ROLE_VIEW", "View roles and assigned permissions"),
+                new PermItem("ROLE", "ROLE_CREATE", "Create new employee roles"),
+                new PermItem("ROLE", "ROLE_EDIT", "Edit existing roles, staff assignments, and permissions"),
+                new PermItem("ROLE", "ROLE_DELETE", "Deactivate or delete employee roles"),
                 new PermItem("ROLE", "ROLE_MANAGE", "Create and modify roles and permission sets"),
+
+                // Warehouses, Products, Brands, Categories (CRUD + legacy MANAGE)
                 new PermItem("WAREHOUSE", "WAREHOUSE_VIEW", "View warehouse facilities and locations"),
+                new PermItem("WAREHOUSE", "WAREHOUSE_CREATE", "Create new warehouses"),
+                new PermItem("WAREHOUSE", "WAREHOUSE_EDIT", "Edit warehouse details and status"),
+                new PermItem("WAREHOUSE", "WAREHOUSE_DELETE", "Deactivate or delete warehouses"),
                 new PermItem("WAREHOUSE", "WAREHOUSE_MANAGE", "Create and manage warehouses"),
                 new PermItem("PRODUCT", "PRODUCT_VIEW", "View product catalog, pricing, and specs"),
-                new PermItem("SALES", "SALES_EDIT", "Edit held invoices and invoice notes"),
+                new PermItem("PRODUCT", "PRODUCT_CREATE", "Create new catalog products"),
+                new PermItem("PRODUCT", "PRODUCT_EDIT", "Edit product pricing, details, and status"),
+                new PermItem("PRODUCT", "PRODUCT_DELETE", "Deactivate or delete products"),
                 new PermItem("PRODUCT", "PRODUCT_MANAGE", "Create, edit, and deactivate products"),
                 new PermItem("BRAND", "BRAND_VIEW", "View product brand listings"),
+                new PermItem("BRAND", "BRAND_CREATE", "Create new product brands"),
+                new PermItem("BRAND", "BRAND_EDIT", "Edit product brands"),
+                new PermItem("BRAND", "BRAND_DELETE", "Deactivate or delete product brands"),
                 new PermItem("BRAND", "BRAND_MANAGE", "Create, edit, and manage product brands"),
                 new PermItem("CATEGORY", "CATEGORY_VIEW", "View product categories"),
+                new PermItem("CATEGORY", "CATEGORY_CREATE", "Create new product categories"),
+                new PermItem("CATEGORY", "CATEGORY_EDIT", "Edit product categories"),
+                new PermItem("CATEGORY", "CATEGORY_DELETE", "Deactivate or delete product categories"),
                 new PermItem("CATEGORY", "CATEGORY_MANAGE", "Create and manage categories"),
+
+                // Suppliers & Purchasing (CRUD + legacy MANAGE/PROCESS)
                 new PermItem("SUPPLIER", "SUPPLIER_VIEW", "View supplier records and contacts"),
+                new PermItem("SUPPLIER", "SUPPLIER_CREATE", "Create new suppliers and purchase orders"),
+                new PermItem("SUPPLIER", "SUPPLIER_EDIT", "Edit supplier details and status"),
+                new PermItem("SUPPLIER", "SUPPLIER_DELETE", "Deactivate or delete suppliers"),
                 new PermItem("SUPPLIER", "SUPPLIER_MANAGE", "Create and manage suppliers"),
+                new PermItem("GRN", "GRN_VIEW", "View Goods Received Notes from suppliers"),
+                new PermItem("GRN", "GRN_CREATE", "Create new Goods Received Notes"),
+                new PermItem("GRN", "GRN_EDIT", "Edit and process Goods Received Notes"),
+                new PermItem("GRN", "GRN_DELETE", "Cancel or delete Goods Received Notes"),
+                new PermItem("GRN", "GRN_PROCESS", "Create and process incoming GRNs into stock"),
+                new PermItem("GTN", "GTN_VIEW", "View Goods Transfer Notes between warehouses"),
+                new PermItem("GTN", "GTN_CREATE", "Create inter-warehouse Goods Transfer Notes"),
+                new PermItem("GTN", "GTN_EDIT", "Edit, dispatch, and receive Goods Transfer Notes"),
+                new PermItem("GTN", "GTN_DELETE", "Cancel or delete Goods Transfer Notes"),
+                new PermItem("GTN", "GTN_PROCESS", "Process inter-warehouse inventory transfers"),
+                new PermItem("PRN", "PRN_VIEW", "View Purchase Return Notes to suppliers"),
+                new PermItem("PRN", "PRN_CREATE", "Create Purchase Return Notes"),
+                new PermItem("PRN", "PRN_EDIT", "Edit and process Purchase Return Notes"),
+                new PermItem("PRN", "PRN_DELETE", "Cancel or delete Purchase Return Notes"),
+                new PermItem("PRN", "PRN_PROCESS", "Process returns and decrease stock to suppliers"),
+
+                // Customers & Targets (CRUD + legacy MANAGE)
                 new PermItem("CUSTOMER", "CUSTOMER_VIEW", "View customer master and credit limits"),
+                new PermItem("CUSTOMER", "CUSTOMER_CREATE", "Create new customers and customer groups"),
+                new PermItem("CUSTOMER", "CUSTOMER_EDIT", "Edit customer profiles and credit limits"),
+                new PermItem("CUSTOMER", "CUSTOMER_DELETE", "Deactivate or delete customers"),
                 new PermItem("CUSTOMER", "CUSTOMER_MANAGE", "Create, edit, and manage customers"),
                 new PermItem("CUSTOMER", "CUSTOMER_TARGET_VIEW", "View customer sales targets and discount ranges"),
+                new PermItem("CUSTOMER", "CUSTOMER_TARGET_CREATE", "Create customer sales targets and ranges"),
+                new PermItem("CUSTOMER", "CUSTOMER_TARGET_EDIT", "Edit customer sales targets and ranges"),
+                new PermItem("CUSTOMER", "CUSTOMER_TARGET_DELETE", "Delete customer sales targets and ranges"),
                 new PermItem("CUSTOMER", "CUSTOMER_TARGET_MANAGE", "Create and configure customer sales targets and discount ranges"),
+
+                // Inventory (CRUD + legacy MANAGE/ADJUST)
                 new PermItem("INVENTORY", "INVENTORY_VIEW", "View stock balances across warehouses"),
+                new PermItem("INVENTORY", "INVENTORY_CREATE", "Create stock adjustments and POS stock allocations"),
+                new PermItem("INVENTORY", "INVENTORY_EDIT", "Edit and approve stock adjustments and quotas"),
+                new PermItem("INVENTORY", "INVENTORY_DELETE", "Cancel or delete stock adjustments and quotas"),
                 new PermItem("INVENTORY", "INVENTORY_MANAGE", "Manage inventory movements and stocks"),
                 new PermItem("INVENTORY", "INVENTORY_ADJUST", "Perform and approve stock count adjustments"),
                 new PermItem("INVENTORY", "INVENTORY_COST_VIEW", "View inventory and product cost prices"),
-                new PermItem("GRN", "GRN_VIEW", "View Goods Received Notes from suppliers"),
-                new PermItem("GRN", "GRN_PROCESS", "Create and process incoming GRNs into stock"),
-                new PermItem("GTN", "GTN_VIEW", "View Goods Transfer Notes between warehouses"),
-                new PermItem("GTN", "GTN_PROCESS", "Process inter-warehouse inventory transfers"),
-                new PermItem("PRN", "PRN_VIEW", "View Purchase Return Notes to suppliers"),
-                new PermItem("PRN", "PRN_PROCESS", "Process returns and decrease stock to suppliers"),
-                new PermItem("SALES", "SALES_CREATE", "Issue POS customer invoices and bills"),
+
+                // Sales — Invoices (CRUD + legacy VOID/VIEW_ALL)
                 new PermItem("SALES", "SALES_VIEW", "View sales invoices and transaction histories"),
                 new PermItem("SALES", "SALES_VIEW_ALL", "View sales invoices across all branches and cashiers"),
+                new PermItem("SALES", "SALES_CREATE", "Create sales invoices and issue POS bills"),
+                new PermItem("SALES", "SALES_EDIT", "Edit sales invoices and invoice notes"),
+                new PermItem("SALES", "SALES_DELETE", "Cancel or void sales invoices"),
                 new PermItem("SALES", "SALES_VOID", "Void completed invoices and restore inventory"),
-                new PermItem("SALES", "SALES_RETURN", "Process customer returns and issue credit notes"),
+
+                // Sales — Onhold Bills & POS (CRUD)
+                new PermItem("ONHOLD", "ONHOLD_VIEW", "View POS onhold bills and warehouse review queue"),
+                new PermItem("ONHOLD", "ONHOLD_CREATE", "Open POS and create onhold bills"),
+                new PermItem("ONHOLD", "ONHOLD_EDIT", "Edit onhold bills and perform warehouse stock review"),
+                new PermItem("ONHOLD", "ONHOLD_DELETE", "Cancel or discard onhold bills"),
+
+                // Sales — Sales Returns (CRUD + legacy SALES_RETURN)
+                new PermItem("SALES_RETURN", "SALES_RETURN_VIEW", "View customer sales returns and credit notes"),
+                new PermItem("SALES_RETURN", "SALES_RETURN_CREATE", "Create customer sales returns and drafts"),
+                new PermItem("SALES_RETURN", "SALES_RETURN_EDIT", "Edit sales return drafts and credit records"),
+                new PermItem("SALES_RETURN", "SALES_RETURN_DELETE", "Cancel or void customer sales returns"),
+                new PermItem("SALES_RETURN", "SALES_RETURN", "Process customer returns and issue credit notes"),
+
+                // Sales — Quotations (CRUD + legacy QUOTATION_MANAGE)
                 new PermItem("QUOTATION", "QUOTATION_VIEW", "View customer sales quotations"),
+                new PermItem("QUOTATION", "QUOTATION_CREATE", "Create customer quotations and drafts"),
+                new PermItem("QUOTATION", "QUOTATION_EDIT", "Edit draft and active quotations"),
+                new PermItem("QUOTATION", "QUOTATION_DELETE", "Cancel or delete customer quotations"),
                 new PermItem("QUOTATION", "QUOTATION_MANAGE", "Create, edit, delete, and convert quotations to invoices"),
-                new PermItem("PAYMENT", "PAYMENT_CREATE", "Record customer invoice payments"),
-                new PermItem("PAYMENT", "PAYMENT_VIEW", "View payment receipts and transaction records"),
-                new PermItem("AUDIT", "AUDIT_VIEW", "View system security and data change audit logs"),
-                new PermItem("DELIVERY", "DELIVERY_VIEW", "View delivery trips, dispatches, and routes"),
+
+                // Sales — Staff Performance
+                new PermItem("SALES_PERFORMANCE", "SALES_PERFORMANCE_VIEW", "View staff sales performance leaderboard and return summaries"),
+
+                // Payments (CRUD + legacy CREATE)
+                new PermItem("PAYMENT", "PAYMENT_VIEW", "View payment receipts, outstanding and advance balances"),
+                new PermItem("PAYMENT", "PAYMENT_CREATE", "Record customer payments, advances, and refunds"),
+                new PermItem("PAYMENT", "PAYMENT_EDIT", "Edit and allocate customer payment records"),
+                new PermItem("PAYMENT", "PAYMENT_DELETE", "Void or cancel payment records"),
+
+                // Delivery (CRUD + legacy MANAGE)
+                new PermItem("DELIVERY", "DELIVERY_VIEW", "View delivery trips, dispatches, routes, and vehicles"),
+                new PermItem("DELIVERY", "DELIVERY_CREATE", "Create delivery trips, routes, and vehicles"),
+                new PermItem("DELIVERY", "DELIVERY_EDIT", "Edit, dispatch, complete, and manage deliveries"),
+                new PermItem("DELIVERY", "DELIVERY_DELETE", "Cancel or delete delivery trips, routes, and vehicles"),
                 new PermItem("DELIVERY", "DELIVERY_MANAGE", "Create, dispatch, deliver, and cancel delivery trips and routes"),
-                new PermItem("DASHBOARD", "DASHBOARD_VIEW", "View management dashboard and KPI metrics")
+
+                // Reports
+                new PermItem("REPORT", "REPORT_VIEW", "View Reports menu and business reports (Day Summary, Performance, Sales, Returns, Discounts, Delivery, Balances, Stock)"),
+
+                // Audit
+                new PermItem("AUDIT", "AUDIT_VIEW", "View system security and data change audit logs")
         );
 
         Map<String, Permission> permissionMap = new HashMap<>();
 
         for (PermItem perm : defs) {
             Permission p = permissionRepository.findByName(perm.name())
+                    .map(existing -> {
+                        boolean dirty = false;
+                        if (!Objects.equals(existing.getModule(), perm.module())) {
+                            existing.setModule(perm.module());
+                            dirty = true;
+                        }
+                        if (!Objects.equals(existing.getDescription(), perm.description())) {
+                            existing.setDescription(perm.description());
+                            dirty = true;
+                        }
+                        if (dirty) {
+                            existing.setUpdatedAt(LocalDateTime.now());
+                            return permissionRepository.save(existing);
+                        }
+                        return existing;
+                    })
                     .orElseGet(() -> permissionRepository.save(
                             Permission.builder()
                                     .name(perm.name())
@@ -162,6 +268,10 @@ public class DataInitializer implements ApplicationRunner {
                     .build();
             role = roleRepository.save(role);
             log.info("Initialized system role: {}", roleName);
+        } else if (role.getPermissions() != null && role.getPermissions().addAll(permissions)) {
+            role.setUpdatedAt(LocalDateTime.now());
+            role = roleRepository.save(role);
+            log.info("Synchronized newly added system permissions for role: {}", roleName);
         }
         return role;
     }

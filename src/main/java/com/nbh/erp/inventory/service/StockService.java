@@ -78,12 +78,28 @@ public class StockService {
     @Transactional
     public void changeReservation(Long warehouseId,Long productId,BigDecimal delta) {
         StockBalance balance=stockBalanceRepository.findByWarehouseIdAndProductIdForUpdate(warehouseId,productId)
-            .orElseThrow(()->new InsufficientStockException(productId,warehouseId,BigDecimal.ZERO,delta.abs()));
+            .orElseThrow(()->insufficientStock(warehouseId,productId,BigDecimal.ZERO,delta.abs()));
         BigDecimal reserved=balance.getReservedQuantity()!=null?balance.getReservedQuantity():BigDecimal.ZERO;
         if(delta.signum()>0 && balance.getAvailableQuantity().compareTo(delta)<0)
-            throw new InsufficientStockException(productId,warehouseId,balance.getAvailableQuantity(),delta);
+            throw insufficientStock(balance.getWarehouse(),balance.getProduct(),balance.getAvailableQuantity(),delta);
         if(reserved.add(delta).signum()<0)throw new IllegalStateException("Stock reservation is inconsistent");
         balance.setReservedQuantity(reserved.add(delta));stockBalanceRepository.save(balance);
+    }
+
+    private InsufficientStockException insufficientStock(Long warehouseId, Long productId, BigDecimal available, BigDecimal requested) {
+        Warehouse warehouse = warehouseRepository.findById(warehouseId).orElse(null);
+        Product product = productRepository.findById(productId).orElse(null);
+        if (warehouse != null && product != null) {
+            return insufficientStock(warehouse, product, available, requested);
+        }
+        return new InsufficientStockException(productId, warehouseId, available, requested);
+    }
+
+    private InsufficientStockException insufficientStock(Warehouse warehouse, Product product, BigDecimal available, BigDecimal requested) {
+        String qty = InsufficientStockException.formatQty(available);
+        String unitWord = available != null && available.compareTo(BigDecimal.ONE) == 0 ? "unit" : "units";
+        String message = String.format("Only %s %s of '%s' are available in %s.", qty, unitWord, product.getName(), warehouse.getName());
+        return new InsufficientStockException(message, product.getId(), warehouse.getId(), available, requested);
     }
 
     @Transactional

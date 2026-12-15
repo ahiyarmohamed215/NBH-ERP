@@ -57,7 +57,7 @@
 .delivery-inspection.purchase-inspection{width:min(1280px,96vw);height:min(88vh,calc(100dvh - 24px));max-height:calc(100dvh - 24px);box-sizing:border-box}
 .delivery-inspection.purchase-inspection .purchase-inspection-header-details{max-height:none;overflow:visible;flex-shrink:0}
 .delivery-inspection.purchase-inspection .purchase-inspection-details-card{height:auto;min-height:96px;max-height:none;overflow:visible;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px 20px;padding:14px 18px}
-.delivery-inspection.purchase-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(4,minmax(0,1fr));max-height:none;overflow:visible;gap:12px 20px}
+.delivery-inspection.purchase-inspection .purchase-inspection-header-details .purchase-inspection-details-card .purchase-inspection-details{grid-template-columns:repeat(5,minmax(0,1fr));max-height:none;overflow:visible;gap:12px 20px}
 .delivery-inspection.purchase-inspection .purchase-inspection-details-card .purchase-inspection-detail-wide{grid-column:1 / -1}
 .delivery-inspection.purchase-inspection .purchase-inspection-details-card dd{max-height:none;overflow:visible}
 .delivery-inspection.purchase-inspection .purchase-inspection-detail-actions{max-width:none;justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap}

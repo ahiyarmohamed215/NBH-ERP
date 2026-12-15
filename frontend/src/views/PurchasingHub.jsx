@@ -2,6 +2,7 @@ import {canWriteTab,hasPermission} from '../utils/moduleAccess';
 import useModuleTab from '../hooks/useModuleTab';
 import {canAccessTab} from '../utils/moduleAccess';
 import ErpTabs, {ErpTab} from '../components/ErpTabs';
+import NoPermissionState from '../components/NoPermissionState';
 import '../components/PurchasingAppearance.css';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -78,16 +79,20 @@ export default function PurchasingHub({ activeSubTab, onSubTabChange, createRequ
 
   const [currentTab, setCurrentTab] = useModuleTab('purchasing',activeSubTab || defaultTab,defaultTab,user);
   const effectiveTab = currentTab || defaultTab;
+  const canViewCurrentTab = canAccessTab(user, 'purchasing', effectiveTab);
+  const currentTabLabel = subTabs.find((t) => t.id === effectiveTab)?.label || 'Purchasing';
 
   const focusedDocument = Boolean(editingForms[effectiveTab]);
 
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set([effectiveTab]));
-  useEffect(()=>{if(effectiveTab)setVisitedTabs(previous=>previous.has(effectiveTab)?previous:new Set([...previous,effectiveTab]));},[effectiveTab]);
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set(canAccessTab(user, 'purchasing', effectiveTab) ? [effectiveTab] : []));
+  useEffect(()=>{if(effectiveTab && canAccessTab(user,'purchasing',effectiveTab))setVisitedTabs(previous=>previous.has(effectiveTab)?previous:new Set([...previous,effectiveTab]));},[effectiveTab,user]);
 
   useEffect(() => {
-    if (activeSubTab && allowedTabs.some((t) => t.id === activeSubTab)) {
+    if (activeSubTab && subTabs.some((t) => t.id === activeSubTab)) {
       setCurrentTab(activeSubTab);
-      setVisitedTabs((prev) => new Set([...prev, activeSubTab]));
+      if (canAccessTab(user, 'purchasing', activeSubTab)) {
+        setVisitedTabs((prev) => new Set([...prev, activeSubTab]));
+      }
     }
   }, [activeSubTab]);
 
@@ -109,7 +114,9 @@ export default function PurchasingHub({ activeSubTab, onSubTabChange, createRequ
 
   const handleTabClick = (tabId) => {
     setCurrentTab(tabId);
-    setVisitedTabs((prev) => new Set([...prev, tabId]));
+    if (canAccessTab(user, 'purchasing', tabId)) {
+      setVisitedTabs((prev) => new Set([...prev, tabId]));
+    }
     if (onSubTabChange) {
       onSubTabChange(tabId);
     }
@@ -178,7 +185,7 @@ export default function PurchasingHub({ activeSubTab, onSubTabChange, createRequ
           flexShrink: 0,
         }}
       >
-        {allowedTabs.map((tab) => {
+        {subTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = effectiveTab === tab.id;
           return (
@@ -197,7 +204,10 @@ export default function PurchasingHub({ activeSubTab, onSubTabChange, createRequ
       </>}
       {/* View Content (Kept mounted once visited so pages do not reload, reset, or move) */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
-        {(visitedTabs.has('suppliers') || effectiveTab === 'suppliers') && (
+        {!canViewCurrentTab && (
+          <NoPermissionState pageName={currentTabLabel} />
+        )}
+        {canViewCurrentTab && (visitedTabs.has('suppliers') || effectiveTab === 'suppliers') && (
           <div style={{ display: effectiveTab === 'suppliers' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }}>
             <WorkspaceActivity active={effectiveTab === 'suppliers'}><MastersView
               ref={mastersRef}
@@ -209,22 +219,22 @@ export default function PurchasingHub({ activeSubTab, onSubTabChange, createRequ
             /></WorkspaceActivity>
           </div>
         )}
-        {(visitedTabs.has('grn') || effectiveTab === 'grn') && (
+        {canViewCurrentTab && (visitedTabs.has('grn') || effectiveTab === 'grn') && (
           <div style={{ display: effectiveTab === 'grn' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }}>
             <WorkspaceActivity active={effectiveTab === 'grn'}><GrnView ref={grnRef} onFormModeChange={formCallbacks.grn} /></WorkspaceActivity>
           </div>
         )}
-        {(visitedTabs.has('gtn') || effectiveTab === 'gtn') && (
+        {canViewCurrentTab && (visitedTabs.has('gtn') || effectiveTab === 'gtn') && (
           <div style={{ display: effectiveTab === 'gtn' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }}>
             <WorkspaceActivity active={effectiveTab === 'gtn'}><GtnView ref={gtnRef} onFormModeChange={formCallbacks.gtn} /></WorkspaceActivity>
           </div>
         )}
-        {(visitedTabs.has('prn') || effectiveTab === 'prn') && (
+        {canViewCurrentTab && (visitedTabs.has('prn') || effectiveTab === 'prn') && (
           <div style={{ display: effectiveTab === 'prn' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }}>
             <WorkspaceActivity active={effectiveTab === 'prn'}><PrnView ref={prnRef} onFormModeChange={formCallbacks.prn} /></WorkspaceActivity>
           </div>
         )}
-        {(visitedTabs.has('purchase-orders') || effectiveTab === 'purchase-orders') && (
+        {canViewCurrentTab && (visitedTabs.has('purchase-orders') || effectiveTab === 'purchase-orders') && (
           <div style={{ display: effectiveTab === 'purchase-orders' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }}>
             <WorkspaceActivity active={effectiveTab === 'purchase-orders'}><PurchaseOrdersView ref={poRef} onFormModeChange={formCallbacks['purchase-orders']} /></WorkspaceActivity>
           </div>

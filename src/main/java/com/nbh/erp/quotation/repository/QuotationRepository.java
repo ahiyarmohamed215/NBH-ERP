@@ -31,7 +31,9 @@ public interface QuotationRepository extends JpaRepository<Quotation, Long> {
            "AND (:query IS NULL OR (" +
            "   LOWER(q.quotationNumber) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
            "   LOWER(q.customerName) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-           "   LOWER(c.name) LIKE LOWER(CONCAT('%', :query, '%'))" +
+           "   LOWER(c.name) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "   LOWER(COALESCE(c.customerCode, '')) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           "   LOWER(COALESCE(q.sourceHeldNumbers, '')) LIKE LOWER(CONCAT('%', :query, '%'))" +
            ")) " +
            "ORDER BY q.quotationDate DESC, q.id DESC")
     Page<Quotation> searchQuotations(

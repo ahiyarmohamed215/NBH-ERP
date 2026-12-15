@@ -32,7 +32,7 @@ public class CustomerController {
     }
 
     @GetMapping("/pos")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','SALES_CREATE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('ONHOLD') or T(com.nbh.erp.security.SecurityUtils).canCreate('SALES')")
     public ResponseEntity<ApiResponse<List<CustomerDto>>> getPosCustomers(
             @RequestParam(required = false) Long deliveryRouteId){
         return ResponseEntity.ok(ApiResponse.ok(posCustomers.customers(deliveryRouteId)));
@@ -63,7 +63,7 @@ public class CustomerController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('CUSTOMER')")
     @Operation(summary = "Create a new customer")
     public ResponseEntity<ApiResponse<CustomerDto>> createCustomer(@Valid @RequestBody CreateCustomerRequest request) {
         CustomerDto created = customerService.createCustomer(request);
@@ -71,7 +71,7 @@ public class CustomerController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('CUSTOMER')")
     @Operation(summary = "Update customer details")
     public ResponseEntity<ApiResponse<CustomerDto>> updateCustomer(
             @PathVariable Long id,
@@ -82,7 +82,7 @@ public class CustomerController {
     }
 
     @PatchMapping("/{id}/toggle-active")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('CUSTOMER') or T(com.nbh.erp.security.SecurityUtils).canDelete('CUSTOMER')")
     @Operation(summary = "Toggle customer active status")
     public ResponseEntity<ApiResponse<Void>> toggleActive(@PathVariable Long id) {
         customerService.toggleActive(id);
@@ -90,14 +90,14 @@ public class CustomerController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('CUSTOMER') or T(com.nbh.erp.security.SecurityUtils).canDelete('CUSTOMER')")
     public ResponseEntity<ApiResponse<CustomerDto>> changeStatus(@PathVariable Long id,
             @Valid @RequestBody com.nbh.erp.common.dto.RecordStatusRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(customerService.changeStatus(id, request.status(), request.reason())));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('CUSTOMER_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('CUSTOMER')")
     @Operation(summary = "Delete a customer")
     public ResponseEntity<Void> deleteCustomer(@PathVariable Long id) {
         customerService.deleteCustomer(id);

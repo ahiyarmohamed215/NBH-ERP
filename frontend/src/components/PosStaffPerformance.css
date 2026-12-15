@@ -7,7 +7,7 @@
 .pos-staff-performance {display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;font-size:var(--erp-text-body,.82rem);}
 .pos-performance-toolbar {display:flex;justify-content:flex-end;}
 .pos-performance-table {flex:1;min-height:100px;overflow:auto;}
-.pos-performance-table table {min-width:720px;width:100%;}
+.pos-performance-table table {min-width:780px;width:100%;}
 .pos-performance-table tbody tr {cursor:pointer;}
 .pos-performance-table tbody tr[data-current="true"] > td {background:var(--erp-accent-soft,#eff6ff);}
 .pos-performance-money {font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600;}
@@ -28,6 +28,9 @@
 .pos-staff-details .purchase-inspection-title p {margin:5px 0 0;color:#64748b;font-size:var(--erp-text-caption,.74rem);}
 .pos-staff-detail-body {padding:18px 24px;display:flex;flex-direction:column;gap:18px;overflow:auto;}
 .pos-staff-details .pos-staff-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;gap:18px;padding:16px;}
+.pos-staff-details .pos-staff-return-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;gap:14px;padding:14px 16px;height:auto;min-height:0;max-height:none;overflow:visible;}
+.pos-staff-return-metrics dt {color:#475569;font-size:var(--erp-text-caption,.74rem);}
+.pos-staff-return-metrics dd {margin:6px 0 0;color:#0f172a;font-size:var(--erp-text-body,.84rem);font-weight:600;font-variant-numeric:tabular-nums;}
 .pos-staff-metrics dt {color:#475569;font-size:var(--erp-text-caption,.74rem);}
 .pos-staff-metrics dd {margin:6px 0 0;color:#0f172a;font-size:var(--erp-text-body,.84rem);font-weight:600;font-variant-numeric:tabular-nums;}
 .pos-staff-challenge {display:flex;flex-direction:column;gap:9px;color:#0369a1;font-size:var(--erp-text-body,.82rem);}
@@ -39,7 +42,7 @@
 .pos-staff-range-summary > div > span {display:flex;align-items:center;gap:6px;}
 .pos-staff-range-summary strong {color:#334155;}
 .pos-staff-performance button:focus-visible,.pos-staff-details button:focus-visible {outline:2px solid #0284c7;outline-offset:2px;}
-@media(max-width:650px){.pos-performance-dialog .purchase-inspection-header {flex-wrap:wrap;gap:12px;padding:16px;}.pos-performance-header-actions {margin-left:auto;}.pos-performance-body,.pos-staff-detail-body {padding:12px;}.pos-staff-details .pos-staff-metrics {height:auto;max-height:none;grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:650px){.pos-performance-dialog .purchase-inspection-header {flex-wrap:wrap;gap:12px;padding:16px;}.pos-performance-header-actions {margin-left:auto;}.pos-performance-body,.pos-staff-detail-body {padding:12px;}.pos-staff-details .pos-staff-metrics,.pos-staff-details .pos-staff-return-metrics {height:auto;max-height:none;grid-template-columns:repeat(2,minmax(0,1fr));}}
 
 .pos-staff-details.purchase-inspection .pos-staff-metrics {height:auto;min-height:0;max-height:none;overflow:visible;}
 
@@ -74,6 +77,25 @@
   color: #0284c7;
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.sales-performance-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.sales-performance-icon-btn:hover:not(:disabled) {
+  background-color: #f8fafc !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+.sales-performance-page .pos-performance-table {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
 }
 
 

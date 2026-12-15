@@ -75,7 +75,7 @@ public class DeliveryController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canCreate('DELIVERY')")
     @Operation(summary = "Create and schedule a new delivery trip")
     public ResponseEntity<ApiResponse<DeliveryDto>> createDelivery(@Valid @RequestBody CreateDeliveryRequest req) {
         DeliveryDto created = deliveryService.createDelivery(req);
@@ -84,7 +84,7 @@ public class DeliveryController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('DELIVERY')")
     @Operation(summary = "Edit a draft, scheduled, or rescheduled delivery trip")
     public ResponseEntity<ApiResponse<DeliveryDto>> updateDelivery(
             @PathVariable Long id,
@@ -94,7 +94,7 @@ public class DeliveryController {
     }
 
     @PostMapping("/{id}/dispatch")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('DELIVERY')")
     @Operation(summary = "Confirm departure and planned arrival and mark delivery In Transit")
     public ResponseEntity<ApiResponse<DeliveryDto>> dispatchDelivery(
             @PathVariable Long id,
@@ -142,7 +142,7 @@ public class DeliveryController {
     }
 
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('DELIVERY')")
     @Operation(summary = "Confirm actual arrival, calculate trip duration, and mark invoices delivered")
     public ResponseEntity<ApiResponse<DeliveryDto>> completeDelivery(
             @PathVariable Long id,
@@ -152,7 +152,7 @@ public class DeliveryController {
     }
 
     @PostMapping("/{id}/reschedule")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canEdit('DELIVERY')")
     @Operation(summary = "Reschedule delivery trip with reason and new scheduled date")
     public ResponseEntity<ApiResponse<DeliveryDto>> rescheduleDelivery(
             @PathVariable Long id,
@@ -162,7 +162,7 @@ public class DeliveryController {
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_SUPER_ADMIN','DELIVERY_MANAGE')")
+    @PreAuthorize("T(com.nbh.erp.security.SecurityUtils).canDelete('DELIVERY')")
     @Operation(summary = "Cancel delivery trip and restore invoices to pending status")
     public ResponseEntity<ApiResponse<DeliveryDto>> cancelDelivery(
             @PathVariable Long id,

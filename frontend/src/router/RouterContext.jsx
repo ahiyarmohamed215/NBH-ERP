@@ -140,17 +140,18 @@ export function RouterProvider({ children, user }) {
       return true;
     }
 
-    // Check module permission
+    // Check module permission (if user has zero access to this module, show module-level No Permission view)
     if (!canAccessModule(user, currentRoute.view)) {
       return false;
     }
 
-    // Check tab permission if tab is specified and not a module root route
-    const isRoot = ['/inventory', '/purchasing', '/sales', '/invoicing', '/delivery', '/employees', '/customers', '/payments'].includes(currentRoute.path);
-    if (!isRoot && currentRoute.tab && !canAccessTab(user, currentRoute.view, currentRoute.tab)) {
+    // Fullscreen POS terminal has no tab bar; keep route-level guard if user lacks POS access
+    if (currentRoute.view === 'invoicing' && currentRoute.tab === 'pos' && !canAccessTab(user, 'invoicing', 'pos')) {
       return false;
     }
 
+    // Other valid sub-tabs stay authorized at route level so the module renders its visible <ErpTabs>
+    // bar and displays the inline No Permission state for the restricted tab.
     return true;
   }, [user, currentRoute]);
 

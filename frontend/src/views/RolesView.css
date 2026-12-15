@@ -677,3 +677,72 @@
 .role-permission-popup-body { display:flex; flex:1; min-height:0; padding:8px 12px; overflow:hidden; }
 .role-permission-popup-body > .role-permission-groups { flex:1; }
 .role-permissions-modal .role-permission-option { cursor:default; background:#eaf5ff; border-color:#7dd3fc; }
+
+.role-card-dashboard-pill {
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #1d4ed8 !important;
+  font-weight: 600 !important;
+}
+
+.role-permission-group-dashboard {
+  border-color: #bae6fd !important;
+  background: linear-gradient(180deg, #f0f9ff 0%, #ffffff 42px) !important;
+}
+
+.role-permission-group-dashboard > header h4 {
+  color: #0369a1 !important;
+}
+
+.role-permission-card-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.role-perm-badge {
+  font-style: normal;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
+.role-perm-badge-dashboard {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
+.role-perm-badge-view {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.role-perm-badge-create {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.role-perm-badge-edit {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.role-perm-badge-delete {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.role-perm-badge-manage {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1px solid #ddd6fe;
+}

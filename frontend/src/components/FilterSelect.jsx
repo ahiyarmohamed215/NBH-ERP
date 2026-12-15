@@ -8,7 +8,7 @@ import './PurchasingAppearance.css';
 const optionText=node=>Array.isArray(node) ? node.map(optionText).join('') : React.isValidElement(node) ? optionText(node.props.children) : String(node ?? '');
 const readOptions=children=>React.Children.toArray(children).flatMap(child=>!React.isValidElement(child) ? [] : child.type===React.Fragment ? readOptions(child.props.children) : [{value:String(child.props.value ?? optionText(child.props.children)),label:optionText(child.props.children),disabled:child.props.disabled}]);
 
-export default function FilterSelect({value,onChange,children,selectedLabel,style={},popupStyle={},popupClassName='',title,onFocus,onBlur,variant='filter',className='',disabled=false,required=false,name:fieldName,id:fieldId,'aria-label':ariaLabel,searchable=true,alwaysSearch=false,renderOption}) {
+export default function FilterSelect({value,onChange,children,selectedLabel,style={},popupStyle={},popupClassName='',title,onFocus,onBlur,variant='filter',className='',disabled=false,required=false,name:fieldName,id:fieldId,'aria-label':ariaLabel,searchable=true,alwaysSearch=false,matchTriggerWidth=false,renderOption}) {
   const options=readOptions(children), selected=options.find(option=>option.value===String(value));
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState(0),[position,setPosition]=useState({});
   const trigger=useRef(null),popup=useRef(null),list=useRef(null),search=useRef(null),id=useId();
@@ -20,7 +20,8 @@ export default function FilterSelect({value,onChange,children,selectedLabel,styl
     if(!open) return;
     const reposition=()=>{
       const rect=trigger.current.getBoundingClientRect(),viewport=window.visualViewport;
-      const next=dateRangePosition(rect,{width:viewport?.width || window.innerWidth,height:viewport?.height || window.innerHeight,left:viewport?.offsetLeft || 0,top:viewport?.offsetTop || 0},popup.current?.getBoundingClientRect().height,Number(popupStyle?.width) || Math.max(220,rect.width));
+      const preferredWidth=Number(popupStyle?.width) || (matchTriggerWidth && rect.width>0 ? rect.width : Math.max(220,rect.width));
+      const next=dateRangePosition(rect,{width:viewport?.width || window.innerWidth,height:viewport?.height || window.innerHeight,left:viewport?.offsetLeft || 0,top:viewport?.offsetTop || 0},popup.current?.getBoundingClientRect().height,preferredWidth);
       setPosition(previous=>Object.keys(next).every(key=>previous[key]===next[key]) ? previous : next);
     };
     const outside=event=>{if(!trigger.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false);};

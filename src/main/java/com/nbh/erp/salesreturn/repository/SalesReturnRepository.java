@@ -21,7 +21,7 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
     java.util.List<SalesReturn> findByRejectedDeliveryIdOrderByIdAsc(Long id);
     java.util.List<SalesReturn> findByDeliveryIdOrderByIdAsc(Long deliveryId);
 
-    @Query("select r from SalesReturn r where r.status in ('COMPLETED','APPROVED','GOOD_RETURN','DAMAGED','DEDUCTED_FROM_INVOICE','APPLIED_TO_INVOICE','PARTIALLY_APPLIED_TO_INVOICE') and r.returnDate between :start and :end")
+    @Query("select distinct r from SalesReturn r left join fetch r.items where r.status in ('COMPLETED','APPROVED','GOOD_RETURN','DAMAGED','DEDUCTED_FROM_INVOICE','APPLIED_TO_INVOICE','PARTIALLY_APPLIED_TO_INVOICE') and r.returnDate between :start and :end")
     java.util.List<SalesReturn> findCompletedForPerformance(@Param("start") java.time.LocalDate start,@Param("end") java.time.LocalDate end);
 
     @Query("select r from SalesReturn r where r.customer.id=:customerId and r.status in ('COMPLETED','APPROVED','GOOD_RETURN','DAMAGED','DEDUCTED_FROM_INVOICE','APPLIED_TO_INVOICE','PARTIALLY_APPLIED_TO_INVOICE') and r.returnDate between :start and :end order by r.returnDate,r.id")

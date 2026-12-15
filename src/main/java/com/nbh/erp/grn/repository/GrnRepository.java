@@ -47,4 +47,6 @@ public interface GrnRepository extends JpaRepository<Grn, Long> {
            "LEFT JOIN FETCH g.warehouse " +
            "ORDER BY g.createdAt DESC")
     java.util.List<Grn> findRecentGrns(Pageable pageable);
+
+    long countByStatus(String status);
 }
